@@ -1,0 +1,328 @@
+name: Upstream Stable Sync
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Sync mode override (release or branch; empty uses UPSTREAM_SYNC_MODE variable)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Check for upstream updates without modifying branches or triggering releases'
+        type: boolean
+        default: false
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  sync:
+    name: Sync stable upstream into Provider Edition
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPSTREAM_REPOSITORY: ${{ vars.UPSTREAM_REPOSITORY || 'ttrroyy/RawlineMobile' }}
+      UPSTREAM_SYNC_MODE: ${{ inputs.mode || vars.UPSTREAM_SYNC_MODE || 'release' }}
+      UPSTREAM_REF: ${{ vars.UPSTREAM_REF || 'stable' }}
+      UPSTREAM_INCLUDE_PRERELEASES: ${{ vars.UPSTREAM_INCLUDE_PRERELEASES || 'false' }}
+      UPSTREAM_BASE_BRANCH: ${{ vars.UPSTREAM_BASE_BRANCH || 'stable' }}
+      AUTO_MERGE_UPSTREAM: ${{ vars.AUTO_MERGE_UPSTREAM || 'true' }}
+      AUTO_RELEASE_UPSTREAM: ${{ vars.AUTO_RELEASE_UPSTREAM || 'true' }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - name: Checkout maintained stable branch with full history
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.UPSTREAM_BASE_BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "rawline-provider-sync[bot]"
+          git config user.email "rawline-provider-sync[bot]@users.noreply.github.com"
+
+      - name: Resolve target upstream stable ref and commit
+        id: resolve
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import urllib.request
+
+          repo = os.environ["UPSTREAM_REPOSITORY"].strip()
+          mode = os.environ["UPSTREAM_SYNC_MODE"].strip().lower()
+          ref = os.environ["UPSTREAM_REF"].strip()
+          include_pre = os.environ["UPSTREAM_INCLUDE_PRERELEASES"].strip().lower() == "true"
+          base_branch = os.environ["UPSTREAM_BASE_BRANCH"].strip()
+          token = os.environ.get("GH_TOKEN", "").strip()
+
+          if mode not in ("branch", "release"):
+              sys.exit(f"Unsupported UPSTREAM_SYNC_MODE={mode!r}; expected 'release' or 'branch'")
+          if mode == "branch" and ref == "dev":
+              sys.exit("Refusing to track upstream 'dev' branch in stable Provider Edition sync")
+
+          subprocess.run(["git", "remote", "remove", "upstream"], check=False, stderr=subprocess.DEVNULL)
+          subprocess.run(["git", "remote", "add", "upstream", f"https://github.com/{repo}.git"], check=True)
+          subprocess.run(["git", "fetch", "--tags", "--prune", "upstream"], check=True)
+
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "RawlineProviderSync"}
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          target_label = ""
+          target_sha = ""
+          if mode == "release":
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=30", headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  releases = json.load(resp)
+              eligible = [
+                  r for r in releases
+                  if not r.get("draft")
+                  and (include_pre or not r.get("prerelease"))
+                  and r.get("tag_name", "").startswith("rawline-")
+              ]
+              if not eligible:
+                  # Fallback to any non-draft release if upstream ever renames tag prefix.
+                  eligible = [r for r in releases if not r.get("draft") and (include_pre or not r.get("prerelease"))]
+              if not eligible:
+                  sys.exit(f"No eligible upstream releases found in {repo}")
+              latest = eligible[0]
+              tag = latest["tag_name"]
+              subprocess.run(["git", "fetch", "upstream", "tag", tag, "--no-tags"], check=False)
+              out = subprocess.check_output(["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], text=True).strip()
+              target_label = tag
+              target_sha = out
+          else:
+              subprocess.run(["git", "fetch", "upstream", ref], check=True)
+              target_sha = subprocess.check_output(["git", "rev-parse", f"upstream/{ref}^{{commit}}"], text=True).strip()
+              target_label = f"{ref}@{target_sha[:10]}"
+
+          base_sha = subprocess.check_output(["git", "rev-parse", f"HEAD^{{commit}}"], text=True).strip()
+          already = subprocess.run(["git", "merge-base", "--is-ancestor", target_sha, base_sha]).returncode == 0
+
+          short_sha = target_sha[:10]
+          print(f"Upstream repository : {repo}")
+          print(f"Sync mode           : {mode}")
+          print(f"Resolved upstream   : {target_label} ({target_sha})")
+          print(f"Maintained {base_branch:<8} : {base_sha}")
+          print(f"Already merged      : {already}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"target_sha={target_sha}\n")
+              fh.write(f"target_short={short_sha}\n")
+              fh.write(f"target_label={target_label}\n")
+              fh.write(f"base_sha={base_sha}\n")
+              fh.write(f"up_to_date={'true' if already else 'false'}\n")
+          PY
+
+      - name: Already synchronized notice
+        if: steps.resolve.outputs.up_to_date == 'true'
+        run: |
+          echo "::notice::Maintained branch '${UPSTREAM_BASE_BRANCH}' already contains upstream ${TARGET_LABEL} (${TARGET_SHA}). No action needed."
+        env:
+          TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+
+      - name: Dry-run summary
+        if: steps.resolve.outputs.up_to_date != 'true' && env.DRY_RUN == 'true'
+        run: |
+          echo "::notice::Dry run: would merge upstream ${TARGET_LABEL} (${TARGET_SHA}) into ${UPSTREAM_BASE_BRANCH} (${BASE_SHA})."
+        env:
+          TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+
+      - name: Attempt clean non-FF merge on isolated integration branch
+        id: merge
+        if: steps.resolve.outputs.up_to_date != 'true' && env.DRY_RUN != 'true'
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+          TARGET_SHORT: ${{ steps.resolve.outputs.target_short }}
+          TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+        run: |
+          set -euo pipefail
+          INTEGRATION_BRANCH="upstream-sync/${TARGET_SHORT}"
+          git checkout -B "$INTEGRATION_BRANCH" "$BASE_SHA"
+
+          if git merge --no-ff --no-edit -m "chore(upstream): merge ${TARGET_LABEL} (${TARGET_SHORT}) into ${UPSTREAM_BASE_BRANCH}" "$TARGET_SHA"; then
+            INTEGRATION_SHA=$(git rev-parse HEAD)
+            git push origin "HEAD:refs/heads/${INTEGRATION_BRANCH}" --force-with-lease
+            echo "status=clean" >> "$GITHUB_OUTPUT"
+            echo "branch=${INTEGRATION_BRANCH}" >> "$GITHUB_OUTPUT"
+            echo "integration_sha=${INTEGRATION_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            CONFLICTS=$(git diff --name-only --diff-filter=U | sort)
+            git merge --abort
+            echo "status=conflict" >> "$GITHUB_OUTPUT"
+            {
+              echo "conflicts<<EOF"
+              printf '%s\n' "$CONFLICTS"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update single idempotent conflict PR (never modifies stable)
+        if: steps.merge.outputs.status == 'conflict'
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+          TARGET_SHORT: ${{ steps.resolve.outputs.target_short }}
+          TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          set -euo pipefail
+          CONFLICT_BRANCH="upstream-sync/conflict"
+          git checkout -B "$CONFLICT_BRANCH" "$BASE_SHA"
+          cat > .upstream-sync-conflict.md <<EOF
+          # Upstream Stable Sync Conflict Report
+
+          Automated synchronization detected merge conflicts and aborted without modifying \`${UPSTREAM_BASE_BRANCH}\`.
+
+          - **Upstream Repository**: \`${UPSTREAM_REPOSITORY}\`
+          - **Upstream Ref**: \`${TARGET_LABEL}\`
+          - **Upstream Commit SHA**: \`${TARGET_SHA}\`
+          - **Provider \`${UPSTREAM_BASE_BRANCH}\` SHA**: \`${BASE_SHA}\`
+
+          ## Conflicted Files
+          \`\`\`text
+          ${CONFLICTS}
+          \`\`\`
+
+          ## Manual Resolution Steps
+          1. \`git fetch upstream && git fetch origin\`
+          2. \`git checkout -b upstream-sync/${TARGET_SHORT} origin/${UPSTREAM_BASE_BRANCH}\`
+          3. \`git merge --no-ff ${TARGET_SHA}\`
+          4. Carefully resolve every conflict above while preserving all Provider Edition managed-mode security invariants (never weaken managed subscription protections, durable \`provider_managed\`, or INCY autorouting).
+          5. Run \`./gradlew :app:testOssDebugUnitTest :app:compileOssDebugAndroidTestKotlin\` and Python CI checks.
+          6. Push \`upstream-sync/${TARGET_SHORT}\` and merge into \`${UPSTREAM_BASE_BRANCH}\` only after CI passes.
+          EOF
+          git add .upstream-sync-conflict.md
+          git commit -m "chore(upstream): conflict report for ${TARGET_LABEL} (${TARGET_SHORT})"
+          git push origin "HEAD:refs/heads/${CONFLICT_BRANCH}" --force-with-lease
+
+          TITLE="[Upstream Sync Conflict] ${TARGET_LABEL} (${TARGET_SHORT}) into ${UPSTREAM_BASE_BRANCH}"
+          EXISTING_PR=$(gh pr list --state open --base "${UPSTREAM_BASE_BRANCH}" --head "${CONFLICT_BRANCH}" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file .upstream-sync-conflict.md
+            echo "::warning::Updated existing upstream conflict PR #${EXISTING_PR}"
+          else
+            gh pr create --base "${UPSTREAM_BASE_BRANCH}" --head "${CONFLICT_BRANCH}" --title "$TITLE" --body-file .upstream-sync-conflict.md
+            echo "::warning::Created upstream conflict PR for ${TARGET_LABEL}"
+          fi
+          exit 1
+
+      - name: Dispatch CI on integration branch and verify exact commit SHA passes
+        id: verify_ci
+        if: steps.merge.outputs.status == 'clean'
+        env:
+          INTEGRATION_BRANCH: ${{ steps.merge.outputs.branch }}
+          INTEGRATION_SHA: ${{ steps.merge.outputs.integration_sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+          import urllib.request
+
+          repo = os.environ["GH_REPO"]
+          token = os.environ["GH_TOKEN"]
+          branch = os.environ["INTEGRATION_BRANCH"]
+          expected_sha = os.environ["INTEGRATION_SHA"]
+
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "RawlineProviderSync",
+          }
+
+          def api_get(path):
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/{path}", headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.load(resp)
+
+          # Explicitly dispatch CI so GITHUB_TOKEN push trigger suppression never blocks verification.
+          subprocess.run(["gh", "workflow", "run", "ci.yml", "--ref", branch], check=True)
+          print(f"Dispatched ci.yml on {branch} expecting head_sha={expected_sha}")
+
+          run_id = None
+          deadline = time.time() + 60 * 60  # 60 minutes max wait for native + Android CI
+          while time.time() < deadline:
+              time.sleep(20)
+              data = api_get(f"actions/workflows/ci.yml/runs?branch={branch}&per_page=10")
+              matching = [r for r in data.get("workflow_runs", []) if r.get("head_sha") == expected_sha]
+              if not matching:
+                  print("Waiting for CI run on exact integration SHA to appear...")
+                  continue
+              latest = matching[0]
+              run_id = latest["id"]
+              status = latest.get("status")
+              conclusion = latest.get("conclusion")
+              print(f"CI run #{run_id}: status={status}, conclusion={conclusion}, url={latest.get('html_url')}")
+              if status == "completed":
+                  if conclusion != "success":
+                      sys.exit(f"CI run #{run_id} failed with conclusion={conclusion} for {expected_sha}")
+                  print(f"CI run #{run_id} passed for exact integration SHA {expected_sha}")
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                      fh.write(f"ci_run_id={run_id}\n")
+                      fh.write(f"ci_url={latest.get('html_url', '')}\n")
+                  sys.exit(0)
+          sys.exit(f"Timed out waiting for CI run on {branch} ({expected_sha})")
+          PY
+
+      - name: Promote verified merge to stable or open PR
+        id: promote
+        if: steps.merge.outputs.status == 'clean'
+        env:
+          INTEGRATION_BRANCH: ${{ steps.merge.outputs.branch }}
+          INTEGRATION_SHA: ${{ steps.merge.outputs.integration_sha }}
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+          TARGET_SHORT: ${{ steps.resolve.outputs.target_short }}
+          TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
+          CI_URL: ${{ steps.verify_ci.outputs.ci_url }}
+        run: |
+          set -euo pipefail
+          if [ "${AUTO_MERGE_UPSTREAM}" = "true" ]; then
+            git fetch origin "${UPSTREAM_BASE_BRANCH}"
+            CURRENT_BASE=$(git rev-parse "origin/${UPSTREAM_BASE_BRANCH}")
+            if ! git merge-base --is-ancestor "$CURRENT_BASE" "$INTEGRATION_SHA"; then
+              echo "::error::${UPSTREAM_BASE_BRANCH} moved during CI verification (${CURRENT_BASE}); re-run sync."
+              exit 1
+            fi
+            git push origin "${INTEGRATION_SHA}:refs/heads/${UPSTREAM_BASE_BRANCH}"
+            git push origin --delete "${INTEGRATION_BRANCH}" || true
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Promoted verified upstream sync ${TARGET_LABEL} (${INTEGRATION_SHA}) to ${UPSTREAM_BASE_BRANCH}."
+          else
+            BODY="Automated upstream sync of \`${UPSTREAM_REPOSITORY}\` \`${TARGET_LABEL}\` (\`${TARGET_SHA}\`).\n\nCI verified on exact commit \`${INTEGRATION_SHA}\`: ${CI_URL}"
+            EXISTING_PR=$(gh pr list --state open --base "${UPSTREAM_BASE_BRANCH}" --head "${INTEGRATION_BRANCH}" --json number --jq '.[0].number // empty')
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" --body "$BODY"
+            else
+              gh pr create --base "${UPSTREAM_BASE_BRANCH}" --head "${INTEGRATION_BRANCH}" \
+                --title "chore(upstream): sync ${TARGET_LABEL} (${TARGET_SHORT})" --body "$BODY"
+            fi
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger signed release build after verified merge
+        if: steps.promote.outputs.merged == 'true' && env.AUTO_RELEASE_UPSTREAM == 'true'
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref "${UPSTREAM_BASE_BRANCH}" -f publish=true
+          echo "::notice::Dispatched signed release workflow on ${UPSTREAM_BASE_BRANCH}."
