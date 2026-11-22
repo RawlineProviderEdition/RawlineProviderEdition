@@ -111,20 +111,29 @@ fun Project.setupCommon() {
 }
 
 /**
- * Release signing from the environment (CI secrets): SIGNING_KEYSTORE_B64 (base64 keystore), SIGNING_STORE_PASSWORD,
- * SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD (defaults to the store password). Without them release builds stay unsigned;
- * debug builds always use the SDK debug key.
+ * Release signing from the environment (CI secrets): prefers ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+ * ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, falling back to SIGNING_KEYSTORE_B64, SIGNING_STORE_PASSWORD,
+ * SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD. Key password defaults to store password when omitted. Without them
+ * release builds stay unsigned; debug builds always use the SDK debug key.
  */
 fun Project.setupAppCommon() {
     setupCommon()
 
-    val keystoreB64 = System.getenv("SIGNING_KEYSTORE_B64")?.trim()
-    if (keystoreB64.isNullOrEmpty()) return
-    fun requireEnv(name: String) = System.getenv(name)?.takeIf { it.isNotEmpty() }
-        ?: throw GradleException("SIGNING_KEYSTORE_B64 is set but $name is missing")
-    val storePass = requireEnv("SIGNING_STORE_PASSWORD")
-    val alias = requireEnv("SIGNING_KEY_ALIAS")
-    val keyPass = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: storePass
+    val androidB64 = System.getenv("ANDROID_KEYSTORE_BASE64")?.trim()?.takeIf { it.isNotEmpty() }
+    val legacyB64 = System.getenv("SIGNING_KEYSTORE_B64")?.trim()?.takeIf { it.isNotEmpty() }
+    val keystoreB64 = androidB64 ?: legacyB64 ?: return
+    val useAndroidNames = androidB64 != null
+    fun requireFirst(primary: String, fallback: String): String =
+        System.getenv(primary)?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(fallback)?.takeIf { it.isNotEmpty() }
+            ?: throw GradleException(
+                "Release keystore is configured but ${if (useAndroidNames) primary else fallback} is missing"
+            )
+    val storePass = requireFirst("ANDROID_KEYSTORE_PASSWORD", "SIGNING_STORE_PASSWORD")
+    val alias = requireFirst("ANDROID_KEY_ALIAS", "SIGNING_KEY_ALIAS")
+    val keyPass = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+        ?: storePass
     val keystore = layout.buildDirectory.file("signing/release.keystore").get().asFile
     keystore.parentFile.mkdirs()
     keystore.writeBytes(Base64.getMimeDecoder().decode(keystoreB64))
@@ -197,12 +206,13 @@ fun Project.setupApp() {
             }
         }
 
-        // Rawline-<versionName>[-<flavor>]-<abi>[-<buildType>][-unsigned].apk; oss release = Rawline-<versionName>-<abi>.apk
+        // <prefix>-<versionName>[-<flavor>]-<abi>[-<buildType>][-unsigned].apk
+        val apkPrefix = buildOption("rawline.apkPrefix", "RAWLINE_APK_PREFIX") ?: "RawlineMobile"
         applicationVariants.all {
             val variant = this
             outputs.all {
                 this as BaseVariantOutputImpl
-                outputFileName = "RawlineMobile-${variant.versionName}" + outputFileName.removePrefix(project.name)
+                outputFileName = "$apkPrefix-${variant.versionName}" + outputFileName.removePrefix(project.name)
                     .replace("-release", "")
                     .replace("-oss", "")
             }

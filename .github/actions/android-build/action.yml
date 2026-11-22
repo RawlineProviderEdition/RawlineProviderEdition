@@ -95,22 +95,35 @@ runs:
       run: |
         set -euo pipefail
         if [ "$RAWLINE_SIGN" = "true" ]; then
-          if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
-            : "${SIGNING_STORE_PASSWORD:?the SIGNING_STORE_PASSWORD secret is missing}"
-            : "${SIGNING_KEY_ALIAS:?the SIGNING_KEY_ALIAS secret is missing}"
-            KS="$RUNNER_TEMP/release-signing.keystore"
-            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode --ignore-garbage > "$KS"
-            UPDATE_SIGNER_SHA256=$(keytool -exportcert -keystore "$KS" -storepass "$SIGNING_STORE_PASSWORD" \
-              -alias "$SIGNING_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
-            rm -f "$KS"
-            export UPDATE_SIGNER_SHA256
-            echo "Signing with the release key from the repository secrets (certificate SHA-256 $UPDATE_SIGNER_SHA256)"
-          else
-            echo "::error::No signing key: add the SIGNING_* repository secrets"
+          KS_B64="${ANDROID_KEYSTORE_BASE64:-${SIGNING_KEYSTORE_B64:-}}"
+          KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
+          KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
+          KS_KEY_PASS="${ANDROID_KEY_PASSWORD:-${SIGNING_KEY_PASSWORD:-$KS_PASS}}"
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
+            echo "::error::Missing persistent release signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD (or SIGNING_* aliases)."
             exit 1
           fi
+          KS="$RUNNER_TEMP/release-signing.keystore"
+          printf '%s' "$KS_B64" | base64 --decode --ignore-garbage > "$KS"
+          UPDATE_SIGNER_SHA256=$(keytool -exportcert -keystore "$KS" -storepass "$KS_PASS" \
+            -alias "$KS_ALIAS" | sha256sum | cut -d' ' -f1)
+          rm -f "$KS"
+          if [ -n "${ANDROID_SIGNING_CERT_SHA256:-}" ]; then
+            EXPECTED_SHA=$(printf '%s' "$ANDROID_SIGNING_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+            if [ "$UPDATE_SIGNER_SHA256" != "$EXPECTED_SHA" ]; then
+              echo "::error::Signing certificate SHA-256 mismatch: got $UPDATE_SIGNER_SHA256, expected $EXPECTED_SHA"
+              exit 1
+            fi
+          fi
+          export UPDATE_SIGNER_SHA256
+          export ANDROID_KEYSTORE_BASE64="$KS_B64"
+          export ANDROID_KEYSTORE_PASSWORD="$KS_PASS"
+          export ANDROID_KEY_ALIAS="$KS_ALIAS"
+          export ANDROID_KEY_PASSWORD="$KS_KEY_PASS"
+          echo "Signing with persistent release key from repository secrets (certificate SHA-256 $UPDATE_SIGNER_SHA256)"
         else
-          unset SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
+          unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
+                SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
         fi
         # Room variants export the same schema file; never run their KSP workers together.
         for task in ${{ inputs.tasks }}; do

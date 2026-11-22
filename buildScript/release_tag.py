@@ -1,14 +1,17 @@
-"""Normalize the public tag and reject releases older than a published version."""
+"""Normalize public release tags and enforce strictly monotonic Android versionCode."""
 import json
 import os
 import re
+import subprocess
 import urllib.request
 from pathlib import Path
 from release_assets import embedded_manifest
 
+PROVIDER_TAG_PREFIX = "provider-v"
+
 
 def version_key(value):
-    match = re.fullmatch(r"(?:rawline-|v)?(\d+)\.(\d+)(?:\.(\d+))?(?:-(beta|rc)\.?(\d+))?", value)
+    match = re.fullmatch(r"(?:rawline-|provider-v|v)?(\d+)\.(\d+)(?:\.(\d+))?(?:-(beta|rc)\.?(\d+))?(?:-[0-9a-fA-F]{7,40})?", value)
     if not match:
         raise ValueError("Unsupported release version: " + value)
     major, minor, patch, stage, number = match.groups()
@@ -32,32 +35,113 @@ def validate_release_code(code, version, previous, tag):
         raise ValueError("Increase VERSION_CODE: APK code must exceed " + str(previous["versionCode"]) + " from " + tag)
 
 
-if __name__ == "__main__":
-    version = next(line.split("=", 1)[1].strip() for line in Path("nb4a.properties").read_text().splitlines() if line.startswith("VERSION_NAME="))
+def provider_release_plan(version, index, commit_sha, published_releases):
+    """
+    Computes a distinct Provider Edition tag (`provider-v<version>-<shortsha>`) and strictly monotonic
+    Android `versionCode` across repeated provider releases on the same upstream version and across
+    upstream upgrades.
+
+    Returns dict(tag, name, build, version_code, already_released).
+    """
     key = version_key(version)
-    build = release_build_number(version)
-    index = int(next(line.split("=", 1)[1] for line in Path("nb4a.properties").read_text().splitlines() if line.startswith("VERSION_CODE=")))
-    code = index * 1000 + build
+    short_sha = commit_sha.strip()[:7]
+    if not re.fullmatch(r"[0-9a-fA-F]{7}", short_sha):
+        raise ValueError("Invalid commit SHA: " + str(commit_sha))
     stage = {0: "beta", 1: "rc"}.get(key[3])
-    # GitHub orders same-day beta.10 below beta.9. The release title and APK
-    # retain the dotted version; compact multi-digit tags sort above legacy tags.
-    tag = f"rawline-{key[0]}.{key[1]}.{key[2]}" + (f"-{stage}{'.' if key[4] < 10 else ''}{key[4]}" if stage else "")
-    if os.environ.get("PUBLISH") == "true":
-        req = urllib.request.Request("https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/releases?per_page=100", headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "Rawline-release"})
-        with urllib.request.urlopen(req, timeout=30) as response:
-            releases = json.load(response)
-        for release in releases:
-            # Releases of the earlier app share the repository but not the numbering.
-            if release["draft"] or not release["tag_name"].startswith("rawline-"):
-                continue
-            if key <= version_key(release["tag_name"]):
-                raise SystemExit("Increase VERSION_NAME above published release " + release["tag_name"])
-            previous = embedded_manifest(release.get("body") or "")
-            asset = next((a for a in release.get("assets", []) if a["name"] == "rawline-update.json"), None)
-            if previous is None and asset:
-                with urllib.request.urlopen(asset["browser_download_url"], timeout=30) as response:
-                    previous = json.load(response)
-            if previous is not None:
-                validate_release_code(code, version, previous, release["tag_name"])
-    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"tag={tag}\nname={version}\nbuild={build}\n")
+    base_ver = f"{key[0]}.{key[1]}.{key[2]}" + (f"-{stage}.{key[4]}" if stage else "")
+    tag = f"{PROVIDER_TAG_PREFIX}{base_ver}-{short_sha}"
+    name = f"Rawline Provider Edition {base_ver} ({short_sha})"
+
+    max_code = 0
+    for release in published_releases:
+        if release.get("draft"):
+            continue
+        rtag = release.get("tag_name", "")
+        if not rtag.startswith(PROVIDER_TAG_PREFIX):
+            continue
+        target_sha = (release.get("target_commitish") or "").strip()
+        manifest = release.get("_manifest")
+        if manifest is None:
+            manifest = embedded_manifest(release.get("body") or "")
+        manifest_sha = (manifest or {}).get("sourceCommitSha", "").strip()
+        if rtag == tag or (commit_sha and (target_sha == commit_sha or manifest_sha == commit_sha)):
+            return {
+                "tag": rtag,
+                "name": name,
+                "build": ((manifest or {}).get("versionCode", index * 1000 + 1)) % 1000,
+                "version_code": (manifest or {}).get("versionCode", index * 1000 + 1),
+                "already_released": True,
+            }
+        prev_code = int((manifest or {}).get("versionCode") or 0)
+        if prev_code > max_code:
+            max_code = prev_code
+
+    base_code = index * 1000
+    next_code = max(base_code + 1, max_code + 1)
+    build = next_code - base_code
+    if not 1 <= build <= 999:
+        raise ValueError(
+            f"Increase VERSION_CODE in nb4a.properties: next provider build ({next_code}) exceeds range for VERSION_CODE={index}"
+        )
+    return {
+        "tag": tag,
+        "name": name,
+        "build": build,
+        "version_code": next_code,
+        "already_released": False,
+    }
+
+
+def fetch_github_releases(repo, token):
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/releases?per_page=100",
+        headers={"Authorization": "Bearer " + token, "User-Agent": "Rawline-release"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        releases = json.load(response)
+    for release in releases:
+        if release.get("draft"):
+            continue
+        previous = embedded_manifest(release.get("body") or "")
+        asset = next((a for a in release.get("assets", []) if a["name"] == "rawline-update.json"), None)
+        if previous is None and asset:
+            with urllib.request.urlopen(asset["browser_download_url"], timeout=30) as resp:
+                previous = json.load(resp)
+        release["_manifest"] = previous
+    return releases
+
+
+if __name__ == "__main__":
+    props = Path("nb4a.properties").read_text().splitlines()
+    version = next(line.split("=", 1)[1].strip() for line in props if line.startswith("VERSION_NAME="))
+    index = int(next(line.split("=", 1)[1] for line in props if line.startswith("VERSION_CODE=")))
+    namespace = os.environ.get("RELEASE_NAMESPACE", "provider").strip().lower()
+
+    if namespace == "provider":
+        commit_sha = os.environ.get("TARGET_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        releases = []
+        if os.environ.get("GH_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
+            releases = fetch_github_releases(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
+        plan = provider_release_plan(version, index, commit_sha, releases)
+        if plan["already_released"] and os.environ.get("PUBLISH") == "true":
+            raise SystemExit(f"Commit {commit_sha[:10]} is already published as {plan['tag']}; refusing duplicate release")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"tag={plan['tag']}\nname={plan['name']}\nbuild={plan['build']}\nversion_code={plan['version_code']}\n")
+    else:
+        key = version_key(version)
+        build = release_build_number(version)
+        code = index * 1000 + build
+        stage = {0: "beta", 1: "rc"}.get(key[3])
+        tag = f"rawline-{key[0]}.{key[1]}.{key[2]}" + (f"-{stage}{'.' if key[4] < 10 else ''}{key[4]}" if stage else "")
+        if os.environ.get("PUBLISH") == "true":
+            releases = fetch_github_releases(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
+            for release in releases:
+                if release["draft"] or not release["tag_name"].startswith("rawline-"):
+                    continue
+                if key <= version_key(release["tag_name"]):
+                    raise SystemExit("Increase VERSION_NAME above published release " + release["tag_name"])
+                previous = release.get("_manifest")
+                if previous is not None:
+                    validate_release_code(code, version, previous, release["tag_name"])
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"tag={tag}\nname={version}\nbuild={build}\nversion_code={code}\n")

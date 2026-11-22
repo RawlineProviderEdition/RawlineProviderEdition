@@ -5,7 +5,8 @@ rawline-update.json, the manifest the in-app updater reads (io.nekohasekai.sager
 Usage: release_assets.py <apk-dir> <dist-dir> <stable|preview>
 
 <apk-dir> is AGP's output directory (app/build/outputs/apk/oss/release) with output-metadata.json. Every APK must be
-signed by exactly one key and must agree with the metadata, the others and the expected ABI list.
+signed by exactly one key (verified with `apksigner verify --verbose --print-certs`) and must agree with the metadata,
+the optional `ANDROID_SIGNING_CERT_SHA256` pin, the other ABIs, and the expected ABI list.
 """
 
 import hashlib
@@ -41,6 +42,22 @@ def release_notes(notes, manifest):
         raise ValueError("Release notes already contain update metadata")
     payload = json.dumps(manifest, separators=(",", ":")).replace("-->", "--\\u003e")
     return notes.rstrip() + "\n\n" + MANIFEST_START + payload + MANIFEST_END + "\n"
+
+
+def normalize_cert_sha256(value):
+    cleaned = re.sub(r"[:\s]+", "", (value or "").strip()).lower()
+    if not cleaned:
+        return ""
+    if not re.fullmatch(r"[0-9a-f]{64}", cleaned):
+        raise ValueError("ANDROID_SIGNING_CERT_SHA256 must be a 64-hex SHA-256 fingerprint")
+    return cleaned
+
+
+def verify_expected_signer(actual_sha256, expected_sha256):
+    expected = normalize_cert_sha256(expected_sha256)
+    actual = normalize_cert_sha256(actual_sha256)
+    if expected and actual != expected:
+        raise ValueError(f"APK signing certificate mismatch: got {actual}, expected {expected}")
 
 
 def fail(message):
@@ -83,7 +100,10 @@ def core_ref():
 
 
 def signer_sha256(apksigner, apk):
-    out = run(apksigner, "verify", "--print-certs", str(apk), merge_stderr=True)
+    out = run(apksigner, "verify", "--verbose", "--print-certs", str(apk), merge_stderr=True)
+    if "Verifies" not in out:
+        print(out.strip())
+        fail(f"{apk.name}: apksigner verify --verbose did not report 'Verifies'")
     # "Signer #1 …" or, with a v3.1 rotation target, "Signer (minSdkVersion=…) …"; source stamps are not signers.
     digests = {d.lower() for d in re.findall(r"^Signer\b.*? certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", out, re.M)}
     if len(digests) != 1:
@@ -116,24 +136,30 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def git_rev_parse(ref):
+    res = subprocess.run(["git", "-C", str(ROOT), "rev-parse", ref], capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
 def main():
     if len(sys.argv) != 4 or sys.argv[3] not in ("stable", "preview"):
         fail("usage: release_assets.py <apk-dir> <dist-dir> <stable|preview>")
     apk_dir, dist, channel = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     metadata = json.loads((apk_dir / "output-metadata.json").read_text())
     apksigner, aapt2 = build_tool("apksigner"), build_tool("aapt2")
+    expected_signer = os.environ.get("ANDROID_SIGNING_CERT_SHA256", "").strip()
 
     by_abi = {}
     for element in metadata["elements"]:
         abi = next((f["value"] for f in element.get("filters", []) if f["filterType"] == "ABI"), None)
         by_abi[abi or "universal"] = element
-    if sorted(by_abi) != sorted(ABIS+["universal"]):
-        fail(f"expected APKs for {ABIS}, output-metadata.json lists {sorted(by_abi)}")
+    if sorted(by_abi) != sorted(ABIS + ["universal"]):
+        fail(f"expected APKs for {ABIS + ['universal']}, output-metadata.json lists {sorted(by_abi)}")
 
     dist.mkdir(parents=True, exist_ok=True)
     manifest = None
     assets = {}
-    for abi in ABIS+["universal"]:
+    for abi in ABIS + ["universal"]:
         element = by_abi[abi]
         apk = apk_dir / element["outputFile"]
         if apk.name.endswith("-unsigned.apk"):
@@ -143,11 +169,15 @@ def main():
 
         info = badging(aapt2, apk)
         signer = signer_sha256(apksigner, apk)
+        try:
+            verify_expected_signer(signer, expected_signer)
+        except ValueError as err:
+            fail(f"{apk.name}: {err}")
         if info["versionCode"] != element["versionCode"] or info["versionName"] != element["versionName"]:
             fail(f"{apk.name}: version {info['versionName']} ({info['versionCode']}) differs from output-metadata.json")
         if info["packageName"] != metadata["applicationId"]:
             fail(f"{apk.name}: package {info['packageName']} differs from {metadata['applicationId']}")
-        expected_abis=ABIS if abi=="universal" else [abi]
+        expected_abis = ABIS if abi == "universal" else [abi]
         if sorted(info["abis"]) != sorted(expected_abis):
             fail(f"{apk.name}: native code {info['abis']}, expected {expected_abis}")
         if ("-pre." in info["versionName"]) != (channel == "preview"):
@@ -169,11 +199,12 @@ def main():
         assets[abi] = {"name": apk.name, "size": apk.stat().st_size, "sha256": sha256(apk)}
 
     (dist / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in assets.values()), newline="\n")
-    # rawline-update.json is the in-app updater manifest; only the stable channel publishes the Releases the
-    # updater reads, so preview artifacts carry the APKs and SHA256SUMS only.
     if channel != "stable":
         print(f"channel {channel}: skipped rawline-update.json")
         return
+
+    source_sha = os.environ.get("SOURCE_COMMIT_SHA", "").strip() or git_rev_parse("HEAD")
+    upstream_sha = os.environ.get("UPSTREAM_STABLE_SHA", "").strip()
     update = {
         "schema": 1,
         "packageName": manifest["packageName"],
@@ -185,6 +216,10 @@ def main():
         "signerSha256": manifest["signerSha256"],
         "assets": assets,
     }
+    if source_sha:
+        update["sourceCommitSha"] = source_sha
+    if upstream_sha:
+        update["upstreamStableSha"] = upstream_sha
     (dist / "rawline-update.json").write_text(json.dumps(update, indent=2) + "\n", newline="\n")
     print(json.dumps(update, indent=2))
 

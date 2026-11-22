@@ -23,7 +23,7 @@ import java.io.InputStream
  */
 object UpdateChecker {
 
-    const val REPOSITORY = "ttrroyy/RawlineMobile"
+    const val REPOSITORY = "bloodofhadesx/RawlineMobile"
     const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
     private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20"
     private const val MANIFEST = "rawline-update.json"

@@ -16,9 +16,15 @@ object Semver {
         return Version(numbers + List(3 - numbers.size) { 0L }, pre)
     }
 
-    /** Rawline's release tags only: the repository also keeps releases of the earlier app, numbered higher. */
+    /** Rawline & Provider Edition release tags only: ignores legacy app tags. */
     const val TAG_PREFIX = "rawline-"
-    fun ofTag(tag: String): Version? = if (tag.startsWith(TAG_PREFIX)) parse(tag.removePrefix(TAG_PREFIX)) else null
+    const val PROVIDER_TAG_PREFIX = "provider-v"
+    private val COMMIT_SUFFIX = Regex("-[0-9a-fA-F]{7,40}$")
+    fun ofTag(tag: String): Version? = when {
+        tag.startsWith(PROVIDER_TAG_PREFIX) -> parse(tag.removePrefix(PROVIDER_TAG_PREFIX).replace(COMMIT_SUFFIX, ""))
+        tag.startsWith(TAG_PREFIX) -> parse(tag.removePrefix(TAG_PREFIX))
+        else -> null
+    }
 
     fun compare(a: Version, b: Version): Int {
         for (i in 0 until 3) {

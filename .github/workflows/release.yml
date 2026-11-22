@@ -1,17 +1,7 @@
 name: RawlineMobile release
-run-name: RawlineMobile release
+run-name: Rawline Provider Edition release
 on:
-  # Explicitly authorized fallback releases when the local GitHub API is unavailable.
-  push:
-    tags:
-      - 'v1.3.8-beta.6'
-      - 'v1.3.8-beta.7'
-      - 'v1.3.8-beta.8'
-      - 'v1.3.8-beta.9'
-      - 'v1.3.8-beta.10'
-      - 'v1.3.8-beta10'
-      - 'v1.3.8'
-  # Every green CI run on stable publishes its VERSION_NAME once.
+  # Every green CI run on stable builds & publishes a signed Provider Edition release once per commit.
   workflow_run:
     workflows: [RawlineMobile CI]
     types: [completed]
@@ -19,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the release v<VERSION_NAME> at this commit (otherwise the APKs are only uploaded as a workflow artifact)
+        description: Publish signed per-ABI GitHub Release for this commit (false = build, sign & verify artifacts only)
         type: boolean
         default: true
 concurrency:
@@ -30,7 +20,7 @@ permissions:
   actions: read
 jobs:
   gate:
-    name: Unpublished version
+    name: Unpublished commit check
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -43,45 +33,74 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-      - name: Check
+      - name: Check if commit is already released
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          set -euo pipefail
-          VERSION_NAME=$(sed -n 's/^VERSION_NAME=//p' nb4a.properties | tr -d '[:space:]')
-          DRAFT=$(gh release view "rawline-$VERSION_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)
-          if [[ "$DRAFT" == false ]]; then
-            echo "::notice::rawline-$VERSION_NAME is already published: nothing to release"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "buildScript")
+          from release_tag import fetch_github_releases, provider_release_plan
+
+          props = Path("nb4a.properties").read_text().splitlines()
+          version = next(l.split("=", 1)[1].strip() for l in props if l.startswith("VERSION_NAME="))
+          index = int(next(l.split("=", 1)[1].strip() for l in props if l.startswith("VERSION_CODE=")))
+          releases = fetch_github_releases(os.environ["GH_REPO"], os.environ["GH_TOKEN"])
+          plan = provider_release_plan(version, index, os.environ["TARGET_SHA"], releases)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              if plan["already_released"]:
+                  print(f"::notice::Commit {os.environ['TARGET_SHA'][:10]} already released as {plan['tag']}: skipping")
+                  fh.write("publish=false\n")
+              else:
+                  fh.write("publish=true\n")
+          PY
   release:
-    name: APK
+    name: Signed Per-ABI APKs
     needs: gate
     if: ${{ always() && (github.event_name != 'workflow_run' || needs.gate.outputs.publish == 'true') }}
     runs-on: ubuntu-latest
     env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
       SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
       SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+      RAWLINE_APK_PREFIX: RawlineProvider
+      RELEASE_NAMESPACE: provider
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
+      - name: Verify persistent signing credentials are configured (fail-closed)
+        run: |
+          set -euo pipefail
+          KS_B64="${ANDROID_KEYSTORE_BASE64:-${SIGNING_KEYSTORE_B64:-}}"
+          KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
+          KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
+            echo "::error::Persistent APK signing secrets are not configured. Refusing to generate an ephemeral key or publish unsigned APKs. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD (see docs/APK_SIGNING.md)."
+            exit 1
+          fi
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - name: Release numbering regression
+          ref: ${{ env.TARGET_SHA }}
+          fetch-depth: 0
+      - name: Release numbering and metadata regression tests
         run: |
           python3 buildScript/test_release_tag.py
           python3 buildScript/test_release_metadata.py
           python3 scripts/test_log_redactor_icu.py
       - name: Require pinned compatibility transport
         run: python3 -c "import json; assert 'csqtt_compat' in json.load(open('native-transports.lock.json')), 'Build and pin CSQTT compatibility before releasing'"
-      # Public tags use three version components and always increase.
-      - name: Version
+      - name: Compute Provider Edition version, tag, and monotonic versionCode
         id: version
         env:
           PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
@@ -89,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 buildScript/release_tag.py
-      - name: Build
+      - name: Build & sign per-ABI release APKs
         uses: ./.github/actions/android-build
         with:
           tasks: app:testOssDebugUnitTest app:assembleOssRelease
@@ -102,26 +121,32 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: RawlineMobile-release-test-reports
+          name: RawlineProvider-release-test-reports
           path: app/build/reports/tests/
           if-no-files-found: ignore
-      - name: Release assets
-        run: python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist stable
-      - name: Upload artifact
+      - name: Cryptographically verify signatures, ABIs, and generate manifest
+        env:
+          SOURCE_COMMIT_SHA: ${{ env.TARGET_SHA }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_STABLE_SHA=$(git log --format=%H --grep='^Merge' -n 1 || true)
+          export UPSTREAM_STABLE_SHA
+          python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist stable
+      - name: Upload signed verified artifact bundle
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
         uses: actions/upload-artifact@v7
         with:
-          name: RawlineMobile-${{ steps.version.outputs.tag }}
+          name: RawlineProvider-${{ steps.version.outputs.tag }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
-      - name: Publish release
+      - name: Publish signed GitHub Release
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.version.outputs.tag }}
-          TARGET: ${{ github.event.workflow_run.head_sha || github.sha }}
+          TARGET: ${{ env.TARGET_SHA }}
           RELEASE_NAME: ${{ steps.version.outputs.name }}
         run: |
           python3 buildScript/publish_release.py

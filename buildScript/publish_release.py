@@ -1,4 +1,4 @@
-"""Publish APK-only releases; keep one legacy release as a bridge to the new updater."""
+"""Publish verified signed per-ABI APK releases with provenance notes and embedded update metadata."""
 import json
 import os
 import subprocess
@@ -24,6 +24,8 @@ def validate_assets(dist, manifest):
         name = entry["name"]
         if Path(name).name != name or "/" in name or "\\" in name or not name.endswith(".apk"):
             raise ValueError("Unsafe APK name")
+        if name.endswith("-unsigned.apk"):
+            raise ValueError("Refusing to publish unsigned APK: " + name)
         apk = dist / name
         if apk.stat().st_size != entry["size"] or sha256(apk) != entry["sha256"]:
             raise ValueError("APK changed after verification: " + name)
@@ -40,13 +42,36 @@ def validate_bridge(previous, manifest):
         raise ValueError("Different APKs have the same versionCode")
 
 
+def format_provider_notes(base_notes, manifest, tag):
+    if not tag.startswith("provider-v"):
+        return base_notes
+    lines = [
+        base_notes.rstrip(),
+        "",
+        "## Provider Edition Verification Metadata",
+        f"- **Version**: `{manifest['versionName']}` (versionCode `{manifest['versionCode']}`)",
+    ]
+    if manifest.get("sourceCommitSha"):
+        lines.append(f"- **Source Commit**: `{manifest['sourceCommitSha']}`")
+    if manifest.get("upstreamStableSha"):
+        lines.append(f"- **Upstream Stable Base**: `{manifest['upstreamStableSha']}`")
+    lines.append(f"- **Signing Certificate SHA-256**: `{manifest['signerSha256']}`")
+    lines.append("")
+    lines.append("### Verified Per-ABI APKs (`SHA-256`)")
+    for abi in ABIS + ["universal"]:
+        entry = manifest["assets"][abi]
+        lines.append(f"- `{abi}`: `{entry['name']}` (`{entry['sha256']}`)")
+    return "\n".join(lines) + "\n"
+
+
 def publish(dist, notes, tag, target, title):
     manifest = json.loads((dist / "rawline-update.json").read_text(encoding="utf-8"))
     apks = validate_assets(dist, manifest)
+    enriched_notes = format_provider_notes(notes, manifest, tag)
     with TemporaryDirectory(prefix="rawline-release-") as directory:
         directory = Path(directory)
         body = directory / "notes.md"
-        body.write_text(release_notes(notes, manifest), encoding="utf-8", newline="\n")
+        body.write_text(release_notes(enriched_notes, manifest), encoding="utf-8", newline="\n")
         # Old updaters resolve APKs inside the release that holds their JSON.
         # shortcut: old clients scan 20 releases; retain this bridge while migrating them.
         bridge = manifest["versionName"] == "2.4.2"

@@ -102,6 +102,26 @@ class ReleaseMetadataTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_assets(directory, manifest)
 
+    def test_signer_pin_verification_and_provider_notes(self):
+        from release_assets import verify_expected_signer
+        from publish_release import format_provider_notes
+
+        cert = "a" * 64
+        verify_expected_signer(cert, "")
+        verify_expected_signer(cert, "AA:" * 31 + "AA")
+        with self.assertRaises(ValueError):
+            verify_expected_signer(cert, "b" * 64)
+        with self.assertRaises(ValueError):
+            verify_expected_signer(cert, "not-a-sha256")
+
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = self.manifest(Path(temp))
+            manifest["sourceCommitSha"] = "deadbeef12345678"
+            notes = format_provider_notes("Release summary", manifest, "provider-v1.1.6-deadbee")
+            self.assertIn("deadbeef12345678", notes)
+            self.assertIn("arm64-v8a", notes)
+            self.assertIn("original-key", notes)
+
 
 if __name__ == "__main__":
     unittest.main()
