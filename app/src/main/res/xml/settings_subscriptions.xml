@@ -12,13 +12,13 @@
             app:key="subAutoUpdateInterval"
             app:persistent="false"
             app:title="@string/grp_sub_auto_update_interval" />
-        <SwitchPreference app:icon="@drawable/ic_baseline_timelapse_24" app:key="sub_server_interval" app:title="@string/sub_server_interval"
+        <SwitchPreference app:defaultValue="true" app:icon="@drawable/ic_baseline_timelapse_24" app:key="sub_server_interval" app:title="@string/sub_server_interval"
             app:summary="@string/sub_server_interval_sum" />
         <SwitchPreference app:icon="@drawable/ic_baseline_info_24" app:key="sub_notify_update" app:title="@string/sub_settings_notify"
             app:summary="@string/sub_settings_notify_summary" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/sub_settings_startup">
-        <SwitchPreference app:icon="@drawable/ic_baseline_update_24" app:key="sub_update_on_open" app:title="@string/sub_settings_update_open"
+        <SwitchPreference app:defaultValue="true" app:icon="@drawable/ic_baseline_update_24" app:key="sub_update_on_open" app:title="@string/sub_settings_update_open"
             app:summary="@string/sub_settings_startup_summary" />
         <SwitchPreference app:icon="@drawable/ic_baseline_speed_24" app:key="sub_ping_on_open" app:title="@string/sub_settings_ping_open" />
         <SwitchPreference app:icon="@drawable/ic_communication_phonelink_ring" app:key="sub_connect_on_open" app:title="@string/sub_settings_connect_open" />
@@ -32,6 +32,7 @@
         <EditTextPreference app:icon="@drawable/ic_baseline_http_24"
             app:key="user_agent2" app:title="@string/grp_settings_user_agent" />
         <SwitchPreference
+            app:defaultValue="true"
             app:key="sub_respect_server_interval"
             app:summary="@string/sub_respect_server_interval_tip"
             app:title="@string/sub_respect_server_interval_title" />

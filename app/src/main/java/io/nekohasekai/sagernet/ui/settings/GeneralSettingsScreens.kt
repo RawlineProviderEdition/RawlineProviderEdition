@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.View
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import androidx.preference.SwitchPreference
@@ -17,15 +18,21 @@ import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.ktx.needReload
 import app.rawline.mobile.ktx.remove
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.MainActivity
 import app.rawline.mobile.utils.AlwaysOnVpn
 import app.rawline.mobile.utils.AppLocale
 import app.rawline.mobile.utils.BatteryOptimizations
 import app.rawline.mobile.utils.OemBackground
 import app.rawline.mobile.utils.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.matsuri.nb4a.ui.SimpleMenuPreference
 
 /** Service mode, auto connect (remember_enable) and the connection behaviour switches. */
@@ -103,6 +110,30 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         )
         val superseded = alwaysOnState == AlwaysOnVpn.State.ON || alwaysOnState == AlwaysOnVpn.State.LOCKDOWN
         autoConnect.setSummary(if (superseded) R.string.auto_connect_superseded else R.string.auto_connect_summary)
+        lifecycleScope.launch {
+            val managed = withContext(Dispatchers.IO) {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup)
+            }
+            if (!isAdded || !managed) return@launch
+            val label = getString(R.string.managed_by_provider)
+            findPreference<Preference>(Key.SERVICE_MODE)?.apply {
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+            findPreference<SwitchPreference>(Key.ALLOW_BYPASS)?.apply {
+                isPersistent = false
+                isChecked = false
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+        }
     }
 
     private companion object {

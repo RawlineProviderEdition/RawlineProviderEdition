@@ -8,11 +8,14 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceDataStore
 import androidx.preference.SwitchPreference
 import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilder
+import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.R
 import app.rawline.mobile.SpeedTestSettings
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.GroupSort
 import app.rawline.mobile.database.GroupSortMethod
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.database.SettingValidators
 import app.rawline.mobile.database.SettingsRegistry
@@ -21,6 +24,10 @@ import app.rawline.mobile.database.preference.OnPreferenceDataStoreChangeListene
 import app.rawline.mobile.ktx.needReload
 import app.rawline.mobile.ktx.needRestart
 import app.rawline.mobile.ktx.runOnIoDispatcher
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.rawline.mobile.outbound.OutboundChecks
 import app.rawline.mobile.outbound.common.QuicChecks
 import app.rawline.mobile.outbound.common.TlsChecks
@@ -342,6 +349,51 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
             CoreDiagnosticsDialog.confirm(requireActivity())
             true
         }
+        applyManagedSecurityLocks()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyManagedSecurityLocks()
+    }
+
+    private fun applyManagedSecurityLocks() {
+        lifecycleScope.launch {
+            val managed = withContext(Dispatchers.IO) {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup)
+            }
+            if (!isAdded || !managed) return@launch
+            val label = getString(R.string.managed_by_provider)
+            listOf(KEY_CLASH_ENABLED, KEY_API_ENABLED).forEach { key ->
+                findPreference<SwitchPreference>(key)?.apply {
+                    isPersistent = false
+                    isChecked = false
+                    isEnabled = false
+                    summaryProvider = null
+                    summary = label
+                }
+            }
+            listOf(
+                KEY_CLASH_PORT,
+                SettingsRegistry.CORE_BOX_CLASH_LISTEN_ADDR.key,
+                SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
+                KEY_API_PORT,
+                SettingsRegistry.CORE_BOX_API_SECRET.key,
+                "coreApiDashboardOpen",
+                KEY_DIAGNOSTICS,
+            ).forEach { key ->
+                findPreference<Preference>(key)?.apply {
+                    isEnabled = false
+                    summaryProvider = null
+                    summary = label
+                }
+            }
+        }
     }
 
     /** core_box_clash_api is one sign-encoded port: at most 0 is off, the magnitude is kept while off. */
@@ -386,6 +438,13 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         gateText(listen.key, Validation.Rules.host(Empty.Allowed))
         listen.summaryProvider = DefaultSummaryProvider(SettingsRegistry.LOOPBACK_ADDRESS)
         checkText(secret.key, R.string.invalid_value) { true }
+        if (ManagedSettingsUi.activeManagedGroup() != null) {
+            val ctx = requireContext()
+            ManagedSettingsUi.lockToggle(enabled, false, ctx)
+            ManagedSettingsUi.lockPreference(port, ctx)
+            ManagedSettingsUi.lockPreference(listen, ctx)
+            ManagedSettingsUi.lockPreference(secret, ctx)
+        }
     }
 
     /**
@@ -442,6 +501,13 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
             secret.text = value.ifEmpty { DataStore.coreBoxApiSecret }
             needReload()
             false
+        }
+        if (ManagedSettingsUi.activeManagedGroup() != null) {
+            val ctx = requireContext()
+            ManagedSettingsUi.lockToggle(enabled, false, ctx)
+            ManagedSettingsUi.lockPreference(port, ctx)
+            ManagedSettingsUi.lockPreference(secret, ctx)
+            ManagedSettingsUi.lockPreference(open, ctx)
         }
     }
 

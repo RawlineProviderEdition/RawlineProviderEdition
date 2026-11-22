@@ -9,7 +9,9 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import app.rawline.mobile.*
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.ktx.*
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.VpnRequestActivity
 import app.rawline.mobile.utils.PlatformNotifications
 import app.rawline.core.mobile.Mobile
@@ -95,8 +97,13 @@ class VpnService : BaseVpnService(),
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // The system starts an always-on VPN whatever the service mode says; the rest of the app follows the mode.
-        if (DataStore.serviceMode != Key.MODE_VPN && isAlwaysOnVpn()) DataStore.serviceMode = Key.MODE_VPN
+        val selectedManaged = runCatching {
+            val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+            val group = profile?.let { SagerDatabase.groupDao.getById(it.groupId) }
+            SubscriptionAccessPolicy.isManaged(group)
+        }.getOrDefault(false)
+        // The system starts an always-on VPN or a managed profile requires TUN mode.
+        if (DataStore.serviceMode != Key.MODE_VPN && (isAlwaysOnVpn() || selectedManaged)) DataStore.serviceMode = Key.MODE_VPN
         if (DataStore.serviceMode == Key.MODE_VPN) {
             if (prepare(this) != null) {
                 startActivity(
@@ -180,7 +187,9 @@ class VpnService : BaseVpnService(),
             )
         }
 
-        if (DataStore.allowAppsBypassVpn) builder.allowBypass()
+        val activeGroup = data.proxy?.profile?.groupId?.let { SagerDatabase.groupDao.getById(it) }
+        val managed = SubscriptionAccessPolicy.isManaged(activeGroup)
+        if (!managed && DataStore.allowBypass) builder.allowBypass()
         updateUnderlyingNetwork(builder)
         metered = DataStore.meteredNetwork
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(metered)

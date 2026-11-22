@@ -28,14 +28,18 @@ import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.databinding.LayoutAppsBinding
 import app.rawline.mobile.databinding.LayoutAppsItemBinding
+import app.rawline.mobile.group.ProviderApps
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.confirmAction
 import app.rawline.mobile.ktx.crossFadeFrom
 import app.rawline.mobile.ktx.onMainDispatcher
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.RouteRule
 import app.rawline.mobile.utils.PackageCache
 import app.rawline.mobile.widget.applyListInsets
@@ -104,6 +108,8 @@ class AppManagerActivity : ThemedActivity() {
                 getString(R.string.app_not_installed, app.packageName)
             }
             binding.itemcheck.isChecked = isProxiedApp(app)
+            binding.itemcheck.isEnabled = !managedLocked
+            binding.root.alpha = if (managedLocked) 0.7f else 1f
         }
 
         fun handlePayload(payloads: List<String>) {
@@ -111,6 +117,10 @@ class AppManagerActivity : ThemedActivity() {
         }
 
         override fun onClick(v: View?) {
+            if (managedLocked) {
+                Snackbar.make(this@AppManagerActivity.binding.list, R.string.managed_by_provider, Snackbar.LENGTH_SHORT).show()
+                return
+            }
             when {
                 item.byName -> if (!extraSelected.remove(item.packageName)) extraSelected.add(item.packageName)
                 isProxiedApp(item) -> proxiedUids.delete(item.uid)
@@ -135,8 +145,26 @@ class AppManagerActivity : ThemedActivity() {
         suspend fun reload() {
             // The listing package broadcasts keep current; a fresh query of every package only delayed the list.
             val cache = PackageCache.snapshot()
+            val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                .firstOrNull { it > 0L }
+                ?.let { ProfileManager.getProfile(it)?.groupId }
+                ?: DataStore.currentGroupId()
+            val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+            val locked = !SubscriptionAccessPolicy.canModifyProviderApps(activeGroup)
+            val providerRule = if (locked && activeGroup != null) ProviderApps.fromJson(activeGroup.subOptions.providerApps) else null
+            managedLocked = locked
             if (!selectionLoaded) {
-                initProxiedUids(cache, restoredSelection ?: DataStore.individual)
+                if (locked) {
+                    mode = when {
+                        providerRule == null || providerRule.off -> 0
+                        providerRule.bypass -> 2
+                        else -> 1
+                    }
+                    storedMode = mode
+                    initProxiedUids(cache, providerRule?.packages?.joinToString("\n").orEmpty())
+                } else {
+                    initProxiedUids(cache, restoredSelection ?: DataStore.individual)
+                }
                 selectionLoaded = true
             }
             val cached = cachedApps(cache)
@@ -200,6 +228,7 @@ class AppManagerActivity : ThemedActivity() {
     private val proxiedUids = SparseBooleanArray()
     private val extraSelected = LinkedHashSet<String>()
     private var selectionLoaded = false
+    private var managedLocked = false
     private var loader: Job? = null
     private var apps = emptyList<ProxiedApp>()
     private val appsAdapter = AppsAdapter()
@@ -233,11 +262,15 @@ class AppManagerActivity : ThemedActivity() {
 
     override fun onSupportNavigateUp(): Boolean { onBackPressedDispatcher.onBackPressed(); return true }
 
-    private fun dirty() = mode != storedMode || storedSelection.let { it != null && it != selectionText() }
+    private fun dirty() = !managedLocked && (mode != storedMode || storedSelection.let { it != null && it != selectionText() })
 
     private fun selectionChanged() = invalidateOptionsMenu()
 
     private fun save() {
+        if (managedLocked) {
+            finish()
+            return
+        }
         DataStore.proxyApps = mode != 0
         if (mode != 0) DataStore.bypass = mode == 2
         DataStore.individual = selectionText()
@@ -256,6 +289,15 @@ class AppManagerActivity : ThemedActivity() {
             loading.crossFadeFrom(binding.list)
             val adapter = binding.list.adapter as AppsAdapter
             withContext(Dispatchers.IO) { adapter.reload() }
+            if (managedLocked) {
+                val modeIds = listOf(R.id.appProxyModeDisable, R.id.appProxyModeOn, R.id.appProxyModeBypass)
+                binding.bypassGroup.check(modeIds[mode.coerceIn(0, 2)])
+                listOf(binding.appProxyModeDisable, binding.appProxyModeOn, binding.appProxyModeBypass).forEach {
+                    it.isEnabled = false
+                }
+                binding.appModeSummary.setText(R.string.managed_by_provider)
+                supportActionBar?.subtitle = getString(R.string.managed_by_provider)
+            }
             if (storedSelection == null) storedSelection = selectionText()
             invalidateOptionsMenu()
             refilter()
@@ -322,6 +364,7 @@ class AppManagerActivity : ThemedActivity() {
         binding.bypassGroup.check(modeIds[mode])
         updateModeDescription()
         binding.bypassGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (managedLocked) return@setOnCheckedChangeListener
             mode = modeIds.indexOf(checkedId).coerceAtLeast(0)
             updateModeDescription()
             invalidateOptionsMenu()
@@ -371,6 +414,15 @@ class AppManagerActivity : ThemedActivity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.action_apply)?.isVisible = dirty()
+        if (managedLocked) {
+            listOf(
+                R.id.action_invert_selections,
+                R.id.action_clear_selections,
+                R.id.action_add_package,
+                R.id.action_export_clipboard,
+                R.id.action_import_clipboard,
+            ).forEach { menu.findItem(it)?.isVisible = false }
+        }
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -382,6 +434,10 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (managedLocked) {
+            Snackbar.make(binding.list, R.string.managed_by_provider, Snackbar.LENGTH_SHORT).show()
+            return true
+        }
         when (item.itemId) {
             R.id.action_apply -> {
                 save()

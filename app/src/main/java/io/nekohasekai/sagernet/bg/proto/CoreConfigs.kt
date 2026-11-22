@@ -73,6 +73,11 @@ object CoreConfigs {
         route: RouteProfile = RouteManager.routeFor(profile.groupId),
     ): GeneratedConfig {
         val group = SagerDatabase.groupDao.getById(profile.groupId)
+        val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+        if (managed) {
+            // Managed subscriptions are strictly fail-closed: never disable provider routing or fall back to client routing.
+            return buildMainWith(profile, deferRuleSets, ports, route)
+        }
         val options = group?.subOptions
         if (options != null && options.routingProvider.isNotBlank() && options.providerRoutingEnabled && route.id == RouteManager.current().id) {
             try {
@@ -97,29 +102,50 @@ object CoreConfigs {
     }
 
     private fun buildMainWith(profile: ProxyEntity, deferRuleSets: Boolean, ports: PortLease?, groupRoute: RouteProfile): GeneratedConfig {
-        val (landing, front, groupName) = groupProxies(profile.groupId)
-        val options = SagerDatabase.groupDao.getById(profile.groupId)?.subOptions
-        // The group's own routing profile wins over the provider's routing; the global one gives way to it.
-        val chosenRoute = groupRoute.takeIf { it.id != RouteManager.current().id && !it.is_raw }
-        val bound = options?.takeIf { it.routingProvider.isNotBlank() && it.providerRoutingEnabled }
-        val route = when {
-            chosenRoute != null -> chosenRoute.copy()
-            bound?.providerRouting == "off" -> app.rawline.mobile.route.RouteProfile.defaultProfile()
-            bound != null -> app.rawline.mobile.route.ProviderRouting.profile(
-                app.rawline.mobile.outbound.json.JsonInput.parseObjectOrNull(bound.providerRouting) ?: app.rawline.mobile.outbound.json.JsonObject(), bound.routingProvider)
-            else -> RouteManager.current().copy()
+        val group = SagerDatabase.groupDao.getById(profile.groupId)
+        val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+        val (rawLanding, rawFront, groupName) = groupProxies(profile.groupId)
+        val landing = if (managed) -1L else rawLanding
+        val front = if (managed) -1L else rawFront
+        val routingResolution = app.rawline.mobile.policy.ManagedRuntimePolicy.resolveRouting(
+            group = group,
+            groupRoute = groupRoute,
+            globalRoute = RouteManager.current(),
+        )
+        val route = when (routingResolution) {
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Provider -> routingResolution.profile
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.GroupOverride -> routingResolution.profile
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.ProviderOff -> routingResolution.profile
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Global -> routingResolution.profile
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Blocked -> {
+                throw app.rawline.mobile.policy.ManagedPolicyViolationException(routingResolution.reason)
+            }
         }
         // Provider routing below still wins over the routing profile's own DNS, which wins over Settings > DNS.
         val dns = route.activeDns()
         var settings = SettingsMapper.generatorSettings(dns).copy(deferRuleSets = deferRuleSets)
-        // The subscription's own apps (per-app-proxy) replace the user's app mode while its server runs.
-        options?.takeUnless { it.providerIgnoreImport }?.providerApps?.let { app.rawline.mobile.group.ProviderApps.fromJson(it) }?.let { apps ->
+        // Provider per-app policy replaces user app mode; managed mode fails closed if invalid/missing when required.
+        when (val appResolution = app.rawline.mobile.policy.ManagedRuntimePolicy.resolveAppPolicy(group)) {
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.Blocked -> {
+                throw app.rawline.mobile.policy.ManagedPolicyViolationException(appResolution.reason)
+            }
+            is app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.Apply -> {
+                val apps = appResolution.apps
+                settings = settings.copy(
+                    perAppEnabled = !apps.off, perAppBypass = apps.bypass, perAppPackages = apps.packages,
+                    perAppAllowedUids = if (apps.off) emptyList() else app.rawline.mobile.outbound.config.VpnAppGuard.allowedUids(
+                        app.rawline.mobile.utils.PackageCache.snapshot().uidMap, apps.packages.toSet(), apps.bypass),
+                )
+            }
+            app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.UseUserSettings -> Unit
+        }
+        if (managed) {
             settings = settings.copy(
-                perAppEnabled = !apps.off, perAppBypass = apps.bypass, perAppPackages = apps.packages,
-                perAppAllowedUids = if (apps.off) emptyList() else app.rawline.mobile.outbound.config.VpnAppGuard.allowedUids(
-                    app.rawline.mobile.utils.PackageCache.snapshot().uidMap, apps.packages.toSet(), apps.bypass),
+                mixedUsername = DataStore.managedListenerUser,
+                mixedPassword = DataStore.managedListenerPass(),
             )
         }
+        settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
         var routing = SettingsMapper.routingInput(route)
         val fullJson = profile.outbound.isXrayFullConfig()
         val providerRouting=app.rawline.mobile.route.ProviderRouting.stored(route)
@@ -142,6 +168,8 @@ object CoreConfigs {
             context = app.rawline.mobile.outbound.config.TransportIpPolicy.context(context)
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] ${profile.outbound.displayType()} uses IPv4-only tunnel and DNS; saved IPv6 preference is unchanged")
         }
+        // Re-assert mandatory managed security settings after provider/transport transforms so nothing can weaken them.
+        settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
         moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null))
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
         if (!generated.ok) error(generated.error ?: "config generation failed")
@@ -165,6 +193,9 @@ object CoreConfigs {
     /** (landing_proxy_id, front_proxy_id, name) of a group, -1 when unset (any id <= 0 is "none"). */
     private fun groupProxies(groupId: Long): Triple<Long, Long, String> {
         val group: ProxyGroup = (if (groupId > 0) SagerDatabase.groupDao.getById(groupId) else null) ?: return Triple(-1L, -1L, "")
+        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) {
+            return Triple(-1L, -1L, group.displayName())
+        }
         val landing = group.landingProxyId.takeIf { it > 0 } ?: -1L
         val front = group.frontProxyId.takeIf { it > 0 } ?: -1L
         return Triple(landing, front, group.displayName())

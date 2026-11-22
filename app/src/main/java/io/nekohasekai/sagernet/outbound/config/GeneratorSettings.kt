@@ -122,9 +122,9 @@ data class GeneratorSettings(
     /** enable_dns_routing (SettingsRepo.h:189): DNS rules for the route profile's direct and proxy sites. */
     val enableDnsRouting: Boolean = true,
     /** enable_tun_routing (SettingsRepo.h:222): the route profile's direct ip_cidr values bypass the tun. */
-    val enableTunRouting: Boolean = false,
+    val enableTunRouting: Boolean = true,
     val blockUnownedTun: Boolean = true,
-    val blockUnownedTunStrict: Boolean = false,
+    val blockUnownedTunStrict: Boolean = true,
     /** block_quic (SettingsRepo.h): QUIC (UDP 443) headed for a proxy is refused so browsers fall back to TCP. */
     val blockQuic: Boolean = true,
     /** Off: the sniffed domain replaces the destination, so the server gets the domain instead of the IP. */

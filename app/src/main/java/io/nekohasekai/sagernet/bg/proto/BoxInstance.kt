@@ -63,30 +63,47 @@ abstract class BoxInstance(
 
     protected open fun buildConfig() {
         moe.matsuri.nb4a.utils.DiagnosticLogging.prepare()
-        // random_inbound_port: a fresh port per start, saved so the app's own requests reach it (mainwindow_setup.cpp:193-196).
-        if (DataStore.randomInboundPort && !DataStore.lanSharingEnabled) {
-            DataStore.inboundSocksPort = mkPort()
-            do { DataStore.inboundHttpPort = mkPort() } while(DataStore.inboundHttpPort == DataStore.inboundSocksPort)
+        val group = app.rawline.mobile.database.SagerDatabase.groupDao.getById(profile.groupId)
+        val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+        if (managed && DataStore.serviceMode != app.rawline.mobile.Key.MODE_VPN) {
+            throw app.rawline.mobile.policy.ManagedPolicyViolationException(
+                "Managed subscription requires VPN (TUN) mode"
+            )
         }
-        // TUN mode's loopback proxy only carries the app's own requests: another app holding a port must not fail the start.
-        if (DataStore.serviceMode == app.rawline.mobile.Key.MODE_VPN && !DataStore.lanSharingEnabled) {
-            if (!isLoopbackPortFree(DataStore.inboundSocksPort)) DataStore.inboundSocksPort = mkPort()
-            while (DataStore.inboundHttpPort == DataStore.inboundSocksPort || !isLoopbackPortFree(DataStore.inboundHttpPort)) DataStore.inboundHttpPort = mkPort()
-        }
-        // The dashboard is on by default, so another app holding its port must not fail the start: it moves, and the
-        // dashboard screen follows the saved port.
-        if (DataStore.apiDashboardEnabled && !isLoopbackPortFree(DataStore.coreBoxApiPort)) {
-            val port = mkPort()
-            Logs.w("sing-box API port ${DataStore.coreBoxApiPort} is in use, the dashboard moves to $port")
-            DataStore.coreBoxApiPort = port
+        if (managed) {
+            // Managed mode strictly requires random loopback ports and never falls back to fixed ports or LAN sharing.
+            val allocated = app.rawline.mobile.policy.ManagedRuntimePolicy.allocateRandomLocalPorts(
+                portSupplier = ::mkPort,
+                isPortUsable = ::isLoopbackPortFree,
+            )
+            DataStore.inboundSocksPort = allocated.socksPort
+            DataStore.inboundHttpPort = allocated.httpPort
+        } else {
+            // random_inbound_port: a fresh port per start, saved so the app's own requests reach it (mainwindow_setup.cpp:193-196).
+            if (DataStore.randomInboundPort && !DataStore.lanSharingEnabled) {
+                DataStore.inboundSocksPort = mkPort()
+                do { DataStore.inboundHttpPort = mkPort() } while(DataStore.inboundHttpPort == DataStore.inboundSocksPort)
+            }
+            // TUN mode's loopback proxy only carries the app's own requests: another app holding a port must not fail the start.
+            if (DataStore.serviceMode == app.rawline.mobile.Key.MODE_VPN && !DataStore.lanSharingEnabled) {
+                if (!isLoopbackPortFree(DataStore.inboundSocksPort)) DataStore.inboundSocksPort = mkPort()
+                while (DataStore.inboundHttpPort == DataStore.inboundSocksPort || !isLoopbackPortFree(DataStore.inboundHttpPort)) DataStore.inboundHttpPort = mkPort()
+            }
+            // The dashboard is opt-in, so another app holding its port must not fail the start: it moves, and the
+            // dashboard screen follows the saved port.
+            if (DataStore.apiDashboardEnabled && !isLoopbackPortFree(DataStore.coreBoxApiPort)) {
+                val port = mkPort()
+                Logs.w("sing-box API port ${DataStore.coreBoxApiPort} is in use, the dashboard moves to $port")
+                DataStore.coreBoxApiPort = port
+            }
         }
         // A custom full config keeps its own rule-sets as written.
         if (isCustomFullConfig()) deferRuleSets = false
         val route = RouteManager.routeFor(profile.groupId)
         routeId = if (isCustomFullConfig()) 0L else route.id
         config = CoreConfigs.buildMain(profile, deferRuleSets, ports, route)
-        if(DataStore.serviceMode==app.rawline.mobile.Key.MODE_VPN) {
-            app.rawline.mobile.bg.carrier.VpnListenerPolicy.check(config.coreConfig, DataStore.lanSharingEnabled)
+        if (managed || DataStore.serviceMode == app.rawline.mobile.Key.MODE_VPN) {
+            app.rawline.mobile.bg.carrier.VpnListenerPolicy.check(config.coreConfig, if (managed) false else DataStore.lanSharingEnabled)
         }
         // Every app on the phone shares loopback: an Xray listener without a strong password never starts, in any mode.
         app.rawline.mobile.bg.carrier.VpnListenerPolicy.checkXray(config.xrayConfig.orEmpty())
@@ -99,11 +116,16 @@ abstract class BoxInstance(
 
     open suspend fun init() {
         withContext(Dispatchers.IO) { buildConfig() }
+        val managed = withContext(Dispatchers.IO) {
+            app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(
+                app.rawline.mobile.database.SagerDatabase.groupDao.getById(profile.groupId)
+            )
+        }
         core = CoreConfig.from(config, listOf(CoreConfig.TAG_PROXY))
         CoreRuntime.applyLogLevel(config.coreConfig)
         ensureXrayAssets()
         // Before the start: the core downloads the dashboard itself when it finds the dir empty.
-        if (DataStore.apiDashboardEnabled) withContext(Dispatchers.IO) { SingBoxDashboard.install() }
+        if (!managed && DataStore.apiDashboardEnabled) withContext(Dispatchers.IO) { SingBoxDashboard.install() }
         if (deferRuleSets) {
             // The sets' initial_path; without the file the core falls back to fetching during the start.
             withContext(Dispatchers.IO) {

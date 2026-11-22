@@ -10,12 +10,15 @@ import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.RouteManager
 import app.rawline.mobile.database.SettingValidators
 import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.database.preference.EditTextPreferenceModifiers
 import app.rawline.mobile.group.RemoteRouteUpdater
 import app.rawline.mobile.ktx.needReload
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.AppManagerActivity
 import app.rawline.mobile.ui.GroupSettingsActivity
 import app.rawline.mobile.ui.MainActivity
@@ -165,6 +168,53 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
             if (value.toString().isBlank()) false else { needReload(); true }
         }
         reloadOn(randomPort.key, httpProxyBypass.key)
+        applyManagedInboundLocks()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyManagedInboundLocks()
+    }
+
+    protected suspend fun isActiveGroupManaged(): Boolean = withContext(Dispatchers.IO) {
+        val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+            .firstOrNull { it > 0L }
+            ?.let { ProfileManager.getProfile(it)?.groupId }
+            ?: DataStore.currentGroupId()
+        val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+        SubscriptionAccessPolicy.isManaged(activeGroup)
+    }
+
+    protected open fun applyManagedInboundLocks() {
+        lifecycleScope.launch {
+            if (!isActiveGroupManaged() || !isAdded) return@launch
+            val label = getString(R.string.managed_by_provider)
+            fun lockSwitch(key: String, checked: Boolean) {
+                findPreference<SwitchPreference>(key)?.apply {
+                    isPersistent = false
+                    isChecked = checked
+                    isEnabled = false
+                    summaryProvider = null
+                    summary = label
+                }
+            }
+            fun lockPref(key: String) {
+                findPreference<Preference>(key)?.apply {
+                    isEnabled = false
+                    summaryProvider = null
+                    summary = label
+                }
+            }
+            lockSwitch(SettingsRegistry.RANDOM_INBOUND_PORT.key, true)
+            lockSwitch(KEY_ALLOW_LAN, false)
+            lockSwitch(SettingsRegistry.LAN_SHARING_ENABLED.key, false)
+            lockSwitch(SettingsRegistry.INBOUND_AUTH.key, true)
+            lockSwitch(Key.APPEND_HTTP_PROXY, false)
+            lockPref(Key.HTTP_PROXY_BYPASS)
+            lockPref(SettingsRegistry.CUSTOM_INBOUND.key)
+            lockPref(SettingsRegistry.INBOUND_SOCKS_PORT.key)
+            lockPref(SettingsRegistry.INBOUND_HTTP_PORT.key)
+        }
     }
 
     private companion object {
@@ -257,6 +307,31 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         super.onResume()
         LanSharingSettings.refresh(this)
         proxyApps?.isChecked = DataStore.proxyApps
+        applyManagedTunLocks()
+    }
+
+    private fun applyManagedTunLocks() {
+        lifecycleScope.launch {
+            if (!isActiveGroupManaged() || !isAdded) return@launch
+            val label = getString(R.string.managed_by_provider)
+            fun lockSwitch(key: String, checked: Boolean) {
+                findPreference<SwitchPreference>(key)?.apply {
+                    isPersistent = false
+                    isChecked = checked
+                    isEnabled = false
+                    summaryProvider = null
+                    summary = label
+                }
+            }
+            lockSwitch(SettingsRegistry.ENABLE_TUN_ROUTING.key, true)
+            lockSwitch(SettingsRegistry.BLOCK_UNOWNED_TUN.key, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            lockSwitch(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key, true)
+            findPreference<SwitchPreference>(Key.PROXY_APPS)?.apply {
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+        }
     }
 
     private companion object {
@@ -356,8 +431,26 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
         if (routeLoad?.isActive == true) return
         routeLoad = lifecycleScope.launch {
             try {
-                val name = withContext(Dispatchers.IO) { RouteManager.current().name }
-                findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = name
+                val (name, managed) = withContext(Dispatchers.IO) {
+                    val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                        .firstOrNull { it > 0L }
+                        ?.let { ProfileManager.getProfile(it)?.groupId }
+                        ?: DataStore.currentGroupId()
+                    val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                    RouteManager.current().name to SubscriptionAccessPolicy.isManaged(activeGroup)
+                }
+                if (managed) {
+                    val label = getString(R.string.managed_by_provider)
+                    findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = label
+                    findPreference<SwitchPreference>(Key.PROXY_APPS)?.apply {
+                        isEnabled = false
+                        summaryProvider = null
+                        summary = label
+                    }
+                } else {
+                    findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = name
+                    findPreference<SwitchPreference>(Key.PROXY_APPS)?.isEnabled = true
+                }
             } finally {
                 routeNameReady = true
                 view?.requestLayout()

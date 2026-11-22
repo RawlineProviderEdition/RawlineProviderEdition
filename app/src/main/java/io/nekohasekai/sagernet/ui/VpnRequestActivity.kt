@@ -20,8 +20,11 @@ import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.broadcastReceiver
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.utils.Theme
 
 class VpnRequestActivity : AppCompatActivity() {
@@ -99,17 +102,27 @@ class VpnRequestActivity : AppCompatActivity() {
          */
         fun showConsentUnavailable(context: Context, onDismiss: () -> Unit = {}) {
             val command = "adb shell appops set ${context.packageName} ACTIVATE_VPN allow"
-            MobileAlertDialogBuilder(context)
+            val activeManaged = runCatching {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup)
+            }.getOrDefault(false)
+            val dialog = MobileAlertDialogBuilder(context)
                 .setTitle(R.string.vpn_dialog_missing_title)
                 .setMessage(context.getString(R.string.vpn_dialog_missing_message, context.packageName))
-                .setPositiveButton(R.string.vpn_dialog_use_proxy) { _, _ ->
-                    DataStore.serviceMode = Key.MODE_PROXY
-                    SagerNet.startService()
-                }
                 .setNeutralButton(R.string.vpn_dialog_copy_command) { _, _ -> SagerNet.trySetPrimaryClip(command) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .setOnDismissListener { onDismiss() }
-                .show()
+            if (!activeManaged) {
+                dialog.setPositiveButton(R.string.vpn_dialog_use_proxy) { _, _ ->
+                    DataStore.serviceMode = Key.MODE_PROXY
+                    SagerNet.startService()
+                }
+            }
+            dialog.show()
         }
     }
 }
