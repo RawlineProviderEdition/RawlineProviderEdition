@@ -193,6 +193,10 @@ object ProfileManager {
      * Returns whether that data changed.
      */
     suspend fun updateOutbound(profile: ProxyEntity): Boolean {
+        app.rawline.mobile.policy.SubscriptionAccessPolicy.requireEditAllowed(
+            GroupRepo.get(profile.groupId),
+            "edit server configuration",
+        )
         val before = dao.getById(profile.id)
         dao.updateOutbound(profile.id, profile.type, profile.name, profile.outboundJson)
         val stored = dao.getById(profile.id) ?: return false
@@ -327,25 +331,39 @@ object ProfileManager {
 
     /** Moves profiles before [beforeId], or to the end when the target has no following profile. */
     suspend fun moveToGroup(profileIds: List<Long>, groupId: Long, beforeId: Long? = null) {
-        if (GroupRepo.get(groupId) == null) return
+        val targetGroup = GroupRepo.get(groupId) ?: return
+        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(targetGroup)) return
         val sources = HashSet<Long>()
         val moved = ArrayList<Long>()
         SagerDatabase.instance.runInTransaction {
+            val managedGroupIds = GroupRepo.all().filter {
+                app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(it)
+            }.mapTo(HashSet()) { it.id }
             var order = dao.nextOrder(groupId)
-            val moved = ArrayList<Long>()
             for (chunk in profileIds.distinct().chunked(CHUNK)) {
                 val movable = dao.idsOutsideGroup(chunk, groupId).toHashSet()
                 if (movable.isEmpty()) continue
-                sources.addAll(dao.groupsOf(movable.toList()))
+                val allowed = if (managedGroupIds.isEmpty()) {
+                    movable
+                } else {
+                    dao.getEntities(movable.toList())
+                        .filter { it.groupId !in managedGroupIds }
+                        .mapTo(HashSet()) { it.id }
+                }
+                if (allowed.isEmpty()) continue
+                sources.addAll(dao.groupsOf(allowed.toList()))
                 for (id in chunk) {
-                    if (id !in movable) continue
+                    if (id !in allowed) continue
                     dao.setGroup(id, groupId, order++)
                     moved.add(id)
                 }
             }
-            if (beforeId != null) writeOrder(dao.getPositionsByGroup(groupId), insertProfilesBefore(dao.getIdsByGroup(groupId), moved, beforeId))
+            if (moved.isNotEmpty() && beforeId != null) {
+                writeOrder(dao.getPositionsByGroup(groupId), insertProfilesBefore(dao.getIdsByGroup(groupId), moved, beforeId))
+            }
             sources.forEach(::compactLocked)
         }
+        if (moved.isEmpty()) return
         for (gid in sources) GroupRepo.postReload(gid)
         GroupRepo.postReload(groupId)
         GroupSort.repositionLater(mapOf(groupId to moved), SortInput.MEMBERSHIP)

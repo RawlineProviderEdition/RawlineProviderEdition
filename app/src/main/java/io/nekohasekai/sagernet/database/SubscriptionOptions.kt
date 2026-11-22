@@ -140,6 +140,22 @@ data class SubscriptionOptions(
     var providerRoutingManual: Boolean = false,
     /** ProviderApps.toJson(): the apps the subscription puts through the VPN or past it, "" when it sends none. */
     var providerApps: String = "",
+    /** Provider-controlled managed mode activated by `hide-url: 1`; never downgraded by missing/failed refresh. */
+    var managedByProvider: Boolean = false,
+    /** Whether `hide-url: 1` has been accepted for this subscription. */
+    var hideUrlAccepted: Boolean = false,
+    /** SHA-256 digest of the last accepted provider routing and app policy payload. */
+    var policyHash: String = "",
+    /** Epoch seconds when the last valid provider policy was persisted. */
+    var policyUpdatedAt: Long = 0L,
+    /** Managed routing policy state ("", "pending", "valid", "invalid"). */
+    var policyState: String = "",
+    /** Whether this subscription requires a valid provider app policy. */
+    var appPolicyRequired: Boolean = false,
+    /** Managed app policy state ("", "valid", "invalid"). */
+    var appPolicyState: String = "",
+    /** Transient marker set only when stored `sub_options_json` failed JSON object parsing (never serialized). */
+    var parseCorrupted: Boolean = false,
 ) : Parcelable {
 
     val effectiveSortRule: ServerSortRule
@@ -185,8 +201,15 @@ data class SubscriptionOptions(
             json["provider_routing_profiles"] = providerRoutingProfiles
             if (providerIgnoreImport) json["provider_ignore_import"] = true
             if (providerRoutingManual) json["provider_routing_manual"] = true
-            if (providerApps.isNotEmpty()) json["provider_apps"] = providerApps
         }
+        if (providerApps.isNotEmpty()) json["provider_apps"] = providerApps
+        if (managedByProvider) json["managed_by_provider"] = true
+        if (hideUrlAccepted) json["hide_url_accepted"] = true
+        if (policyHash.isNotEmpty()) json["policy_hash"] = policyHash
+        if (policyUpdatedAt > 0L) json["policy_updated_at"] = policyUpdatedAt
+        if (policyState.isNotEmpty()) json["policy_state"] = policyState
+        if (appPolicyRequired) json["app_policy_required"] = true
+        if (appPolicyState.isNotEmpty()) json["app_policy_state"] = appPolicyState
         return json
     }
 
@@ -237,6 +260,13 @@ data class SubscriptionOptions(
                 providerIgnoreImport = json.bool("provider_ignore_import"),
                 providerRoutingManual = json.bool("provider_routing_manual"),
                 providerApps = json.string("provider_apps"),
+                managedByProvider = json.bool("managed_by_provider"),
+                hideUrlAccepted = json.bool("hide_url_accepted"),
+                policyHash = json.string("policy_hash"),
+                policyUpdatedAt = maxOf(json.integer("policy_updated_at"), 0L),
+                policyState = json.string("policy_state"),
+                appPolicyRequired = json.bool("app_policy_required"),
+                appPolicyState = json.string("app_policy_state"),
             )
         }
 
@@ -247,11 +277,15 @@ data class SubscriptionOptions(
             else -> null
         }
 
-        /** A column that is not a JSON object reads as all defaults (GroupsRepo.cpp:212-215). */
+        /**
+         * Parses `sub_options_json`. Empty/blank values yield clean defaults; malformed non-empty JSON yields
+         * `parseCorrupted = true` so security checks classify it conservatively rather than silently downgrading.
+         */
         @JvmStatic
         fun parse(text: String?): SubscriptionOptions {
             if (text.isNullOrBlank()) return SubscriptionOptions()
-            return JsonInput.parseObjectOrNull(text)?.let(::fromJson) ?: SubscriptionOptions()
+            return JsonInput.parseObjectOrNull(text)?.let(::fromJson)
+                ?: SubscriptionOptions(parseCorrupted = true)
         }
     }
 

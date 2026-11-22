@@ -81,10 +81,11 @@ object RouteManager {
      * so switching the global profile leaves the running config as it is; null otherwise.
      */
     fun groupKeepingRunningRoute(): ProxyGroup? {
-        val running = runningRouteId().takeIf { it > 0L } ?: return null
         val profileId = ProfileManager.runningProfileId().takeIf { it > 0L } ?: return null
         val gid = SagerDatabase.proxyDao.getById(profileId)?.groupId ?: return null
         val group = SagerDatabase.groupDao.getById(gid) ?: return null
+        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) return group
+        val running = runningRouteId().takeIf { it > 0L } ?: return null
         return group.takeIf { it.routeId == running && isUsable(running) }
     }
 

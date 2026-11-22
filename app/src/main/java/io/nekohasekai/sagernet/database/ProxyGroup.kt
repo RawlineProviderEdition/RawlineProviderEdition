@@ -55,10 +55,21 @@ data class ProxyGroup(
     @ColumnInfo(name = "route_id", defaultValue = "-1") var routeId: Long = -1L,
     /** Subscription refreshes save the routing profile the subscription provides as this group's own (Group.h). */
     @ColumnInfo(name = "import_sub_route", defaultValue = "0") var importSubRoute: Boolean = false,
+    /** Durable provider-managed latch (`hide-url: 1`), independent of `sub_options_json` serialization. */
+    @ColumnInfo(name = "provider_managed", defaultValue = "0") var providerManaged: Boolean = false,
 ) : Parcelable {
 
     @get:Ignore
     val isSubscription: Boolean get() = url.isNotEmpty()
+
+    /**
+     * True when this subscription is in provider-controlled managed mode (`hide-url: 1`).
+     * The durable [providerManaged] column is primary; legacy JSON and corrupt JSON are handled conservatively
+     * so an already-managed or damaged policy record can never silently downgrade to unmanaged.
+     */
+    @get:Ignore
+    val isManaged: Boolean
+        get() = providerManaged || (isSubscription && (subOptions.managedByProvider || subOptions.parseCorrupted))
 
     /** Group::sort, the order kept as the profiles change; RAW keeps the manual order (GroupsRepo.cpp groupFromJson). */
     @get:Ignore
@@ -145,6 +156,13 @@ data class ProxyGroup(
 
         @Query("UPDATE `groups` SET `import_sub_route` = 0 WHERE `id` = :groupId")
         fun stopRouteImport(groupId: Long): Int
+
+        /** Durable one-way latch marking [groupId] as provider-managed without touching JSON fields. */
+        @Query("UPDATE `groups` SET `provider_managed` = 1 WHERE `id` = :groupId")
+        fun latchProviderManaged(groupId: Long): Int
+
+        @Query("SELECT `provider_managed` FROM `groups` WHERE `id` = :groupId")
+        fun isProviderManaged(groupId: Long): Boolean?
 
         /** The group's profiles go by the foreign key cascade. */
         @Query("DELETE FROM `groups` WHERE `id` = :groupId")
