@@ -40,8 +40,41 @@ object ProviderRouting {
         }
         return Command(source, match?.groupValues?.get(2)?.equals("onadd", true) == true, false, json)
     }
-    data class Payload(val body: String, val commands: List<Command>, val warnings: List<String> = emptyList())
-    fun subscription(body: String, header: String = "", provider: String = "Happ", ignoreRouting: Boolean = false): Payload {
+    /** Validates and parses a remote INCY autorouting JSON document, preserving exact INCY fields and semantics. */
+    fun parseIncyAutoroutingJson(rawJson: String): JsonObject {
+        require(rawJson.length <= 2 * 1024 * 1024) { "INCY autorouting profile is too large" }
+        val json = JsonInput.parseObjectOrNull(rawJson.trim())
+            ?: throw IllegalArgumentException("INCY autorouting document is not a valid JSON object")
+        require(
+            json.contains("GlobalProxy") ||
+                json.contains("DirectSites") ||
+                json.contains("DirectIp") ||
+                json.contains("ProxySites") ||
+                json.contains("BlockSites") ||
+                json.contains("Name") ||
+                json.contains("id")
+        ) { "Document is not a valid INCY routing profile" }
+        for (key in listOf("DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp")) {
+            require(!json.contains(key) || json.isArray(key)) { "$key must be a list" }
+            require(json.array(key).size <= 100000) { "Too many routing rules in $key" }
+        }
+        return json
+    }
+
+    data class Payload(
+        val body: String,
+        val commands: List<Command>,
+        val warnings: List<String> = emptyList(),
+        val autoroutingLinks: List<String> = emptyList(),
+    )
+
+    fun subscription(
+        body: String,
+        header: String = "",
+        provider: String = "Happ",
+        ignoreRouting: Boolean = false,
+        autoroutingHeader: String = "",
+    ): Payload {
         var text = body.trim()
         if (!text.contains("://") && !text.startsWith("{") && !text.startsWith("[")) {
             val decoded = Base64Strict.decodeToString(text.filterNot { it.isWhitespace() })
@@ -49,16 +82,39 @@ object ProviderRouting {
         }
         val commands = mutableListOf<Command>()
         val warnings = mutableListOf<String>()
+        val autoroutingLinks = mutableListOf<String>()
         fun importRoute(value: String) {
-            runCatching { parse(value,provider) }
+            if (IncyAutoroutingFetcher.isAutoroutingLink(value)) {
+                autoroutingLinks.add(value.trim())
+                return
+            }
+            runCatching { parse(value, provider) }
                 .onSuccess { commands.add(it) }
                 .onFailure { warnings.add(it.message ?: "Повреждённый профиль маршрутизации") }
         }
         if (header.isNotBlank() && !ignoreRouting) importRoute(header)
+        if (autoroutingHeader.isNotBlank() && !ignoreRouting) {
+            if (IncyAutoroutingFetcher.isAutoroutingLink(autoroutingHeader)) {
+                autoroutingLinks.add(autoroutingHeader.trim())
+            } else {
+                warnings.add("Invalid autorouting header value")
+            }
+        }
         val cleaned = text.lineSequence().filter { line ->
-            if (isLink(line.trim())) { if (!ignoreRouting) importRoute(line.trim()); false } else true
+            val trimmed = line.trim()
+            when {
+                IncyAutoroutingFetcher.isAutoroutingLink(trimmed) -> {
+                    if (!ignoreRouting) autoroutingLinks.add(trimmed)
+                    false
+                }
+                isLink(trimmed) -> {
+                    if (!ignoreRouting) importRoute(trimmed)
+                    false
+                }
+                else -> true
+            }
         }.joinToString("\n")
-        return Payload(cleaned, commands, warnings)
+        return Payload(cleaned, commands, warnings, autoroutingLinks)
     }
     fun truth(json: JsonObject, key: String, default: Boolean): Boolean = when (val value = json[key]) {
         is Boolean -> value
@@ -107,10 +163,17 @@ object ProviderRouting {
     }
     fun settings(json: JsonObject, base: GeneratorSettings): GeneratorSettings {
         fun dns(prefix: String, fallback: String): String {
-            val type = json.string("${prefix}DNSType")
-            val domain = json.string("${prefix}DNSDomain")
-            val ip = json.string("${prefix}DNSIP").ifBlank { json.string("${prefix}Dns") }
-            return if (type.equals("DoH", true) && domain.isNotBlank()) domain else ip.ifBlank { fallback }
+            val type = json.string("${prefix}DNSType").trim()
+            val domain = json.string("${prefix}DNSDomain").trim()
+            val ip = json.string("${prefix}DNSIP").ifBlank { json.string("${prefix}Dns") }.trim()
+            return when {
+                // Preserve exact DNS protocol semantics: DoH uses DNSDomain; DoU uses plain UDP DNSIP (never rewritten to DoH).
+                type.equals("DoH", true) && domain.isNotBlank() -> domain
+                type.equals("DoT", true) && domain.isNotBlank() ->
+                    if (domain.startsWith("tls://", ignoreCase = true)) domain else "tls://$domain"
+                type.equals("DoU", true) -> ip.ifBlank { fallback }
+                else -> ip.ifBlank { fallback }
+            }
         }
         val hosts = json.obj("DnsHosts").map { "${it.value} ${it.key}" }.toMutableList()
         for (prefix in listOf("Remote","Domestic")) {

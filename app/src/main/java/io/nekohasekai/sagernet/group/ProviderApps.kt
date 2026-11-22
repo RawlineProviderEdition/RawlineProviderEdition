@@ -24,6 +24,12 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
 
     fun toJson(): String = jsonObjectOf("mode" to mode, "list" to JsonArray().apply { packages.forEach { add(it) } }).toCompact()
 
+    sealed class ParseResult {
+        data object Absent : ParseResult()
+        data class Valid(val apps: ProviderApps) : ParseResult()
+        data class Invalid(val reason: String) : ParseResult()
+    }
+
     companion object {
         const val OFF = "off"
         const val PROXY = "proxy"
@@ -37,8 +43,12 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
             return ProviderApps(mode, json.array("list").strings())
         }
 
-        /** The stored form, "" when the subscription says nothing about apps. */
-        fun read(header: (String) -> String, body: String): String {
+        /** The stored form, "" when the subscription says nothing about apps or the policy is invalid. */
+        fun read(header: (String) -> String, body: String): String =
+            (readResult(header, body) as? ParseResult.Valid)?.apps?.toJson().orEmpty()
+
+        /** Explicit parse outcome distinguishing absent headers from valid and invalid provider app policies. */
+        fun readResult(header: (String) -> String, body: String, fetch: (String) -> String = ::download): ParseResult {
             val fields = HashMap<String, String>()
             for (key in KEYS) header(key).trim().takeIf { it.isNotEmpty() }?.let { fields[key] = it }
             // Body lines only fill what the headers left out: headers win, as in Incy.
@@ -50,39 +60,50 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
                 val key = line.substring(1, colon).trim().lowercase()
                 if (key in KEYS && key !in fields) fields[key] = line.substring(colon + 1).trim()
             }
-            return parse(fields)?.toJson().orEmpty()
+            return parseResult(fields, fetch)
         }
 
         private val KEYS = listOf("per-app-proxy-enable", "per-app-proxy-mode", "per-app-proxy-list", "per-app-proxy-list-invert", "per-app-proxy-list-set")
 
-        internal fun parse(fields: Map<String, String>, fetch: (String) -> String = ::download): ProviderApps? {
-            if (fields.isEmpty()) return null
+        internal fun parse(fields: Map<String, String>, fetch: (String) -> String = ::download): ProviderApps? =
+            (parseResult(fields, fetch) as? ParseResult.Valid)?.apps
+
+        internal fun parseResult(fields: Map<String, String>, fetch: (String) -> String = ::download): ParseResult {
+            if (fields.isEmpty()) return ParseResult.Absent
             val enable = fields["per-app-proxy-enable"]?.trim()
-            if (enable == "0" || enable.equals("false", true)) return ProviderApps(OFF, emptyList())
-            var mode = when (fields["per-app-proxy-mode"]?.trim()?.lowercase()) {
-                "off" -> return ProviderApps(OFF, emptyList())
+            if (enable == "0" || enable.equals("false", true)) return ParseResult.Valid(ProviderApps(OFF, emptyList()))
+            val rawMode = fields["per-app-proxy-mode"]?.trim()?.lowercase()
+            var mode = when (rawMode) {
+                "off" -> return ParseResult.Valid(ProviderApps(OFF, emptyList()))
                 "bypass" -> BYPASS
                 "on", "proxy" -> PROXY
                 null, "" -> if (enable == "1" || enable.equals("true", true)) PROXY else null
-                else -> null
+                else -> return ParseResult.Invalid("Unsupported per-app-proxy-mode: $rawMode")
             }
-            val listText = fields["per-app-proxy-list"] ?: fields["per-app-proxy-list-invert"] ?: fields["per-app-proxy-list-set"]
+            // list-set explicitly replaces the list; fall back to list then list-invert.
+            val listText = fields["per-app-proxy-list-set"] ?: fields["per-app-proxy-list"] ?: fields["per-app-proxy-list-invert"]
             // "All apps except the list": the listed apps bypass the VPN.
-            if (fields["per-app-proxy-list"] == null && fields["per-app-proxy-list-invert"] != null) mode = if (mode == BYPASS) PROXY else BYPASS
-            mode ?: return null
+            if (fields["per-app-proxy-list-set"] == null && fields["per-app-proxy-list"] == null && fields["per-app-proxy-list-invert"] != null) {
+                mode = if (mode == BYPASS) PROXY else BYPASS
+            }
+            if (mode == null) return ParseResult.Invalid("Missing per-app-proxy mode")
             val packages = packages(listText.orEmpty(), fetch)
-            // A mode without apps would put nothing (or everything) in the VPN: the user's settings stay instead.
-            if (packages.isEmpty()) return null
-            return ProviderApps(mode, packages)
+            // A mode without apps would put nothing (or everything) in the VPN: invalid/empty list.
+            if (packages.isEmpty()) return ParseResult.Invalid("Empty or invalid per-app-proxy package list")
+            return ParseResult.Valid(ProviderApps(mode, packages))
         }
 
         internal fun packages(value: String, fetch: (String) -> String): List<String> {
             var text = value.trim()
-            if (text.startsWith("http://", true) || text.startsWith("https://", true)) text = fetch(text)
-            else if (!text.contains('.') || (!text.contains(',') && !text.contains('\n') && !PACKAGE.matches(text))) {
+            if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
+                text = fetch(text)
+            } else if (text.startsWith("base64:", true)) {
+                val payload = text.substring(7).filterNot { it.isWhitespace() }
+                Base64Strict.decodeToString(payload).takeIf { it.contains('.') }?.let { text = it }
+            } else if (!text.contains('.') || (!text.contains(',') && !text.contains('\n') && !PACKAGE.matches(text))) {
                 Base64Strict.decodeToString(text.filterNot { it.isWhitespace() }).takeIf { it.contains('.') }?.let { text = it }
             }
-            return text.split(',', '\n', ';', ' ').map { it.trim() }.filter { PACKAGE.matches(it) }.distinct()
+            return text.split(',', '\n', '\r', ';', ' ', '\t').map { it.trim() }.filter { PACKAGE.matches(it) }.distinct()
         }
 
         private fun download(url: String): String {

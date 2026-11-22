@@ -9,6 +9,8 @@ import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.httpGet
 import app.rawline.mobile.ktx.readableMessage
+import app.rawline.mobile.policy.ManagedSubscriptionPolicy
+import app.rawline.mobile.route.IncyAutoroutingFetcher
 import java.io.ByteArrayOutputStream
 
 /** GroupUpdater::fetch (GroupUpdater.cpp:448-463), plus the Android `content://` subscription URLs. */
@@ -31,11 +33,22 @@ object SubscriptionFetch {
         @JvmField val routing: String = "",
         /** [ProviderApps.read]: the per-app-proxy fields, "" when the subscription sends none. */
         @JvmField val apps: String = "",
+        /** True when HTTP response header `hide-url: 1` (case-insensitive) was received. */
+        @JvmField val hideUrl: Boolean = false,
+        /** Explicit per-app-proxy parse outcome distinguishing Absent, Valid, and Invalid. */
+        @JvmField val appsResult: ProviderApps.ParseResult = ProviderApps.ParseResult.Absent,
+        /** Trimmed `autorouting` HTTP response header (e.g. `incy://autorouting/onadd/https://...`), "" when absent. */
+        @JvmField val autorouting: String = "",
     )
 
-    fun fetch(url: String, rawName: String, identity: RequestIdentity): Result {
-        // ImportUrl names the request by its URL, whose userinfo is the Basic auth credential.
-        val name = withoutUserInfo(rawName)
+    fun fetch(url: String, rawName: String, identity: RequestIdentity, managed: Boolean = false): Result {
+        // Never log full subscription URLs (tokens/secrets) even on initial fetch before hide-url: 1 is seen.
+        val isUrlName = rawName.contains("://")
+        val name = when {
+            managed -> rawName.takeIf { it.isNotBlank() && !isUrlName } ?: "Managed subscription"
+            isUrlName -> withoutUrls(withoutUserInfo(rawName), rawName)
+            else -> withoutUserInfo(rawName)
+        }
         val encrypted = ProviderLinks.isEncrypted(url)
         Logs.i(">>>>>>>> " + app.getString(R.string.subs_requesting, name))
         val result = try {
@@ -49,17 +62,20 @@ object SubscriptionFetch {
             Result("", SubUserInfo(), app.getString(R.string.provider_crypto_import_error))
         }
         if (result.error != null) {
-            if (encrypted) {
-                // HTTP clients can include the decoded URL in exceptions and providers can echo it in error bodies.
-                val safeError = app.getString(R.string.provider_crypto_fetch_error)
-                Logs.w("<<<<<<<< " + app.getString(R.string.subs_request_error, name, safeError))
+            if (encrypted || managed || result.hideUrl) {
+                // HTTP clients can include the URL in exceptions and providers can echo it in error bodies.
+                val safeError = if (encrypted) app.getString(R.string.provider_crypto_fetch_error)
+                else ManagedSubscriptionPolicy.sanitizeErrorMessage(result.error, url)
+                val logName = if (managed || result.hideUrl) rawName.takeIf { it.isNotBlank() && !isUrlName } ?: "Managed subscription" else name
+                Logs.w("<<<<<<<< " + app.getString(R.string.subs_request_error, logName, safeError))
                 return Result("", SubUserInfo(), safeError)
             }
             val reason = withoutUrls(result.error, url)
             Logs.w("<<<<<<<< " + app.getString(R.string.subs_request_error, name, reason + "\n" + withoutUrls(result.body, url)))
             return Result("", SubUserInfo(), reason)
         }
-        Logs.i("<<<<<<<< " + app.getString(R.string.subs_request_finished, name))
+        val finishedName = if (managed || result.hideUrl) rawName.takeIf { it.isNotBlank() && !isUrlName } ?: "Managed subscription" else name
+        Logs.i("<<<<<<<< " + app.getString(R.string.subs_request_finished, finishedName))
         if (result.subInfo.serverInterval > 0) {
             Logs.i(app.getString(R.string.subs_server_interval, result.subInfo.serverInterval))
         }
@@ -120,7 +136,20 @@ object SubscriptionFetch {
         } catch (_: Exception) {
             return Result("", SubUserInfo(), app.getString(R.string.provider_crypto_response_error))
         }
-        return Result(body, SubscriptionMetadata.read(response::header, body), null, response.header(SubscriptionRoute.HEADER).trim(), ProviderApps.read(response::header, body))
+        val hideUrl = ManagedSubscriptionPolicy.readHideUrl(response::header)
+        val appsResult = ProviderApps.readResult(response::header, body)
+        val appsJson = (appsResult as? ProviderApps.ParseResult.Valid)?.apps?.toJson().orEmpty()
+        val autorouting = IncyAutoroutingFetcher.readAutoroutingHeader(response::header)
+        return Result(
+            body = body,
+            subInfo = SubscriptionMetadata.read(response::header, body),
+            error = null,
+            routing = response.header(SubscriptionRoute.HEADER).trim(),
+            apps = appsJson,
+            hideUrl = hideUrl,
+            appsResult = appsResult,
+            autorouting = autorouting,
+        )
     }
 
     private fun readContent(url: String): Result = try {
@@ -136,7 +165,9 @@ object SubscriptionFetch {
             }
         }
         val body = out.toString(Charsets.UTF_8.name())
-        Result(body, SubscriptionMetadata.read({ "" }, body), null, "", ProviderApps.read({ "" }, body))
+        val appsResult = ProviderApps.readResult({ "" }, body)
+        val appsJson = (appsResult as? ProviderApps.ParseResult.Valid)?.apps?.toJson().orEmpty()
+        Result(body, SubscriptionMetadata.read({ "" }, body), null, "", appsJson, false, appsResult)
     } catch (e: Exception) {
         Result("", SubUserInfo(), e.readableMessage)
     }

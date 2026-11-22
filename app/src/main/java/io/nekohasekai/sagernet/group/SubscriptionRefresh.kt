@@ -14,6 +14,7 @@ import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.types.Custom
 import app.rawline.mobile.outbound.types.OlcRtc
 import app.rawline.mobile.outbound.types.Qwdtt
+import app.rawline.mobile.route.IncyAutoroutingFetcher
 import app.rawline.mobile.route.ProviderGeoAssets
 import app.rawline.mobile.route.ProviderRouteProfiles
 import app.rawline.mobile.route.ProviderRouting
@@ -87,7 +88,15 @@ internal object SubscriptionRefresh {
         val options = group.subOptions
         val url = group.url.trim()
 
-        val (info, result, routing, commands, apps) = fetchAndParse(group, url, surface, notifyErrors) ?: return
+        val (info, result, routing, commands, appsResult, hideUrl, hasRoutingFailure) = fetchAndParse(group, url, surface, notifyErrors) ?: return
+        val isManaged = group.isManaged || hideUrl
+        if (isManaged) {
+            val latched = runCatching { ProviderRouteStore.applyManagedHeader(gid, hideUrl) }
+            if (latched.isFailure) {
+                dbError(gid)
+                return
+            }
+        }
         val parsed = result.outbounds
         // Android-only (#53): filtered servers never enter the sink, so the diff deletes the ones already stored.
         val servers = if (options.ignoreNameFilters) parsed else SubscriptionNameFilter.apply(parsed, options, group.name)
@@ -101,8 +110,8 @@ internal object SubscriptionRefresh {
 
         val metadata = saveMetadata(group, info)
         // Happ / Incy: the routing the subscription ships, kept for the group until the provider changes it.
-        ProviderRouteStore.apply(gid, commands, servers.all { it.isXrayFullConfig() })
-        ProviderRouteStore.applyApps(gid, apps)
+        ProviderRouteStore.apply(gid, commands, servers.all { it.isXrayFullConfig() }, hasRoutingFailure = hasRoutingFailure)
+        ProviderRouteStore.applyAppsResult(gid, appsResult)
         val fullConfigs = servers.filterIsInstance<Custom>().filter { it.isXrayFullConfig() }.map { it.config }
         if (fullConfigs.isNotEmpty()) {
             val provider = GroupRepo.get(gid)?.subOptions
@@ -114,12 +123,16 @@ internal object SubscriptionRefresh {
                 if (failures.isNotEmpty()) SubscriptionQueue.error(gid, failures.values.joinToString("\n"))
             }
         }
-        // An unnamed subscription takes the provider's title, or the link's host; a name the user typed stays.
+        // An unnamed subscription takes the provider's title, or the link's host (never the raw URL/host for managed groups).
         GroupRepo.get(gid)?.takeIf { latest ->
             val host = runCatching { java.net.URI(latest.url.trim()).host }.getOrNull().orEmpty()
-            latest.name.isBlank() || (info.title.isNotBlank() && (latest.name == host || latest.name == latest.url.trim()))
+            latest.name.isBlank() || (info.title.isNotBlank() && (latest.name == host || latest.name == latest.url.trim())) ||
+                (latest.isManaged && (latest.name == host || latest.name == latest.url.trim()))
         }?.let { latest ->
-            latest.name = info.title.ifBlank { runCatching { java.net.URI(latest.url.trim()).host }.getOrNull().orEmpty() }
+            latest.name = info.title.ifBlank {
+                if (latest.isManaged) str(R.string.managed_by_provider)
+                else runCatching { java.net.URI(latest.url.trim()).host }.getOrNull().orEmpty()
+            }
             if (latest.name.isNotBlank()) SagerDatabase.groupDao.update(latest)
         }
         // Taken before anything is deleted: qWDTT nodes keep their hashes, qWDTT and olcRTC their device across the update.
@@ -271,8 +284,8 @@ internal object SubscriptionRefresh {
         }
         stoppedRunning?.let { reconnectSuccessor(gid, it) }
         SubscriptionQueue.groupChanged(gid, disturbed)
-        // GroupUpdater.cpp:996: only after an update that went through.
-        if (routing.isNotEmpty() && !dbFailed) SubscriptionRoute.importRoute(gid, routing)
+        // GroupUpdater.cpp:996: only after an update that went through (managed groups use provider routing exclusively).
+        if (!isManaged && routing.isNotEmpty() && !dbFailed) SubscriptionRoute.importRoute(gid, routing)
 
         if (!notifyErrors && DataStore.subNotifyUpdate && changeText.trim() != str(R.string.subs_nothing)) {
             SubscriptionNotifications.updated(group)
@@ -290,7 +303,9 @@ internal object SubscriptionRefresh {
         val result: ProfileImport.Result,
         val routing: String,
         val commands: List<ProviderRouting.Command>,
-        val apps: String,
+        val appsResult: ProviderApps.ParseResult,
+        val hideUrl: Boolean,
+        val hasRoutingFailure: Boolean,
     )
 
     private suspend fun fetchAndParse(
@@ -300,7 +315,7 @@ internal object SubscriptionRefresh {
         notifyErrors: Boolean,
     ): Fetched? {
         val gid = group.id
-        val fetched = SubscriptionFetch.fetch(url, group.name, RequestIdentity.resolve(group))
+        val fetched = SubscriptionFetch.fetch(url, group.name, RequestIdentity.resolve(group), managed = group.isManaged)
         if (fetched.error != null) {
             if (surface == Surface.Report) {
                 // The group is stored before the download: a failed one is fixed through its own TLS, HTTP and User Agent settings.
@@ -318,14 +333,36 @@ internal object SubscriptionRefresh {
             Logs.w(str(R.string.subs_url_changed, group.name))
             return null
         }
+        val isManaged = current.isManaged || fetched.hideUrl
+        if (isManaged) {
+            // Atomic latch: durable `provider_managed = 1` MUST persist before any profiles are exposed or imported.
+            val latched = runCatching { ProviderRouteStore.applyManagedHeader(gid, fetched.hideUrl) }
+            if (latched.isFailure) {
+                Logs.e("${group.name}: failed to persist durable provider_managed state; aborting import")
+                dbError(gid)
+                return null
+            }
+        }
         // A body without a single profile is far likelier a broken or blocked response than an emptied subscription:
         // abort before the first write (no deletion, no update time). Parsing writes nothing, so it runs first.
         val info = fetched.subInfo
+        val ignoreRouting = if (isManaged) false else current.subOptions.providerIgnoreImport
         val payload = ProviderRouting.subscription(
-            fetched.body, fetched.routing, group.subOptions.routingProvider.ifBlank { "Happ" }, group.subOptions.providerIgnoreImport,
+            body = fetched.body,
+            header = fetched.routing,
+            provider = current.subOptions.routingProvider.ifBlank { "Happ" },
+            ignoreRouting = ignoreRouting,
+            autoroutingHeader = fetched.autorouting,
         )
-        if (payload.warnings.isNotEmpty()) {
-            val warning = str(R.string.provider_routing_skipped, payload.warnings.distinct().joinToString("\n"))
+        val allCommands = ArrayList<ProviderRouting.Command>(payload.commands)
+        val allWarnings = ArrayList<String>(payload.warnings)
+        if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
+            val (autoCommands, autoWarnings) = IncyAutoroutingFetcher.resolveDirectives(payload.autoroutingLinks)
+            allCommands.addAll(autoCommands)
+            allWarnings.addAll(autoWarnings)
+        }
+        if (allWarnings.isNotEmpty()) {
+            val warning = str(R.string.provider_routing_skipped, allWarnings.distinct().joinToString("\n"))
             Logs.w("${group.name}: $warning")
             if (notifyErrors) SubscriptionQueue.report(gid, "", warning, false)
         }
@@ -345,8 +382,8 @@ internal object SubscriptionRefresh {
             else if (notifyErrors) SubscriptionQueue.error(gid, message)
             return null
         }
-        val routing = if (current.importSubRoute) SubscriptionRoute.valueOf(fetched.routing, fetched.body) else ""
-        return Fetched(info, result, routing, payload.commands, fetched.apps)
+        val routing = if (!isManaged && current.importSubRoute) SubscriptionRoute.valueOf(fetched.routing, fetched.body) else ""
+        return Fetched(info, result, routing, allCommands, fetched.appsResult, fetched.hideUrl, hasRoutingFailure = allWarnings.isNotEmpty())
     }
 
     /**
@@ -464,11 +501,17 @@ internal object SubscriptionRefresh {
         val report = ImportReport()
         Logs.i(">>>>>>>> " + str(R.string.subs_processing))
         for (document in documents) {
-            val payload = ProviderRouting.subscription(document, ignoreRouting = GroupRepo.get(target)?.subOptions?.providerIgnoreImport == true)
+            val ignoreRouting = GroupRepo.get(target)?.let { if (it.isManaged) false else it.subOptions.providerIgnoreImport } == true
+            val payload = ProviderRouting.subscription(document, ignoreRouting = ignoreRouting)
             val result = parse(payload.body)
             report.addAll(result.reports)
             for (outbound in result.outbounds) sink.add(outbound)
-            ProviderRouteStore.apply(target, payload.commands)
+            val commands = ArrayList(payload.commands)
+            if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
+                val (autoCommands, _) = IncyAutoroutingFetcher.resolveDirectives(payload.autoroutingLinks)
+                commands.addAll(autoCommands)
+            }
+            ProviderRouteStore.apply(target, commands)
         }
         sink.flush()
         Logs.i(">>>>>>>> " + str(R.string.subs_process_complete))

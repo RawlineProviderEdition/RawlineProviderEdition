@@ -24,12 +24,9 @@ object RouteSource {
         val global = RouteManager.header(DataStore.currentRouteId)?.takeUnless { it.isRaw }
             ?: RouteManager.current().let { RouteManager.header(it.id) } ?: return Info(Kind.CLIENT, "", null)
         if (group == null) return Info(Kind.CLIENT, global.name, null)
-        val options = group.subOptions
-        val apps = options.takeUnless { it.providerIgnoreImport || !it.providerRoutingEnabled }?.providerApps?.let { ProviderApps.fromJson(it) }
         // A raw group profile is skipped by buildMainWith (RouteManager.routeFor), so it does not decide the routing either.
         val own = RouteManager.groupRouteId(group).takeIf { it > 0L && it != global.id }?.let { RouteManager.header(it) }?.takeUnless { it.isRaw }
-        if (own != null) return Info(Kind.GROUP, own.name, apps)
-        return kind(options.routingProvider, options.providerRoutingEnabled, options.providerRouting, global.name, apps)
+        return app.rawline.mobile.policy.ManagedRuntimePolicy.resolveRouteSource(group, global.name, own?.name)
     }
 
     internal fun kind(provider: String, enabled: Boolean, routing: String, globalName: String, apps: ProviderApps?): Info {

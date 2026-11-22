@@ -1,0 +1,347 @@
+package app.rawline.mobile.route
+
+import app.rawline.mobile.ktx.appHttpClient
+import app.rawline.mobile.ktx.serviceConnected
+import app.rawline.mobile.outbound.json.JsonObject
+import okhttp3.Request
+import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URI
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Safe parser and remote HTTPS JSON fetcher for INCY autorouting directives:
+ *   `autorouting: incy://autorouting/onadd/https://plainraw.com/json/e7192f46b437`
+ *
+ * Security invariants:
+ * - HTTPS only (rejects http://, file://, content://, ftp://, etc.).
+ * - Manual redirect handling: forbids HTTP downgrades and re-validates every hop + final destination.
+ * - Rejects loopback, link-local, RFC1918 private, CGNAT, IPv6 ULA, multicast, and unspecified destinations.
+ * - Enforces connect/read/call timeouts, HTTP 2xx, and a strict 2 MiB streaming response limit.
+ * - Validates JSON structure and routing profile semantics before returning success.
+ * - Redacts path/query/fragment tokens from URLs before logging or returning error messages.
+ */
+object IncyAutoroutingFetcher {
+
+    const val HEADER_AUTOROUTING = "autorouting"
+    const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    const val MAX_REDIRECTS = 5
+    const val CONNECT_TIMEOUT_SECONDS = 15L
+    const val READ_TIMEOUT_SECONDS = 15L
+    const val CALL_TIMEOUT_SECONDS = 30L
+
+    enum class Action { ADD, ONADD, OFF }
+
+    data class Directive(
+        val action: Action,
+        val remoteUrl: String?,
+    )
+
+    data class HttpResponse(
+        val code: Int,
+        val location: String? = null,
+        val body: ByteArray = ByteArray(0),
+        val truncated: Boolean = false,
+    )
+
+    fun interface HttpTransport {
+        fun get(url: String): HttpResponse
+    }
+
+    sealed class FetchResult {
+        data class Success(val document: JsonObject, val finalUrl: String) : FetchResult()
+        data class Failure(val reason: String) : FetchResult()
+    }
+
+    private val LINK_PREFIX = Regex("^incy://autorouting/(add|onadd|off)(?:(?:/|\\?url=)(.*))?$", RegexOption.IGNORE_CASE)
+
+    /** Case-insensitive `autorouting` header lookup over an arbitrary header map. */
+    fun parseAutoroutingHeader(headers: Map<String, String>): String =
+        headers.entries.firstOrNull { it.key.equals(HEADER_AUTOROUTING, ignoreCase = true) }?.value?.trim().orEmpty()
+
+    /** Reads the `autorouting` header via a case-insensitive accessor (e.g. OkHttp `Headers::get`). */
+    fun readAutoroutingHeader(header: (String) -> String): String = header(HEADER_AUTOROUTING).trim()
+
+    /** True if [text] is an `incy://autorouting/...` directive (not a regular node link or `routing` link). */
+    fun isAutoroutingLink(text: String): Boolean = LINK_PREFIX.matches(text.trim())
+
+    /**
+     * Parses an `incy://autorouting/<action>/<nested-https-url>` directive without mis-splitting the nested URL
+     * on `:` or `/`. Supports raw nested HTTPS URLs as well as percent-encoded nested HTTPS URLs.
+     */
+    fun parseDirective(text: String): Directive {
+        val trimmed = text.trim()
+        require(trimmed.length <= 8192) { "INCY autorouting directive is too long" }
+        val match = LINK_PREFIX.matchEntire(trimmed)
+            ?: throw IllegalArgumentException("Invalid INCY autorouting directive")
+        val action = when (match.groupValues[1].lowercase()) {
+            "onadd" -> Action.ONADD
+            "add" -> Action.ADD
+            "off" -> return Directive(Action.OFF, null)
+            else -> throw IllegalArgumentException("Unsupported INCY autorouting action")
+        }
+        val rawTarget = match.groupValues[2].trim()
+        require(rawTarget.isNotEmpty()) { "INCY autorouting URL is missing" }
+        val decodedTarget = if (rawTarget.startsWith("https%3a%2f%2f", ignoreCase = true) ||
+            rawTarget.startsWith("http%3a%2f%2f", ignoreCase = true)
+        ) {
+            URLDecoder.decode(rawTarget.replace("+", "%2B"), "UTF-8").trim()
+        } else {
+            rawTarget
+        }
+        val uri = parseAndValidateScheme(decodedTarget)
+        return Directive(action, uri.toASCIIString())
+    }
+
+    /** Redacts path, query, and fragment tokens so remote autorouting secrets never appear in logs. */
+    fun redactUrlForLog(url: String): String = runCatching {
+        val uri = URI(url.trim())
+        val scheme = uri.scheme?.lowercase() ?: "https"
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: "[redacted-host]"
+        val portSuffix = if (uri.port > 0 && uri.port != 443) ":${uri.port}" else ""
+        "$scheme://$host$portSuffix/[redacted]"
+    }.getOrDefault("[redacted-url]")
+
+    /** Validates syntax and strict HTTPS scheme (no http://, file://, content://, userinfo, or whitespace). */
+    fun parseAndValidateScheme(url: String): URI {
+        val trimmed = url.trim()
+        require(trimmed.isNotEmpty()) { "Remote URL is empty" }
+        require(trimmed.none { it.isWhitespace() || it.code < 0x20 }) { "Remote URL contains illegal characters" }
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid remote URL syntax")
+        }
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        require(scheme == "https") { "Only HTTPS URLs are permitted (got ${scheme.ifEmpty { "none" }})" }
+        val host = uri.host?.trim().orEmpty()
+        require(host.isNotEmpty()) { "Remote HTTPS URL is missing a host" }
+        require(uri.rawUserInfo.isNullOrEmpty()) { "Remote HTTPS URL must not embed credentials" }
+        val lowerHost = host.lowercase().trimEnd('.')
+        require(lowerHost != "localhost" && !lowerHost.endsWith(".localhost") && !lowerHost.endsWith(".local")) {
+            "Localhost destinations are not permitted"
+        }
+        return uri
+    }
+
+    /** Returns true iff [address] is a globally routable public IP (rejecting loopback, private, link-local, ULA, CGNAT, etc.). */
+    fun isPublicAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) {
+            return false
+        }
+        val bytes = address.address
+        if (address is Inet4Address && bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // 0.0.0.0/8 ("this network"), 10.0.0.0/8, 100.64.0.0/10 (CGNAT), 127.0.0.0/8,
+            // 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4+, 255.255.255.255
+            if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224) return false
+            if (b0 == 100 && b1 in 64..127) return false
+            if (b0 == 169 && b1 == 254) return false
+            if (b0 == 172 && b1 in 16..31) return false
+            if (b0 == 192 && b1 == 168) return false
+            return true
+        }
+        if (address is Inet6Address && bytes.size == 16) {
+            val first = bytes[0].toInt() and 0xFF
+            // Unique Local Address fc00::/7
+            if ((first and 0xFE) == 0xFC) return false
+            // IPv4-mapped IPv6 ::ffff:0:0/96 -> validate embedded IPv4 address.
+            val isV4Mapped = (0 until 10).all { bytes[it].toInt() == 0 } &&
+                (bytes[10].toInt() and 0xFF) == 0xFF &&
+                (bytes[11].toInt() and 0xFF) == 0xFF
+            if (isV4Mapped) {
+                val v4 = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
+                return isPublicAddress(v4)
+            }
+            return true
+        }
+        return false
+    }
+
+    /** Validates HTTPS scheme, host safety, and that all resolved IPs are globally routable public addresses. */
+    fun validateRemoteHttpsUrl(
+        url: String,
+        resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+    ): URI {
+        val uri = parseAndValidateScheme(url)
+        val host = uri.host!!
+        val addresses = try {
+            resolveHost(host)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Failed to resolve host for ${redactUrlForLog(url)}")
+        }
+        require(addresses.isNotEmpty()) { "Host did not resolve to any address for ${redactUrlForLog(url)}" }
+        for (addr in addresses) {
+            require(isPublicAddress(addr)) {
+                "Blocked non-public destination for ${redactUrlForLog(url)}"
+            }
+        }
+        return uri
+    }
+
+    /**
+     * Fetches and validates an INCY autorouting JSON document over HTTPS with manual redirect checking,
+     * public-IP verification on every hop, size bounds, and full profile validation before returning success.
+     */
+    fun fetchValidatedDocument(
+        initialUrl: String,
+        transport: HttpTransport = defaultTransport(),
+        resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+        maxBytes: Int = MAX_RESPONSE_BYTES,
+        maxRedirects: Int = MAX_REDIRECTS,
+    ): FetchResult {
+        var currentUri = try {
+            validateRemoteHttpsUrl(initialUrl, resolveHost)
+        } catch (e: Exception) {
+            return FetchResult.Failure(e.message ?: "Invalid autorouting URL")
+        }
+
+        var hops = 0
+        while (true) {
+            val currentUrl = currentUri.toASCIIString()
+            val response = try {
+                transport.get(currentUrl)
+            } catch (e: Exception) {
+                return FetchResult.Failure("Failed to fetch ${redactUrlForLog(currentUrl)}: ${e.javaClass.simpleName}")
+            }
+
+            if (response.code in listOf(301, 302, 303, 307, 308)) {
+                if (hops >= maxRedirects) {
+                    return FetchResult.Failure("Too many redirects fetching ${redactUrlForLog(currentUrl)}")
+                }
+                val location = response.location?.trim().orEmpty()
+                if (location.isEmpty()) {
+                    return FetchResult.Failure("Redirect missing Location header from ${redactUrlForLog(currentUrl)}")
+                }
+                val resolved = try {
+                    currentUri.resolve(location).toASCIIString()
+                } catch (_: Exception) {
+                    return FetchResult.Failure("Invalid redirect target from ${redactUrlForLog(currentUrl)}")
+                }
+                currentUri = try {
+                    validateRemoteHttpsUrl(resolved, resolveHost)
+                } catch (e: Exception) {
+                    return FetchResult.Failure(e.message ?: "Blocked redirect destination")
+                }
+                hops++
+                continue
+            }
+
+            if (response.code !in 200..299) {
+                return FetchResult.Failure("HTTP ${response.code} from ${redactUrlForLog(currentUrl)}")
+            }
+            if (response.truncated || response.body.size > maxBytes) {
+                return FetchResult.Failure("Autorouting response exceeds size limit from ${redactUrlForLog(currentUrl)}")
+            }
+            if (response.body.isEmpty()) {
+                return FetchResult.Failure("Empty autorouting response from ${redactUrlForLog(currentUrl)}")
+            }
+
+            val bodyText = String(response.body, Charsets.UTF_8)
+            val document = try {
+                ProviderRouting.parseIncyAutoroutingJson(bodyText)
+            } catch (e: Exception) {
+                return FetchResult.Failure("Invalid INCY autorouting JSON from ${redactUrlForLog(currentUrl)}: ${e.message}")
+            }
+            // Validate full profile construction before accepting so bad rules never replace last-known-good.
+            val built = runCatching { ProviderRouting.profile(document, "Incy") }
+            if (built.isFailure) {
+                return FetchResult.Failure(
+                    "Invalid INCY autorouting profile from ${redactUrlForLog(currentUrl)}: ${built.exceptionOrNull()?.message}"
+                )
+            }
+            return FetchResult.Success(document, currentUrl)
+        }
+    }
+
+    /**
+     * Resolves a list of `incy://autorouting/...` links into [ProviderRouting.Command]s plus redacted warnings.
+     * Injectable [transport] and [resolveHost] enable deterministic offline unit tests.
+     */
+    fun resolveDirectives(
+        links: List<String>,
+        transport: HttpTransport = defaultTransport(),
+        resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+    ): Pair<List<ProviderRouting.Command>, List<String>> {
+        val commands = ArrayList<ProviderRouting.Command>()
+        val warnings = ArrayList<String>()
+        for (raw in links) {
+            val directive = try {
+                parseDirective(raw)
+            } catch (e: Exception) {
+                warnings.add(e.message ?: "Invalid INCY autorouting directive")
+                continue
+            }
+            if (directive.action == Action.OFF) {
+                commands.add(ProviderRouting.Command(provider = "Incy", activate = false, off = true, document = null))
+                continue
+            }
+            val remoteUrl = directive.remoteUrl ?: continue
+            when (val fetched = fetchValidatedDocument(remoteUrl, transport, resolveHost)) {
+                is FetchResult.Success -> {
+                    commands.add(
+                        ProviderRouting.Command(
+                            provider = "Incy",
+                            activate = directive.action == Action.ONADD,
+                            off = false,
+                            document = fetched.document,
+                        )
+                    )
+                }
+                is FetchResult.Failure -> warnings.add(fetched.reason)
+            }
+        }
+        return commands to warnings
+    }
+
+    /** Production OkHttp transport with disabled auto-redirects, strict timeouts, and streaming size enforcement. */
+    fun defaultTransport(maxBytes: Int = MAX_RESPONSE_BYTES): HttpTransport = HttpTransport { url ->
+        val client = appHttpClient(serviceConnected(), CONNECT_TIMEOUT_SECONDS)
+            .newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json, text/plain, */*")
+            .build()
+        client.newCall(request).execute().use { response ->
+            val location = response.header("Location")
+            if (response.code in listOf(301, 302, 303, 307, 308)) {
+                return@use HttpResponse(code = response.code, location = location)
+            }
+            val body = response.body ?: return@use HttpResponse(code = response.code, location = location)
+            val contentLength = body.contentLength()
+            if (contentLength > maxBytes) {
+                return@use HttpResponse(code = response.code, location = location, truncated = true)
+            }
+            val out = ByteArrayOutputStream()
+            body.byteStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        return@use HttpResponse(code = response.code, location = location, truncated = true)
+                    }
+                    out.write(buffer, 0, read)
+                }
+            }
+            HttpResponse(code = response.code, location = location, body = out.toByteArray(), truncated = false)
+        }
+    }
+}

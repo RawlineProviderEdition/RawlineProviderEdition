@@ -85,14 +85,21 @@ object SubscriptionScheduler {
      */
     fun intervalOf(group: app.rawline.mobile.database.ProxyGroup): Int? {
         if (group.url.isEmpty() || group.archive || group.skipAutoUpdate) return null
-        group.subOptions.autoUpdateMinutes.takeIf { it >= MIN_INTERVAL_MINUTES }?.let { return it }
         val common = DataStore.subAutoUpdate.takeIf { it >= MIN_INTERVAL_MINUTES } ?: return null
-        val serverHours = if (DataStore.subServerInterval) group.subInfo.serverInterval else 0
-        if (serverHours > 0) return (serverHours * 60).coerceIn(MIN_INTERVAL_MINUTES, MAX_SERVER_INTERVAL_MINUTES)
+        val respectServer = group.subOptions.respectServerInterval
+            ?: (DataStore.subServerInterval && DataStore.subRespectServerInterval)
+        val serverHours = if (respectServer) group.subInfo.serverInterval else 0
+        if (serverHours > 0) {
+            return (serverHours.toLong() * 60L)
+                .coerceIn(MIN_INTERVAL_MINUTES.toLong(), MAX_SERVER_INTERVAL_MINUTES.toLong())
+                .toInt()
+        }
+        group.subOptions.autoUpdateMinutes.takeIf { it >= MIN_INTERVAL_MINUTES }?.let { return it }
+        group.subOptions.updateInterval.takeIf { it >= MIN_INTERVAL_MINUTES }?.let { return it }
         return common
     }
 
-    private const val MAX_SERVER_INTERVAL_MINUTES = 7 * 24 * 60
+    internal const val MAX_SERVER_INTERVAL_MINUTES = 7 * 24 * 60
 
     /** The worker wakes at the shortest period in use; each run refreshes only the subscriptions that are due. */
     private fun shortestInterval(): Int = GroupRepo.all().mapNotNull(::intervalOf).minOrNull() ?: 0
@@ -114,7 +121,10 @@ object SubscriptionScheduler {
         if (global < MIN_INTERVAL_MINUTES || group.url.isEmpty() || group.archive || group.skipAutoUpdate) return 0L
         val options = group.subOptions
         val serverHours = group.subInfo.serverInterval
-        if ((options.respectServerInterval ?: respectServer) && serverHours > 0) return serverHours * 3600L
+        if ((options.respectServerInterval ?: respectServer) && serverHours > 0) {
+            val minutes = (serverHours.toLong() * 60L).coerceIn(MIN_INTERVAL_MINUTES.toLong(), MAX_SERVER_INTERVAL_MINUTES.toLong())
+            return minutes * 60L
+        }
         if (options.updateInterval > 0) return maxOf(options.updateInterval, MIN_INTERVAL_MINUTES) * 60L
         return global * 60L
     }

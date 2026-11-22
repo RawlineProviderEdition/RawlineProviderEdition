@@ -22,6 +22,7 @@ import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.isIpAddress
 import app.rawline.mobile.ktx.readableMessage
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -159,7 +160,12 @@ internal object SubscriptionFilters {
      * dns-remote while the VPN runs. Only answered domains are written back.
      */
     private suspend fun resolve(profiles: List<ProxyEntity>): String = withContext(Dispatchers.IO) {
-        val targets = profiles.filter { profile ->
+        val groupsById = GroupRepo.all().associateBy { it.id }
+        val allowedProfiles = profiles.filter { SubscriptionAccessPolicy.canEditServerConfig(groupsById[it.groupId]) }
+        if (profiles.isNotEmpty() && allowedProfiles.isEmpty()) {
+            return@withContext app.getString(R.string.managed_action_blocked)
+        }
+        val targets = allowedProfiles.filter { profile ->
             val address = profile.outbound.getAddress()
             !profile.outbound.invalid && address.isNotEmpty() && !address.isIpAddress()
         }

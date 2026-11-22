@@ -49,6 +49,10 @@ object ProviderGeoAssets {
     fun url(document: JsonObject, kind: String) = document.string(if (kind == "geoip") "Geoipurl" else "Geositeurl").ifBlank {
         "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$kind.dat"
     }
+
+    /** True when the INCY/Happ routing document requests chunked GeoSite/GeoIP handling (`UseChunkFiles: "true"`). */
+    fun usesChunkFiles(document: JsonObject): Boolean = ProviderRouting.truth(document, "UseChunkFiles", false)
+
     fun file(document: JsonObject, kind: String) = File(File(app.filesDir, "provider-geodata"), "${digest(url(document,kind))}.dat")
     @Synchronized
     fun prepare(gid: Long, document: JsonObject, force: Boolean = false) {
@@ -120,33 +124,102 @@ object ProviderGeoAssets {
             if (installed.isFile && own.any { it.length() == installed.length() && fileDigest(it).contentEquals(fileDigest(installed)) }) installed.delete()
         }
     }
+    /**
+     * Pure, JVM-testable atomic download + validation + replacement helper:
+     * - Enforces HTTPS-only and manual safe redirect hops (rejecting HTTP downgrades & private/loopback IPs).
+     * - Enforces [maxBytes], non-empty payload, and caller-provided [validateFile] BEFORE atomic rename.
+     * - Retains last-known-good [target] on any fetch or validation failure unless [force] is set or no valid copy exists.
+     */
+    internal fun downloadAndInstall(
+        address: String,
+        target: File,
+        force: Boolean,
+        transport: IncyAutoroutingFetcher.HttpTransport,
+        validateFile: (File) -> Unit,
+        resolveHost: (String) -> List<java.net.InetAddress> = { java.net.InetAddress.getAllByName(it).toList() },
+        maxBytes: Long = MAX_GEO_BYTES,
+    ): File {
+        val cachedValid = target.isFile && target.length() in 1..maxBytes && runCatching { validateFile(target) }.isSuccess
+        if (!force && cachedValid && System.currentTimeMillis() - target.lastModified() < 7 * 86400000L) return target
+        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address, resolveHost)
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.${System.nanoTime()}.download")
+        try {
+            var hops = 0
+            while (true) {
+                val response = transport.get(currentUri.toASCIIString())
+                if (response.code in listOf(301, 302, 303, 307, 308)) {
+                    check(hops < IncyAutoroutingFetcher.MAX_REDIRECTS) { "Too many redirects downloading geo file" }
+                    val loc = response.location?.trim().orEmpty()
+                    check(loc.isNotEmpty()) { "Redirect missing Location header" }
+                    val resolved = currentUri.resolve(loc).toASCIIString()
+                    currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved, resolveHost)
+                    hops++
+                    continue
+                }
+                check(response.code in 200..299) { "HTTP ${response.code}" }
+                check(!response.truncated && response.body.size.toLong() <= maxBytes) { "Geo file is too large" }
+                check(response.body.isNotEmpty()) { "Empty geo file" }
+                temp.writeBytes(response.body)
+                break
+            }
+            validateFile(temp)
+            check(temp.renameTo(target)) { "Cannot save geo file" }
+            return target
+        } catch (error: Exception) {
+            if (force || !cachedValid) throw error
+            return target
+        } finally {
+            temp.delete()
+        }
+    }
+
     private fun download(gid: Long, document: JsonObject, kind: String, force: Boolean): File {
         val source = file(document,kind)
         val cachedValid = source.isFile && source.length() in 1..MAX_GEO_BYTES && runCatching { Mobile.validateGeoFile(source.absolutePath) }.isSuccess
         if (!force && cachedValid && System.currentTimeMillis() - source.lastModified() < 7 * 86400000L) return source
         val address = url(document,kind)
-        require(address.startsWith("https://") || address.startsWith("http://")) { "Invalid geo file URL" }
+        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address)
         source.parentFile!!.mkdirs()
         val temp = File(source.parentFile, "${source.name}.${android.os.Process.myPid()}.${System.nanoTime()}.download")
         status(gid, Status(file = kind))
         try {
-            val client = appHttpClient(serviceConnected(), 30).newBuilder().callTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build()
-            client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { response ->
-                check(response.isSuccessful) { "HTTP ${response.code}" }
-                val body = response.body ?: error("Empty geo file")
-                val total = body.contentLength().coerceAtLeast(0)
-                check(total <= MAX_GEO_BYTES) { "Geo file is too large" }
-                body.byteStream().use { input -> temp.outputStream().use { output ->
-                    val buffer = ByteArray(65536); var bytes = 0L; var shown = -1L
-                    while (true) {
-                        val count = input.read(buffer); if (count < 0) break
-                        bytes += count; check(bytes <= MAX_GEO_BYTES) { "Geo file is too large" }
-                        output.write(buffer,0,count)
-                        val step = if (total > 0) bytes * 100 / total else bytes / (1024 * 1024)
-                        if (step != shown) { shown = step; status(gid,Status(kind,bytes,total)) }
+            val client = appHttpClient(serviceConnected(), 30).newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .callTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            var hops = 0
+            while (true) {
+                var redirected = false
+                client.newCall(okhttp3.Request.Builder().url(currentUri.toASCIIString()).build()).execute().use { response ->
+                    if (response.code in listOf(301, 302, 303, 307, 308)) {
+                        check(hops < IncyAutoroutingFetcher.MAX_REDIRECTS) { "Too many redirects downloading geo file" }
+                        val location = response.header("Location")?.trim().orEmpty()
+                        check(location.isNotEmpty()) { "Geo redirect missing Location header" }
+                        val resolved = currentUri.resolve(location).toASCIIString()
+                        currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved)
+                        hops++
+                        redirected = true
+                        return@use
                     }
-                    check(bytes > 0) { "Empty geo file" }
-                } }
+                    check(response.isSuccessful) { "HTTP ${response.code}" }
+                    val body = response.body ?: error("Empty geo file")
+                    val total = body.contentLength().coerceAtLeast(0)
+                    check(total <= MAX_GEO_BYTES) { "Geo file is too large" }
+                    body.byteStream().use { input -> temp.outputStream().use { output ->
+                        val buffer = ByteArray(65536); var bytes = 0L; var shown = -1L
+                        while (true) {
+                            val count = input.read(buffer); if (count < 0) break
+                            bytes += count; check(bytes <= MAX_GEO_BYTES) { "Geo file is too large" }
+                            output.write(buffer,0,count)
+                            val step = if (total > 0) bytes * 100 / total else bytes / (1024 * 1024)
+                            if (step != shown) { shown = step; status(gid,Status(kind,bytes,total)) }
+                        }
+                        check(bytes > 0) { "Empty geo file" }
+                    } }
+                }
+                if (!redirected) break
             }
             Mobile.validateGeoFile(temp.absolutePath)
             check(temp.renameTo(source)) { "Cannot save geo file" }
@@ -170,7 +243,7 @@ object ProviderGeoAssets {
                 val url = document.string(if (kind == "geoip") "Geoipurl" else "Geositeurl").ifBlank {
                     "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$kind.dat"
                 }
-                require(url.startsWith("https://") || url.startsWith("http://")) { "Invalid geo file URL" }
+                IncyAutoroutingFetcher.parseAndValidateScheme(url)
                 val sourceId = digest(url)
                 val source = download(0,document,kind,false)
                 val key = digest("$url/$selector/${source.lastModified()}")
