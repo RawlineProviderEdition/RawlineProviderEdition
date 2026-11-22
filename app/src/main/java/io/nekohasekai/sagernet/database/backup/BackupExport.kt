@@ -109,15 +109,37 @@ object BackupExport {
                 return live.query("SELECT ${quoted(columns)} FROM `$table` ORDER BY $order").use { it.readTable(columns) }
             }
 
+            val groupMeta = ArrayList<ManagedBackupPolicy.GroupBackupRow>()
+            live.query("SELECT `id`, `url`, `sub_options_json`, `provider_managed` FROM `groups` ORDER BY `display_order`, `id`").use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val url = if (c.isNull(1)) null else c.getString(1)
+                    val subOptions = if (c.isNull(2)) null else c.getString(2)
+                    val providerManaged = !c.isNull(3) && c.getLong(3) != 0L
+                    groupMeta.add(ManagedBackupPolicy.GroupBackupRow(id, url, subOptions, providerManaged))
+                }
+            }
+            val excludedGroupIds = ManagedBackupPolicy.findManagedGroupIdsFromRows(groupMeta)
+
             live.query("SELECT `id`, `display_order` FROM `groups` ORDER BY `display_order`, `id`").use { c ->
                 while (c.moveToNext()) s.tabs.add(c.getLong(0) to c.getLong(1))
             }
             live.query("SELECT `gid`, `id` FROM `profiles` ORDER BY `gid`, `user_order`, `id`").use { c ->
                 while (c.moveToNext()) s.members.getOrPut(c.getLong(0)) { ArrayList() }.add(c.getLong(1))
             }
+            val excludedRouteIds = HashSet<Long>()
             val routes = ArrayList<Pair<Long, Boolean>>()
-            live.query("SELECT `id`, `is_raw` FROM `route_profiles` ORDER BY `id`").use { c ->
-                while (c.moveToNext()) routes.add(c.getLong(0) to (c.getLong(1) != 0L))
+            live.query("SELECT `id`, `is_raw`, `source_gid` FROM `route_profiles` ORDER BY `id`").use { c ->
+                while (c.moveToNext()) {
+                    val rid = c.getLong(0)
+                    val isRaw = c.getLong(1) != 0L
+                    val sourceGid = if (c.isNull(2)) -1L else c.getLong(2)
+                    if (sourceGid > 0L && sourceGid in excludedGroupIds) {
+                        excludedRouteIds.add(rid)
+                    } else {
+                        routes.add(rid to isRaw)
+                    }
+                }
             }
             val sequences = HashMap<String, Long>()
             runCatching {
@@ -125,6 +147,25 @@ object BackupExport {
                     while (c.moveToNext()) sequences[c.getString(0)] = c.getLong(1)
                 }
             }
+
+            if (selection.profiles) {
+                s.profiles = copy(PROFILES, "`id`")
+                s.groups = copy(GROUPS, "`display_order`, `id`")
+            }
+            val filtered = ManagedBackupPolicy.filterExport(
+                excludedGroupIds = excludedGroupIds,
+                groups = s.groups,
+                profiles = s.profiles,
+                tabs = s.tabs,
+                members = s.members,
+            )
+            s.groups = filtered.groups
+            s.profiles = filtered.profiles
+            s.tabs.clear()
+            s.tabs.addAll(filtered.tabs)
+            s.members.clear()
+            filtered.members.forEach { (gid, ids) -> s.members[gid] = ids.toMutableList() }
+
             val profileIds = s.members.values.flatten()
             val groupIds = s.tabs.map { it.first }
             // Database.cpp keeps entity_ids in every backup; the counters never go below the ids in use.
@@ -132,13 +173,17 @@ object BackupExport {
             s.counters[GROUPS] = maxOf(sequences[GROUPS] ?: 0L, groupIds.maxOrNull() ?: 0L)
             s.counters[ROUTE_PROFILES] = maxOf(sequences[ROUTE_PROFILES] ?: 0L, routes.maxOfOrNull { it.first } ?: 0L)
 
-            if (selection.profiles) {
-                s.profiles = copy(PROFILES, "`id`")
-                s.groups = copy(GROUPS, "`display_order`, `id`")
-            }
             if (selection.routes) {
-                s.routeProfiles = copy(ROUTE_PROFILES, "`id`")
-                s.routeRules = copy(ROUTE_RULES, "`route_profile_id`, `rule_order`")
+                val routeProfiles = copy(ROUTE_PROFILES, "`id`")
+                val routeRules = copy(ROUTE_RULES, "`route_profile_id`, `rule_order`")
+                if (excludedRouteIds.isNotEmpty()) {
+                    val ridIdx = routeProfiles.index("id")
+                    if (ridIdx >= 0) routeProfiles.rows.removeAll { (it[ridIdx] as? Number)?.toLong() in excludedRouteIds }
+                    val ownerIdx = routeRules.index("route_profile_id")
+                    if (ownerIdx >= 0) routeRules.rows.removeAll { (it[ownerIdx] as? Number)?.toLong() in excludedRouteIds }
+                }
+                s.routeProfiles = routeProfiles
+                s.routeRules = routeRules
             }
             if (selection.settings) {
                 val stored = LinkedHashMap<String, String>()
@@ -178,12 +223,20 @@ object BackupExport {
         fun id(key: String): Long? = stored[key]?.trim()?.toLongOrNull()
 
         val group = id(SettingsRegistry.CURRENT_GROUP.key)?.takeIf { it in groupIds } ?: groupIds.firstOrNull()
-        if (group != null) out[SettingsRegistry.CURRENT_GROUP.key] = group.toString()
+        if (group != null) {
+            out[SettingsRegistry.CURRENT_GROUP.key] = group.toString()
+        } else {
+            out.remove(SettingsRegistry.CURRENT_GROUP.key)
+        }
 
         val usable = routes.filter { !it.second }.map { it.first }
         val route = id(SettingsRegistry.CURRENT_ROUTE_ID.key)?.takeIf { it in usable }
             ?: usable.firstOrNull() ?: routes.firstOrNull()?.first
-        if (route != null) out[SettingsRegistry.CURRENT_ROUTE_ID.key] = route.toString()
+        if (route != null) {
+            out[SettingsRegistry.CURRENT_ROUTE_ID.key] = route.toString()
+        } else {
+            out.remove(SettingsRegistry.CURRENT_ROUTE_ID.key)
+        }
 
         val remember = listOf(Key.PROFILE_ID, Key.PROFILE_CURRENT, REMEMBER_ID).firstNotNullOfOrNull { key ->
             id(key)?.takeIf { it in profileIds }

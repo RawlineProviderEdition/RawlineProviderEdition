@@ -8,6 +8,7 @@ import app.rawline.mobile.R
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.RouteManager
 import app.rawline.mobile.database.SagerDatabase
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.database.backup.DesktopSchema.ENTITY_IDS
 import app.rawline.mobile.database.backup.DesktopSchema.GROUPS
@@ -351,11 +352,66 @@ object BackupRestore {
         SagerDatabase.instance.runInTransaction {
             val db = SagerDatabase.instance.openHelper.writableDatabase
             db.execSQL("PRAGMA defer_foreign_keys = ON")
+            val protectedGroupIds = HashSet<Long>()
             if (choice.profiles) {
-                db.execSQL("DELETE FROM `$PROFILES`")
-                db.execSQL("DELETE FROM `$GROUPS`")
-                insertRows(db, GROUPS, staged.groups!!)
-                insertRows(db, PROFILES, staged.profiles!!)
+                val liveManagedGroups = SqlTable(listOf("id", "url", "display_order"))
+                db.query("SELECT `id`, `url`, `sub_options_json`, `provider_managed`, `display_order` FROM `$GROUPS` ORDER BY `display_order`, `id`").use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        val url = if (c.isNull(1)) null else c.getString(1)
+                        val subOptions = if (c.isNull(2)) null else c.getString(2)
+                        val providerManaged = !c.isNull(3) && c.getLong(3) != 0L
+                        val displayOrder = if (c.isNull(4)) 0L else c.getLong(4)
+                        if (!SubscriptionAccessPolicy.canIncludeGroupInBackup(url, subOptions, providerManaged)) {
+                            protectedGroupIds.add(id)
+                            liveManagedGroups.rows.add(arrayOf(id, url, displayOrder))
+                        }
+                    }
+                }
+                if (protectedGroupIds.isEmpty()) {
+                    val (cleanGroups, cleanProfiles) = ManagedBackupPolicy.stripManagedFromStaged(
+                        staged.groups!!,
+                        staged.profiles!!,
+                    )
+                    db.execSQL("DELETE FROM `$PROFILES`")
+                    db.execSQL("DELETE FROM `$GROUPS`")
+                    insertRows(db, GROUPS, cleanGroups)
+                    insertRows(db, PROFILES, cleanProfiles)
+                } else {
+                    val liveManagedProfiles = SqlTable(listOf("id", "gid"))
+                    val inClause = protectedGroupIds.joinToString(",")
+                    db.query("SELECT `id`, `gid` FROM `$PROFILES` WHERE `gid` IN ($inClause)").use { c ->
+                        while (c.moveToNext()) {
+                            liveManagedProfiles.rows.add(arrayOf(c.getLong(0), c.getLong(1)))
+                        }
+                    }
+                    val merged = ManagedBackupPolicy.mergeForRestore(
+                        existingManagedGroups = liveManagedGroups,
+                        existingManagedProfiles = liveManagedProfiles,
+                        stagedGroups = staged.groups!!,
+                        stagedProfiles = staged.profiles!!,
+                    )
+                    ManagedBackupPolicy.remapSettings(
+                        settings = staged.settings,
+                        remappedGroupIds = merged.remappedGroupIds,
+                        remappedProfileIds = merged.remappedProfileIds,
+                        groupKeys = listOf(SettingsRegistry.CURRENT_GROUP.key),
+                        profileKeys = listOf(REMEMBER_ID, Key.PROFILE_ID, Key.PROFILE_CURRENT),
+                    )
+                    // Preserve existing managed groups and their profiles untouched in place.
+                    db.execSQL("DELETE FROM `$PROFILES` WHERE `gid` NOT IN ($inClause)")
+                    db.execSQL("DELETE FROM `$GROUPS` WHERE `id` NOT IN ($inClause)")
+                    insertRows(db, GROUPS, merged.stagedGroupsToInsert)
+                    insertRows(db, PROFILES, merged.stagedProfilesToInsert)
+                    val maxGroupId = merged.stagedGroupsToInsert.index("id").let { idx ->
+                        merged.stagedGroupsToInsert.rows.maxOfOrNull { (it[idx] as? Number)?.toLong() ?: 0L } ?: 0L
+                    }
+                    val maxProfileId = merged.stagedProfilesToInsert.index("id").let { idx ->
+                        merged.stagedProfilesToInsert.rows.maxOfOrNull { (it[idx] as? Number)?.toLong() ?: 0L } ?: 0L
+                    }
+                    if (maxGroupId > 0L) staged.counters[GROUPS] = maxOf(staged.counters[GROUPS] ?: 0L, maxGroupId)
+                    if (maxProfileId > 0L) staged.counters[PROFILES] = maxOf(staged.counters[PROFILES] ?: 0L, maxProfileId)
+                }
             }
             if (choice.routes) {
                 db.execSQL("DELETE FROM `$ROUTE_RULES`")
@@ -365,7 +421,11 @@ object BackupRestore {
             }
             // Database.cpp:590-594: route_id and source_gid point across the two parts; restored apart, they would name unrelated rows.
             if (choice.profiles != choice.routes) {
-                db.execSQL("UPDATE `$GROUPS` SET `route_id` = -1")
+                if (protectedGroupIds.isEmpty()) {
+                    db.execSQL("UPDATE `$GROUPS` SET `route_id` = -1")
+                } else {
+                    db.execSQL("UPDATE `$GROUPS` SET `route_id` = -1 WHERE `id` NOT IN (${protectedGroupIds.joinToString(",")})")
+                }
                 db.execSQL("UPDATE `$ROUTE_PROFILES` SET `source_gid` = -1")
             }
             if (choice.profiles || choice.routes) {
