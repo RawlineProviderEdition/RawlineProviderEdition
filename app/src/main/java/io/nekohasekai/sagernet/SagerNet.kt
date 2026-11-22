@@ -22,12 +22,15 @@ import app.rawline.mobile.bg.CoreRuntime
 import app.rawline.mobile.bg.SagerConnection
 import app.rawline.mobile.bg.autoselector.AutoSelectorRuntime
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SettingsMapper
 import app.rawline.mobile.group.RemoteRouteUpdater
 import app.rawline.mobile.group.SubscriptionScheduler
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.isOss
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
+import app.rawline.mobile.policy.ManagedRuntimePolicy
 import app.rawline.mobile.ui.MainActivity
 import app.rawline.mobile.update.UpdateManager
 import app.rawline.mobile.utils.*
@@ -242,9 +245,20 @@ class SagerNet : Application(),
             }
         }
 
-        fun startService() = ContextCompat.startForegroundService(
-            application, Intent(application, SagerConnection.serviceClass)
-        )
+        fun startService() {
+            val selected = DataStore.selectedProxy
+            if (selected > 0L) {
+                val group = runCatching {
+                    ProfileManager.getProfile(selected)?.let { GroupRepo.get(it.groupId) }
+                }.getOrNull()
+                if (ManagedRuntimePolicy.requiresLockedSecurity(group) && DataStore.serviceMode != Key.MODE_VPN) {
+                    DataStore.serviceMode = Key.MODE_VPN
+                }
+            }
+            ContextCompat.startForegroundService(
+                application, Intent(application, SagerConnection.serviceClass)
+            )
+        }
 
         fun reloadService() =
             application.sendBroadcast(Intent(Action.RELOAD).setPackage(application.packageName))

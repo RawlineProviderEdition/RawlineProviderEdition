@@ -4,6 +4,7 @@ import android.os.Binder
 import android.os.Build
 import android.provider.Settings
 import androidx.preference.PreferenceDataStore
+import app.rawline.mobile.policy.SecureDefaultsMigration
 import app.rawline.mobile.Key
 import app.rawline.mobile.utils.Theme
 import app.rawline.mobile.bg.BaseService
@@ -194,7 +195,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     /** TUN mode's loopback proxy has its own account: the user's inbound password may be shorter than VpnListenerPolicy's 32 characters. */
     private val appListener: Boolean get() = serviceMode == Key.MODE_VPN && !lanSharingEnabled
     val listenerUser: String get() = if (appListener) "rawline-app" else inboundUser
-    val listenerPass: String get() = if (!appListener) inboundPass else appListenerPass.takeIf { it.length >= 32 }
+    val listenerPass: String get() = if (!appListener) inboundPass else managedListenerPass()
+    val managedListenerUser: String get() = "rawline-app"
+    fun managedListenerPass(): String = appListenerPass.takeIf { it.length >= 32 }
         ?: java.util.UUID.randomUUID().toString().replace("-", "").also { appListenerPass = it }
 
     /** inbound_address is anything but a loopback address (the desktop's "Allow other devices to connect"). */
@@ -226,13 +229,17 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     internal const val TUN_PROTECTION_MODES_MIGRATED = "tun_protection_modes_v1_migrated"
     fun migrateTunProtectionModes() {
-        if (configurationStore.getBoolean(TUN_PROTECTION_MODES_MIGRATED, false)) return
-        // Commit the defaults and marker together, so a later launch never resets the user's choice.
-        configurationStore.putAll(mapOf(
-            SettingsRegistry.BLOCK_UNOWNED_TUN.key to SettingsRegistry.BLOCK_UNOWNED_TUN.encode(true),
-            SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key to SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.encode(false),
-            TUN_PROTECTION_MODES_MIGRATED to "true",
-        ))
+        val isExistingInstall = configurationStore.contains(TUN_PROTECTION_MODES_MIGRATED) ||
+            configurationStore.contains(SettingsRegistry.CURRENT_GROUP.key) ||
+            configurationStore.contains(SettingsRegistry.INBOUND_SOCKS_PORT.key) ||
+            configurationStore.contains(SettingsRegistry.ENABLE_TUN_ROUTING.key) ||
+            configurationStore.contains(SettingsRegistry.RANDOM_INBOUND_PORT.key)
+        SecureDefaultsMigration.run(
+            contains = configurationStore::contains,
+            getRaw = configurationStore::getRaw,
+            putAll = configurationStore::putAll,
+            isExistingInstall = isExistingInstall,
+        )
     }
 
     var blockQuic by SettingsRegistry.BLOCK_QUIC

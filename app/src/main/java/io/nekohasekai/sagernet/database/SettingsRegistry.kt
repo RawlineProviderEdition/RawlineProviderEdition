@@ -165,7 +165,7 @@ object SettingsRegistry {
     @JvmField val RELAY_DEFAULT_CSQTT_SRTP = string("relay_default_csqtt_srtp", "auto") { it in listOf("auto","wrap","dtls") }
     @JvmField val RELAY_DEFAULT_MRTT_TRANSPORT = string("relay_default_mrtt_transport", "udp") { it in listOf("udp","tcp_tls") }
     @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", false)
-    @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", false)
+    @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", true)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)
     @JvmField val INBOUND_USER = string("inbound_user", "")
     @JvmField val INBOUND_PASS = string("inbound_pass", "")
@@ -187,9 +187,9 @@ object SettingsRegistry {
     @JvmField val VPN_PRIVATE_RANGES = stringList("vpn_private_ranges", DEFAULT_PRIVATE_RANGES) { ranges ->
         ranges.all { SettingValidators.isPrivateRange(it) }
     }
-    @JvmField val ENABLE_TUN_ROUTING = bool("enable_tun_routing", false)
+    @JvmField val ENABLE_TUN_ROUTING = bool("enable_tun_routing", true)
     @JvmField val BLOCK_UNOWNED_TUN = bool("block_unowned_tun", true)
-    @JvmField val BLOCK_UNOWNED_TUN_STRICT = bool("block_unowned_tun_strict", false)
+    @JvmField val BLOCK_UNOWNED_TUN_STRICT = bool("block_unowned_tun_strict", true)
     @JvmField val BLOCK_QUIC = bool("block_quic", true)
     /** The sniffed domain only picks the route (on), or also replaces the IP the server is asked for (off), as Xray's routeOnly. */
     @JvmField val SNIFF_ROUTE_ONLY = bool("sniff_route_only", true)
@@ -304,15 +304,15 @@ object SettingsRegistry {
     @JvmField val NET_INSECURE = bool("net_insecure", false)
     /** Sign-encoded minutes like [ROUTE_AUTO_UPDATE]. */
     @JvmField val SUB_AUTO_UPDATE = int("sub_auto_update", -30)
-    /** Opt-in: a subscription's profile-update-interval header replaces the common period (a group's own one still wins). */
-    @JvmField val SUB_SERVER_INTERVAL = bool("sub_server_interval", false)
+    /** A subscription's profile-update-interval header replaces the common period (a group's own one still wins). */
+    @JvmField val SUB_SERVER_INTERVAL = bool("sub_server_interval", true)
     /** Epoch seconds. */
     @JvmField val SUB_AUTO_UPDATE_LAST = long("sub_auto_update_last", 0L) { it >= 0 }
     @JvmField val SUB_CLEAR = bool("sub_clear", false)
     @JvmField val SUB_SHOW_CHANGE_POPUP = bool("sub_show_change_popup", true)
     @JvmField val SUB_SEND_HWID = bool("sub_send_hwid", true)
     @JvmField val SUB_REQUEST_TIMEOUT = int("sub_request_timeout_seconds", 10) { it in 5..300 }
-    @JvmField val SUB_UPDATE_ON_OPEN = bool("sub_update_on_open", false)
+    @JvmField val SUB_UPDATE_ON_OPEN = bool("sub_update_on_open", true)
     @JvmField val SUB_PING_ON_OPEN = bool("sub_ping_on_open", false)
     @JvmField val SUB_CONNECT_ON_OPEN = bool("sub_connect_on_open", false)
     @JvmField val SUB_CONNECT_TARGET = oneOf("sub_connect_target", "last", listOf("last", "selected"))
@@ -324,7 +324,7 @@ object SettingsRegistry {
     @JvmField val SUB_TLS_VERSION = int("sub_tls_version", 0) { it in 0..2 }
     @JvmField val SUB_HTTP_VERSION = int("sub_http_version", 0) { it in 0..1 }
     /** Follow a server's profile-update-interval instead of sub_auto_update's minutes. */
-    @JvmField val SUB_RESPECT_SERVER_INTERVAL = bool("sub_respect_server_interval", false)
+    @JvmField val SUB_RESPECT_SERVER_INTERVAL = bool("sub_respect_server_interval", true)
 
     // ------------------------------------------------------------------------------------------------ warp
 
@@ -369,10 +369,10 @@ object SettingsRegistry {
     @JvmField val CORE_BOX_CLASH_LISTEN_ADDR = string("core_box_clash_listen_addr", LOOPBACK_ADDRESS) { it.isNotBlank() }
     @JvmField val CORE_BOX_CLASH_API_SECRET = string("core_box_clash_api_secret", "")
     /**
-     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off). Android serves the
-     * dashboard by default, where it stands in for the desktop's stats panels (desktop -9091).
+     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off).
+     * Disabled by default (-9091) so no TCP dashboard/API listener is exposed unless explicitly enabled.
      */
-    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", 9091) { it in -65535..65535 }
+    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", -9091) { it in -65535..65535 }
     /** Generated on first use when empty (SettingsRepo.cpp:15-19). */
     @JvmField val CORE_BOX_API_SECRET = string("core_box_api_secret", "")
     @JvmField val CORE_DNS_IN_PORT = int("core_dns_in_port", 5533, SettingValidators::isPort)
@@ -408,6 +408,8 @@ object SettingsRegistry {
         Key.LOG_EXPORT_REDACT, Key.HWID_FALLBACK, Key.WIFI_PERMISSION_ASKED, Key.SERVICE_ERROR,
         Key.SERVICE_ERROR_DNS, Key.SERVICE_ERROR_GEO, Key.SERVICE_ERROR_RULE_SETS, Key.START_WITHOUT_RULE_SETS,
         Key.APP_LISTENER_PASS, Key.SERVER_LIST_RAISED, Key.PROVIDER_GEO_RESTORED, "qmobileListMode", "qmobileUiStyle",
+        app.rawline.mobile.policy.SecureDefaultsMigration.MIGRATION_MARKER,
+        app.rawline.mobile.policy.SecureDefaultsMigration.LEGACY_TUN_MIGRATION_MARKER,
     )
 
     /**
@@ -423,6 +425,8 @@ object SettingsRegistry {
         Key.SERVICE_ERROR_RULE_SETS, Key.START_WITHOUT_RULE_SETS, Key.RUNNING_PROFILES, Key.RUNNING_ROUTE,
         CORE_BOX_API_PORT.key,
         Key.APP_LISTENER_PASS, Key.SERVER_LIST_RAISED, Key.PROVIDER_GEO_RESTORED,
+        app.rawline.mobile.policy.SecureDefaultsMigration.MIGRATION_MARKER,
+        app.rawline.mobile.policy.SecureDefaultsMigration.LEGACY_TUN_MIGRATION_MARKER,
     )
 
     // ------------------------------------------------------------------------------------------------ lookup
