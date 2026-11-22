@@ -34,7 +34,7 @@ class PreferenceWidgetLayoutTest {
             val parent = switches.single { it.getAttributeNS(app, "key") == "block_unowned_tun" }
             val strict = switches.single { it.getAttributeNS(app, "key") == "block_unowned_tun_strict" }
             org.junit.Assert.assertEquals("true", parent.getAttributeNS(app, "defaultValue"))
-            org.junit.Assert.assertEquals("false", strict.getAttributeNS(app, "defaultValue"))
+            org.junit.Assert.assertEquals("true", strict.getAttributeNS(app, "defaultValue"))
             org.junit.Assert.assertEquals("block_unowned_tun", strict.getAttributeNS(app, "dependency"))
             assertTrue("Strict switch must be immediately below its parent", switches.indexOf(strict) == switches.indexOf(parent) + 1)
         }

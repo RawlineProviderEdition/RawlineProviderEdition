@@ -18,7 +18,7 @@ class UnownedTunGuardTest {
         rule.string("action") == "reject" && rule.array("rules").filterIsInstance<JsonObject>().any { it.contains("package_name_regex") }
     }
     @Test fun baseModeChecksOnlyTcpFromTheTunnelAddresses() {
-        val settings = GeneratorSettings(vpnMode = true, trafficStats = false,
+        val settings = GeneratorSettings(vpnMode = true, blockUnownedTunStrict = false, trafficStats = false,
             tunIPv4Cidr = "172.19.0.1/30", tunIPv6Cidr = "fdfe:dcba:9876::1/126")
         val route = build(settings)
         val guard = guards(route).single()
@@ -58,10 +58,10 @@ class UnownedTunGuardTest {
         assertTrue(guards(build(settings)).isEmpty())
         assertTrue(guards(build(settings.copy(vpnMode = true), probe = true)).isEmpty())
     }
-    @Test fun defaultsEnableOnlyTheBaseMode() {
+    @Test fun defaultsEnableExtendedProtection() {
         assertTrue(SettingsRegistry.BLOCK_UNOWNED_TUN.default)
-        assertFalse(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.default)
+        assertTrue(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.default)
         assertTrue(GeneratorSettings().blockUnownedTun)
-        assertFalse(GeneratorSettings().blockUnownedTunStrict)
+        assertTrue(GeneratorSettings().blockUnownedTunStrict)
     }
 }
