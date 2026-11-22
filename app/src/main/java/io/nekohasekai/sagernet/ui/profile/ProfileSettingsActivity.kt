@@ -150,14 +150,29 @@ abstract class ProfileSettingsActivity<T : Outbound>(
             runOnDefaultDispatcher {
                 if (editingId == 0L) {
                     val target = intent.getLongExtra("qmobileGroupId", 0L)
-                    DataStore.editingGroup = target.takeIf { app.rawline.mobile.database.GroupRepo.get(it) != null }
-                        ?: app.rawline.mobile.ui.SubscribeFlows.targetGroupId()
+                    val targetGroup = target.takeIf { it > 0L }?.let { app.rawline.mobile.database.GroupRepo.get(it) }
+                    if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(targetGroup)) {
+                        onMainDispatcher {
+                            Toast.makeText(this@ProfileSettingsActivity, R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+                            finish()
+                        }
+                        return@runOnDefaultDispatcher
+                    }
+                    DataStore.editingGroup = targetGroup?.id ?: app.rawline.mobile.ui.SubscribeFlows.targetGroupId()
                     editingOutbound = createEntity()
                 } else {
                     val entity = proxyEntity
                     val loaded = entity?.outbound
+                    val group = entity?.let { app.rawline.mobile.database.GroupRepo.get(it.groupId) }
                     if (entity == null || loaded == null || !createEntity().javaClass.isInstance(loaded)) {
                         onMainDispatcher {
+                            finish()
+                        }
+                        return@runOnDefaultDispatcher
+                    }
+                    if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(group)) {
+                        onMainDispatcher {
+                            Toast.makeText(this@ProfileSettingsActivity, R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
                             finish()
                         }
                         return@runOnDefaultDispatcher
@@ -256,11 +271,27 @@ abstract class ProfileSettingsActivity<T : Outbound>(
 
         val editingId = DataStore.editingId
         if (editingId == 0L) {
+            val targetGroup = app.rawline.mobile.database.GroupRepo.get(DataStore.editingGroup)
+            if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(targetGroup)) {
+                onMainDispatcher {
+                    Toast.makeText(this@ProfileSettingsActivity, R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                return
+            }
             DataStore.editingId = ProfileManager.createProfile(DataStore.editingGroup, outbound).id
         } else {
             val entity = proxyEntity
             if (entity == null) {
                 finish()
+                return
+            }
+            val group = app.rawline.mobile.database.GroupRepo.get(entity.groupId)
+            if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(group)) {
+                onMainDispatcher {
+                    Toast.makeText(this@ProfileSettingsActivity, R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+                    finish()
+                }
                 return
             }
             // dialog_edit_profile.cpp:947-951: saving a profile the running config uses asks for a restart.
@@ -281,6 +312,11 @@ abstract class ProfileSettingsActivity<T : Outbound>(
 
     /** Opens the JSON editor on the ExportToJson of the outbound with the screen's pending edits applied. */
     fun openRawJsonEditor() {
+        val group = app.rawline.mobile.database.GroupRepo.get(DataStore.editingGroup)
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canViewServerConfig(group)) {
+            Toast.makeText(this, R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
         val outbound = ensureEditingOutbound()
         outbound.serialize()
         val text = ProfileJson.text(outbound)

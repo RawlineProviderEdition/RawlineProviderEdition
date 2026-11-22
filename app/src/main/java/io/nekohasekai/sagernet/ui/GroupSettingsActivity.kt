@@ -125,6 +125,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
     private enum class SaveResult { OK, GONE, URL_REQUIRED }
 
     private var editingId = 0L
+    private var isManagedGroup = false
     private var loaded = false
     private var originalSignature = ""
     private var editorSheet: View? = null
@@ -194,6 +195,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         lifecycleScope.launch {
             val found = withContext(Dispatchers.IO) {
                 val group = if (editingId > 0) GroupRepo.get(editingId) ?: return@withContext null else ProxyGroup()
+                isManagedGroup = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
                 if (editingId > 0) resetDanglingProxies(group)
                 if (fresh) {
                     writeToCache(group)
@@ -379,7 +381,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         val store = DataStore.profileCacheStore
         DataStore.groupName = group.name
         DataStore.groupType = if (group.isSubscription) TYPE_SUBSCRIPTION else TYPE_BASIC
-        DataStore.subscriptionLink = group.url
+        DataStore.subscriptionLink = if (app.rawline.mobile.policy.SubscriptionAccessPolicy.canViewSubscriptionUrl(group)) group.url else ""
         store.putString(KEY_FRONT, group.frontProxyId.coerceAtLeast(-1L).toString())
         store.putString(KEY_LANDING, group.landingProxyId.coerceAtLeast(-1L).toString())
         store.putBoolean(KEY_AUTO_CLEAR, group.autoClearUnavailable)
@@ -483,24 +485,28 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         var savedGroupId = 0L
         val result = withContext(Dispatchers.IO) {
             val group = if (editingId > 0) GroupRepo.get(editingId) ?: return@withContext SaveResult.GONE else ProxyGroup()
-            val url = DataStore.subscriptionLink.trim()
-            if (DataStore.groupType==TYPE_SUBSCRIPTION && url.isEmpty()) return@withContext SaveResult.URL_REQUIRED
+            val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+            val url = if (managed) group.url.trim() else DataStore.subscriptionLink.trim()
+            if (!managed && DataStore.groupType == TYPE_SUBSCRIPTION && url.isEmpty()) return@withContext SaveResult.URL_REQUIRED
             val store = DataStore.profileCacheStore
             group.name = DataStore.groupName.trim()
             group.autoClearUnavailable = store.getBoolean(KEY_AUTO_CLEAR, false)
-            group.url = if (DataStore.groupType == TYPE_SUBSCRIPTION) url else ""
-            group.skipAutoUpdate = store.getBoolean(KEY_SKIP_AUTO_UPDATE, false)
-            group.subOptions = optionsFromCache().also {
-                it.routingProvider = group.subOptions.routingProvider
-                it.providerRoutingEnabled = group.subOptions.providerRoutingEnabled
-                it.providerRoutingManual = group.subOptions.providerRoutingManual
-                it.providerRouting = group.subOptions.providerRouting
-                it.providerRoutingProfiles = group.subOptions.providerRoutingProfiles
-                it.providerIgnoreImport = group.subOptions.providerIgnoreImport
-                it.providerApps = group.subOptions.providerApps
+            if (!managed) {
+                group.url = if (DataStore.groupType == TYPE_SUBSCRIPTION) url else ""
             }
-            group.frontProxyId = proxyId(KEY_FRONT)
-            group.landingProxyId = proxyId(KEY_LANDING)
+            group.skipAutoUpdate = store.getBoolean(KEY_SKIP_AUTO_UPDATE, false)
+            val previousOptions = group.subOptions
+            group.subOptions = optionsFromCache().also {
+                app.rawline.mobile.policy.ManagedSubscriptionPolicy.preserveProviderPolicy(previousOptions, it)
+            }
+            if (managed) {
+                group.frontProxyId = -1L
+                group.landingProxyId = -1L
+                group.routeId = -1L
+            } else {
+                group.frontProxyId = proxyId(KEY_FRONT)
+                group.landingProxyId = proxyId(KEY_LANDING)
+            }
             if (editingId > 0) GroupRepo.save(group) else GroupRepo.add(group)
             savedGroupId = group.id
             if (editingId > 0) when (group.subOptions.effectiveSortRule) {
@@ -709,7 +715,16 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             val settings = host.settingsMode || !subscription
             findPreference<Preference>(Key.GROUP_NAME)?.isVisible = editing
             findPreference<Preference>(Key.GROUP_TYPE)?.isVisible = editing && host.editingId == 0L
-            findPreference<Preference>(Key.SUBSCRIPTION_LINK)?.isVisible = subscription && editing
+            val managed = host.isManagedGroup
+            findPreference<Preference>(Key.SUBSCRIPTION_LINK)?.apply {
+                isVisible = subscription && editing
+                if (managed) {
+                    isEnabled = false
+                    isSelectable = false
+                    summaryProvider = null
+                    summary = getString(R.string.managed_by_provider)
+                }
+            }
             findPreference<PreferenceCategory>("groupEditOptions")?.isVisible = subscription && editing
             findPreference<PreferenceCategory>("groupCommon")?.apply {
                 isVisible = editing
@@ -719,6 +734,15 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             findPreference<Preference>(KEY_SORT_RULE)?.isVisible = editing
             for (key in listOf(KEY_AUTO_CLEAR, KEY_FRONT, KEY_LANDING, KEY_ROUTE))
                 findPreference<Preference>(key)?.isVisible = settings
+            if (managed) {
+                for (key in listOf(KEY_ROUTE, KEY_FRONT, KEY_LANDING, KEY_HIDE_SERVER_SETTINGS, KEY_INSECURE_REQUESTS)) {
+                    findPreference<Preference>(key)?.apply {
+                        isEnabled = false
+                        summaryProvider = null
+                        summary = getString(R.string.managed_by_provider)
+                    }
+                }
+            }
             for (key in listOf(KEY_SKIP_AUTO_UPDATE, KEY_AUTO_UPDATE_MINUTES, KEY_SHOW_INFO_CARD, KEY_ALLOW_COLLAPSE, KEY_KEEP_WORKING,
                 KEY_REMOVE_DUPLICATES, KEY_REMOVE_INSECURE, KEY_REMOVE_INVALID, KEY_URL_TEST, KEY_REMOVE_UNAVAILABLE,
                 KEY_IGNORE_FILTERS) + NAME_FILTERS.map { it.first })
@@ -728,8 +752,9 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 isVisible = settings
                 title = if (subscription) null else getString(R.string.settings)
             }
-            findPreference<androidx.preference.SwitchPreference>("groupEncryptedSubscription")?.isChecked = ProviderLinks.isEncrypted(DataStore.subscriptionLink)
-            val http = DataStore.subscriptionLink.trim().let { it.startsWith("https://", true) || it.startsWith("http://", true) || ProviderLinks.isProviderLink(it) }
+            findPreference<androidx.preference.SwitchPreference>("groupEncryptedSubscription")?.isChecked =
+                !managed && ProviderLinks.isEncrypted(DataStore.subscriptionLink)
+            val http = managed || DataStore.subscriptionLink.trim().let { it.startsWith("https://", true) || it.startsWith("http://", true) || ProviderLinks.isProviderLink(it) }
             for(key in listOf(KEY_TIMEOUT, KEY_USER_AGENT, KEY_SEND_HWID)+HWID_KEYS)
                 findPreference<Preference>(key)?.isVisible = subscription && settings && http
 

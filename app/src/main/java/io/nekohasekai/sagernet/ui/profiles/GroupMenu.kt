@@ -12,6 +12,7 @@ import app.rawline.mobile.database.TestBy
 import app.rawline.mobile.database.TestShowItems
 import app.rawline.mobile.database.TrafficBy
 import app.rawline.mobile.database.TypeBy
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.ConfigurationFragment
 import app.rawline.mobile.ui.test.TestSessionClient
 
@@ -81,8 +82,12 @@ class GroupMenu(private val host: ConfigurationFragment) {
     /** Before the ⋮ menu opens: what applies to the current group and the running test / service. */
     fun prepare(menu: Menu) {
         val group = host.currentGroup()
+        val canEdit = SubscriptionAccessPolicy.canEditServerConfig(group)
+        val canShowAddress = SubscriptionAccessPolicy.canShowServerAddress(group)
         menu.findItem(R.id.action_sort_test_latency)?.isVisible = group?.isSubscription != true
         menu.findItem(R.id.action_update_subscription)?.isVisible = group?.isSubscription == true
+        menu.findItem(R.id.action_resolve_domains)?.isVisible = canEdit
+        menu.findItem(R.id.action_sort_address)?.isVisible = canShowAddress
         menu.findItem(R.id.action_test_stop)?.isVisible = host.testState.running
         if (group != null && group.keepsSorted()) sortDescending = group.sort.descending
         menu.findItem(if (sortDescending) R.id.action_sort_descending else R.id.action_sort_ascending)?.isChecked = true
@@ -130,7 +135,7 @@ class GroupMenu(private val host: ConfigurationFragment) {
             R.id.action_remove_unavailable -> GroupActions.removeUnavailable(host, id)
             R.id.action_remove_invalid -> GroupActions.removeInvalid(host, group)
             R.id.action_remove_insecure -> GroupActions.removeInsecure(host, id)
-            R.id.action_resolve_domains -> GroupActions.resolveDomains(host, group)
+            R.id.action_resolve_domains -> if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) GroupActions.resolveDomains(host, group)
             R.id.action_clear_traffic_statistics -> GroupActions.clearTraffic(host, group)
 
             // the header menu's "Stop Sorting": the current order becomes the manual one
@@ -142,7 +147,7 @@ class GroupMenu(private val host: ConfigurationFragment) {
                 it.typeSortBy = TypeBy.BY_SECURITY.value
             }
 
-            R.id.action_sort_address -> sort(id, GroupSortMethod.BY_ADDRESS)
+            R.id.action_sort_address -> if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) sort(id, GroupSortMethod.BY_ADDRESS)
             R.id.action_sort_name -> sort(id, GroupSortMethod.BY_NAME)
             R.id.action_sort_test_latency -> if (!group.isSubscription) sortByTest(id, TestBy.LATENCY)
             R.id.action_sort_test_download -> sortByTest(id, TestBy.DL_SPEED)

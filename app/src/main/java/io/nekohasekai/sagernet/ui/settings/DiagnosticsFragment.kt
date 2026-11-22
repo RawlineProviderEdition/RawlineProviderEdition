@@ -14,6 +14,8 @@ import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.R
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.databinding.LayoutDiagnosticsBinding
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.getColorAttr
@@ -23,12 +25,15 @@ import app.rawline.mobile.ktx.runOnIoDispatcher
 import app.rawline.mobile.ktx.safeSnackbar
 import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.ktx.startFilesForResult
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.SaveDocument
 import app.rawline.mobile.widget.applyListInsets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -40,6 +45,8 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
     private var binding: LayoutDiagnosticsBinding? = null
     private var ticker: Job? = null
     private var statusColors: ColorStateList? = null
+    private var managedDiagnosticsBlocked = false
+    private var managedForceRedact = false
     private val listener: () -> Unit = { refresh() }
 
     private val saveArchive = registerForActivityResult(SaveDocument(DiagnosticsCapture.MIME)) { uri ->
@@ -79,8 +86,14 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
         binding.diagnosticsHideSensitive.isChecked = DataStore.logExportRedact
 
         binding.diagnosticsIncludeLogs.setOnCheckedChangeListener { _, _ -> refresh() }
-        binding.diagnosticsHideSensitive.setOnCheckedChangeListener { _, checked -> DataStore.logExportRedact = checked }
+        binding.diagnosticsHideSensitive.setOnCheckedChangeListener { _, checked ->
+            if (!managedForceRedact) DataStore.logExportRedact = checked
+        }
         binding.diagnosticsStart.setOnClickListener {
+            if (managedDiagnosticsBlocked) {
+                setStatus(getString(R.string.managed_diagnostics_disabled), true)
+                return@setOnClickListener
+            }
             DiagnosticsCapture.start(
                 DiagnosticsCapture.Options(
                     contention = binding.diagnosticsContention.isChecked,
@@ -99,7 +112,25 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
     override fun onStart() {
         super.onStart()
         DiagnosticsCapture.addListener(listener)
+        refreshManagedState()
         refresh()
+    }
+
+    private fun refreshManagedState() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (blocked, forceRedact) = withContext(Dispatchers.IO) {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup) to
+                    SubscriptionAccessPolicy.shouldForceLogRedaction(GroupRepo.all())
+            }
+            managedDiagnosticsBlocked = blocked
+            managedForceRedact = forceRedact
+            refresh()
+        }
     }
 
     override fun onStop() {
@@ -119,11 +150,15 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
     private fun refresh() {
         val b = binding ?: return
         val busy = DiagnosticsCapture.capturing
-        b.diagnosticsContention.isEnabled = !busy
-        b.diagnosticsTrace.isEnabled = !busy
-        b.diagnosticsIncludeLogs.isEnabled = !busy
-        b.diagnosticsHideSensitive.isEnabled = !busy && b.diagnosticsIncludeLogs.isChecked
-        b.diagnosticsStart.isEnabled = !busy
+        val blocked = managedDiagnosticsBlocked
+        b.diagnosticsContention.isEnabled = !busy && !blocked
+        b.diagnosticsTrace.isEnabled = !busy && !blocked
+        b.diagnosticsIncludeLogs.isEnabled = !busy && !blocked
+        if (managedForceRedact && !b.diagnosticsHideSensitive.isChecked) {
+            b.diagnosticsHideSensitive.isChecked = true
+        }
+        b.diagnosticsHideSensitive.isEnabled = !busy && !blocked && !managedForceRedact && b.diagnosticsIncludeLogs.isChecked
+        b.diagnosticsStart.isEnabled = !busy && !blocked
         b.diagnosticsProgress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         b.diagnosticsStop.isVisible = busy
         b.diagnosticsStop.isEnabled = !DiagnosticsCapture.stopping
@@ -135,6 +170,7 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
         val error = DiagnosticsCapture.lastError
         when {
             busy -> showProgress()
+            blocked -> setStatus(getString(R.string.managed_diagnostics_disabled), true)
             error != null -> setStatus(error, true)
             last != null -> setStatus(
                 getString(R.string.diagnostics_saved, last.name, Formatter.formatFileSize(requireContext(), last.length())),

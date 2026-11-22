@@ -34,6 +34,7 @@ import app.rawline.mobile.group.SubscriptionClient
 import app.rawline.mobile.group.SubscriptionQueue
 import app.rawline.mobile.ktx.confirmAction
 import app.rawline.mobile.ktx.readableMessage
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.profile.profileSettingsIntent
 import app.rawline.mobile.update.UpdateActivity
 import app.rawline.mobile.update.UpdateDiscovery
@@ -86,6 +87,14 @@ class MobileHomeFragment : ToolbarFragment() {
     private fun pickMode(mode: String) {
         val state=DataStore.serviceState
         if(powerCovered() || state==app.rawline.mobile.bg.BaseService.State.Stopping) return
+        if(mode!=Key.MODE_VPN) {
+            val activeManaged = pickerGroups.firstOrNull { it.id == renderedGroupId }?.let { SubscriptionAccessPolicy.isManaged(it) } == true
+            if(activeManaged) {
+                Toast.makeText(requireContext(), R.string.managed_by_provider, Toast.LENGTH_SHORT).show()
+                updateState()
+                return
+            }
+        }
         if(state.canStop) {
             host().modeSwitch.request(DataStore.serviceMode, mode)
             SagerNet.stopService()
@@ -209,6 +218,8 @@ class MobileHomeFragment : ToolbarFragment() {
                     SagerDatabase.proxyDao.getIdsByGroup(groupId).indexOf(id)
                 }
                 if(index>=0) { profilePages[groupId]=index/MobileProfilePaging.PAGE_SIZE;pendingMovedProfile=id }
+            } catch (_: SecurityException) {
+                Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
             }
             finally { profileTransferPending=false;reorderActive(false) }
         }
@@ -344,14 +355,20 @@ class MobileHomeFragment : ToolbarFragment() {
                 addView(text(group.displayName(),14f).apply {
                     setPadding(0,0,0,0);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
-                addView(text(getString(if(group.isSubscription) R.string.subscription else R.string.group_basic),10f,muted).apply {
+                addView(text(getString(when {
+                    group.isManaged -> R.string.managed_by_provider
+                    group.isSubscription -> R.string.subscription
+                    else -> R.string.group_basic
+                }),10f,muted).apply {
                     setPadding(0,dp(2),0,0);maxLines=1
                 },LinearLayout.LayoutParams(-1,-2))
                 setOnClickListener { selectGroup(group.id) };MobileFeedback.apply(this)
             }
             strip.addView(tab,LinearLayout.LayoutParams(dp(144),dp(54)))
             reorder.bind(tab,tab,group.id)
-            profiles.acceptFrom(tab,group.id!=selected,::followGroupDrag,allowSameList=true) { id,_ -> moveProfile(id,group.id) }
+            if(!group.isManaged) {
+                profiles.acceptFrom(tab,group.id!=selected,::followGroupDrag,allowSameList=true) { id,_ -> moveProfile(id,group.id) }
+            }
             if(group.id==selected) active=tab
         }
         sizeGroupTabs()
@@ -506,12 +523,18 @@ class MobileHomeFragment : ToolbarFragment() {
                 orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(60);setPadding(dp(16),dp(8),dp(12),dp(8))
                 background=tile(group.id==current);isFocusable=true
                 addView(text(group.displayName(),15f).apply { setTypeface(typeface,Typeface.BOLD);setPadding(0,0,0,dp(2));maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END })
-                addView(text(getString(if(group.isSubscription) R.string.subscription else R.string.group_basic),12f,muted).apply { setPadding(0,0,0,0) })
+                addView(text(getString(when {
+                    group.isManaged -> R.string.managed_by_provider
+                    group.isSubscription -> R.string.subscription
+                    else -> R.string.group_basic
+                }),12f,muted).apply { setPadding(0,0,0,0) })
                 setOnClickListener { sheet.dismiss();selectGroup(group.id) }
                 MobileFeedback.apply(this)
             }
-            val swipe=MobileSwipeTile(requireContext(),row,null,
-                iconAction(R.drawable.ic_mobile_copy_outline,getString(R.string.action_copy),Color.rgb(60,132,190)) { opened?.let { shareGroup(group,it) } },
+            val swipe=MobileSwipeTile(requireContext(),row,{ listOfNotNull(
+                if (SubscriptionAccessPolicy.canCopyOrShareSubscriptionUrl(group) || SubscriptionAccessPolicy.canExportServerConfig(group)) {
+                    iconAction(R.drawable.ic_mobile_copy_outline,getString(R.string.action_copy),Color.rgb(60,132,190)) { opened?.let { shareGroup(group,it) } }
+                } else null,
                 iconAction(R.drawable.ic_mobile_delete,getString(R.string.qmobile_delete),Color.rgb(220,66,61)) {
                     val tile=opened
                     viewLifecycleOwner.lifecycleScope.launch {
@@ -522,7 +545,7 @@ class MobileHomeFragment : ToolbarFragment() {
                             if(list.childCount==0) sheet.dismiss()
                         }
                     }
-                }).apply { onOpened={ tile -> opened?.takeIf { it!==tile }?.closeActions();opened=tile } }
+                }) }).apply { onOpened={ tile -> opened?.takeIf { it!==tile }?.closeActions();opened=tile } }
             drag.bind(row,swipe,group.id)
             list.addView(swipe,LinearLayout.LayoutParams(-1,-2).apply { if(index>0) topMargin=dp(6) })
         }
@@ -1304,13 +1327,15 @@ class MobileHomeFragment : ToolbarFragment() {
                 val profileDrag=MobileReorder(rows,serverScroll,{ reorderActive(it) },{
                     saveReorder(group.id,MobileProfilePaging.reorder(profiles.map { p -> p.id },visibleProfiles.map { p -> p.id },it))
                 })
-                profileDrag.movable=true
+                profileDrag.movable=!group.isManaged
                 val receiveProfile: (Long,Long?) -> Unit = { id,before ->
                     moveProfile(id,group.id,before ?: profiles.getOrNull(window.end)?.id)
                 }
-                profileDrag.acceptFrom(box,positioned=true,receive=receiveProfile)
-                serverDropArea?.let {
-                    profileDrag.acceptFrom(it,allowSameList=true,positioned=true,receive=receiveProfile)
+                if(!group.isManaged) {
+                    profileDrag.acceptFrom(box,positioned=true,receive=receiveProfile)
+                    serverDropArea?.let {
+                        profileDrag.acceptFrom(it,allowSameList=true,positioned=true,receive=receiveProfile)
+                    }
                 }
                 nextProfileReorders[group.id]=profileDrag
                 val title = LinearLayout(requireContext()).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -1371,13 +1396,15 @@ class MobileHomeFragment : ToolbarFragment() {
                 if (group.isSubscription && group.subOptions.showInfoCard) {
                     val quota=group.subInfo
                     val traffic=LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(12),0,dp(12),dp(8)) }
-                    traffic.addView(iconAction(R.drawable.ic_mobile_info,getString(R.string.qmobile_subscription_info)) {
-                        val url = quota.webUrl.ifBlank { group.url }
-                        val uri = android.net.Uri.parse(url)
-                        if (uri.scheme == "https" || uri.scheme == "http") runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        }
-                    },LinearLayout.LayoutParams(dp(32),dp(32)))
+                    val infoUrl = SubscriptionAccessPolicy.browserInfoUrl(group, quota.webUrl)
+                    if (infoUrl != null) {
+                        traffic.addView(iconAction(R.drawable.ic_mobile_info,getString(R.string.qmobile_subscription_info)) {
+                            val uri = android.net.Uri.parse(infoUrl)
+                            if (uri.scheme == "https" || uri.scheme == "http") runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }
+                        },LinearLayout.LayoutParams(dp(32),dp(32)))
+                    }
                     val bar=FrameLayout(requireContext()).apply { background=GradientDrawable().apply { setColor(toolbarColor); cornerRadius=dp(MobilePalette.rowDp).toFloat(); setStroke(1,MobilePalette.outline) } }
                     var usage=getString(R.string.qmobile_quota_unknown)
                     if (quota.valid && quota.hasQuota) {
@@ -1439,14 +1466,14 @@ class MobileHomeFragment : ToolbarFragment() {
                     row.addView(latency,LinearLayout.LayoutParams(dp(62),dp(32)))
                     // The selector's panel also has a button of its own; the swipe action stays.
                     if(profile.type=="autoselector") row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_baseline_show_chart_24); imageTintList=android.content.res.ColorStateList.valueOf(muted); setPadding(dp(6),dp(6),dp(6),dp(6)); contentDescription=getString(R.string.autosel_stats_title); setOnClickListener { startActivity(AutoSelectorStatusActivity.intent(requireContext(),profile.id)) } },LinearLayout.LayoutParams(dp(32),dp(32)))
-                    if(!group.isSubscription || !group.subOptions.hideServerSettings) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_chevron); setPadding(dp(6),dp(6),dp(6),dp(6)); contentDescription=getString(R.string.qmobile_edit); setOnClickListener { startActivity(profile.profileSettingsIntent(requireContext(),group.isSubscription)) } },LinearLayout.LayoutParams(dp(32),dp(32)))
+                    if(SubscriptionAccessPolicy.canEditServerConfig(group)) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_chevron); setPadding(dp(6),dp(6),dp(6),dp(6)); contentDescription=getString(R.string.qmobile_edit); setOnClickListener { startActivity(profile.profileSettingsIntent(requireContext(),group.isSubscription)) } },LinearLayout.LayoutParams(dp(32),dp(32)))
                     val swipe = MobileSwipeTile(requireContext(), row, { listOfNotNull(
                         // ThroneForAndroid's selector panel: each member's checks, and a member picked by hand.
                         if(profile.type=="autoselector") iconAction(R.drawable.ic_baseline_show_chart_24,getString(R.string.autosel_stats_title),Color.rgb(105,93,176)) {
                             openSwipe?.closeActions(); startActivity(AutoSelectorStatusActivity.intent(requireContext(),profile.id))
                         } else null,
                         iconAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests),Color.rgb(36,171,85)) { openSwipe?.closeActions(); testMenu(longArrayOf(profile.id),profile.displayName(),group.id) },
-                        iconAction(R.drawable.ic_mobile_share,getString(R.string.qmobile_share),Color.rgb(60,132,190)) { shareProfile(profile) },
+                        if(SubscriptionAccessPolicy.canCopyOrShareServer(group)) iconAction(R.drawable.ic_mobile_share,getString(R.string.qmobile_share),Color.rgb(60,132,190)) { shareProfile(profile, group) } else null,
                         iconAction(R.drawable.ic_mobile_pin,getString(if(pinnedServer) R.string.qmobile_unpin else R.string.qmobile_pin),Color.rgb(201,140,40)) { openSwipe?.closeActions(); togglePinnedProfile(profile.id) },
                         iconAction(R.drawable.ic_mobile_delete,getString(R.string.qmobile_delete),Color.rgb(220,66,61)) {
                             viewLifecycleOwner.lifecycleScope.launch {
@@ -1714,25 +1741,49 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     /** The ways to pass a subscription on: its address, a QR code, or the profiles it holds. */
     private fun shareGroup(group:ProxyGroup,swipe:MobileSwipeTile) {
+        val canShareUrl = SubscriptionAccessPolicy.canCopyOrShareSubscriptionUrl(group)
+        val canExport = SubscriptionAccessPolicy.canExportServerConfig(group)
+        if (!canShareUrl && !canExport) {
+            swipe.closeActions()
+            Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
         fun copy(value:String) { Toast.makeText(requireContext(),if(SagerNet.trySetPrimaryClip(value)) R.string.action_export_msg else R.string.action_export_err,Toast.LENGTH_SHORT).show() }
         fun copyLinks(deep:Boolean) {
             viewLifecycleOwner.lifecycleScope.launch {
+                val fresh = withContext(Dispatchers.IO) { GroupRepo.get(group.id) }
+                if (!SubscriptionAccessPolicy.canExportServerConfig(fresh)) {
+                    Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 copy(withContext(Dispatchers.IO) {
                     ProfileManager.members(group.id).map { if(deep) it.exportJsonLink() else it.exportLink() }.filter { it.isNotEmpty() }.joinToString("\n")
                 })
             }
         }
         val choices=mutableListOf<View>()
-        if(group.isSubscription && group.url.isNotBlank()) {
+        if(canShareUrl && group.isSubscription && group.url.isNotBlank()) {
             choices+=shareChoice(swipe,"URL",R.drawable.ic_mobile_link) { copy(group.url) }
             choices+=shareChoice(swipe,getString(R.string.qmobile_qr),R.drawable.ic_mobile_qr) { app.rawline.mobile.widget.QRCodeDialog(group.url,group.displayName()).show(parentFragmentManager,"group-qr") }
         }
-        choices+=shareChoice(swipe,getString(R.string.qmobile_group_profiles),R.drawable.ic_mobile_copy_outline) { copyLinks(false) }
-        choices+=shareChoice(swipe,"JSON",R.drawable.ic_mobile_json) { copyLinks(true) }
+        if(canExport) {
+            choices+=shareChoice(swipe,getString(R.string.qmobile_group_profiles),R.drawable.ic_mobile_copy_outline) { copyLinks(false) }
+            choices+=shareChoice(swipe,"JSON",R.drawable.ic_mobile_json) { copyLinks(true) }
+        }
+        if (choices.isEmpty()) {
+            swipe.closeActions()
+            Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
         swipe.showShareChoices(*choices.toTypedArray())
     }
-    private fun shareProfile(profile:ProxyEntity) {
+    private fun shareProfile(profile:ProxyEntity, group: ProxyGroup) {
         val swipe=openSwipe ?: return
+        if (!SubscriptionAccessPolicy.canCopyOrShareServer(group)) {
+            swipe.closeActions()
+            Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
         fun option(label:String,icon:Int,callback:()->Unit)=shareChoice(swipe,label,icon,callback)
         fun copy(value:String) { Toast.makeText(requireContext(),if(SagerNet.trySetPrimaryClip(value)) R.string.action_export_msg else R.string.action_export_err,Toast.LENGTH_SHORT).show() }
         val link=profile.exportLink().ifBlank { profile.exportJsonLink() }
@@ -1766,7 +1817,7 @@ class MobileHomeFragment : ToolbarFragment() {
         }
         entry(getString(R.string.qmobile_ping),R.drawable.ic_mobile_test) { viewLifecycleOwner.lifecycleScope.launch { val ids=withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id).map { it.id }.toLongArray() };testMenu(ids,group.displayName(),group.id,true) } }
         entry(getString(R.string.qmobile_search),R.drawable.ic_baseline_manage_search_24) { searchGroup(group) }
-        if(group.isSubscription) entry(getString(R.string.profiles_resolve_domains),R.drawable.ic_action_dns) {
+        if(group.isSubscription && SubscriptionAccessPolicy.canEditServerConfig(group)) entry(getString(R.string.profiles_resolve_domains),R.drawable.ic_action_dns) {
             requireContext().confirmAction(getString(R.string.confirm_resolve_domains),getString(R.string.confirm_resolve_domains_message,group.displayName()),R.string.confirm_resolve) {
                 viewLifecycleOwner.lifecycleScope.launch {
                     val report=try { SubscriptionClient.groupAction(group.id,SubscriptionQueue.ACTION_RESOLVE_DOMAINS) } catch(e:Exception) { app.rawline.mobile.ktx.Logs.w(e);e.readableMessage }
@@ -1827,9 +1878,13 @@ class MobileHomeFragment : ToolbarFragment() {
         val results=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL }
         body.addView(results,LinearLayout.LayoutParams(-1,-2))
         var profiles=emptyList<ProxyEntity>()
+        val searchAddress = SubscriptionAccessPolicy.canSearchServerAddress(group)
+        val showAddress = SubscriptionAccessPolicy.canShowServerAddress(group)
         fun show() {
             val query=field.text.toString().trim()
-            val found=if(query.isEmpty()) profiles else profiles.filter { it.displayName().contains(query,true) || it.outbound.displayAddress().contains(query,true) }
+            val found=if(query.isEmpty()) profiles else profiles.filter {
+                it.displayName().contains(query,true) || (searchAddress && it.outbound.displayAddress().contains(query,true))
+            }
             results.removeAllViews()
             if(found.isEmpty()) { results.addView(text(getString(R.string.qmobile_search_nothing),15f,muted).apply { setPadding(dp(4),dp(16),dp(4),dp(8)) }); return }
             // A few hundred rows keep the sheet quick; the query narrows the rest.
@@ -1847,7 +1902,9 @@ class MobileHomeFragment : ToolbarFragment() {
                 }
                 row.addView(text(profile.displayName(),15f).apply { setTypeface(typeface,Typeface.BOLD); maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,0,0,0) })
                 // The row pads itself: text() padding on top of it made each server twice as tall.
-                row.addView(text(profile.outbound.displayAddress(),12f,muted).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(2),0,0) })
+                if (showAddress) {
+                    row.addView(text(profile.outbound.displayAddress(),12f,muted).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(2),0,0) })
+                }
                 results.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
             }
             if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) })
@@ -1881,9 +1938,19 @@ class MobileHomeFragment : ToolbarFragment() {
         popup.menu.add(getString(R.string.qmobile_copy_json)).setOnMenuItemClickListener {
             viewLifecycleOwner.lifecycleScope.launch {
                 val json=withContext(Dispatchers.IO) {
-                    org.json.JSONArray().apply { SagerDatabase.proxyDao.getAll().forEach { put(org.json.JSONObject(it.outbound.exportToJson().toCompact())) } }.toString(2)
+                    val groupsById = GroupRepo.all().associateBy { it.id }
+                    val exportable = SubscriptionAccessPolicy.filterExportableProfiles(
+                        SagerDatabase.proxyDao.getAll(),
+                        groupsById::get,
+                    )
+                    if (exportable.isEmpty()) ""
+                    else org.json.JSONArray().apply { exportable.forEach { put(org.json.JSONObject(it.outbound.exportToJson().toCompact())) } }.toString(2)
                 }
-                SagerNet.trySetPrimaryClip(json)
+                if (json.isBlank()) {
+                    Toast.makeText(requireContext(), R.string.managed_action_blocked, Toast.LENGTH_SHORT).show()
+                } else {
+                    SagerNet.trySetPrimaryClip(json)
+                }
             };true
         }
         popup.show()
@@ -1945,11 +2012,17 @@ class MobileHomeFragment : ToolbarFragment() {
         }
     }
     private fun modeMenu(anchor: View) {
+        val activeManaged = pickerGroups.firstOrNull { it.id == renderedGroupId }?.let { SubscriptionAccessPolicy.isManaged(it) } == true
         val popup=androidx.appcompat.widget.PopupMenu(requireContext(),anchor)
         listOf(Key.MODE_VPN to R.string.service_mode_vpn, Key.MODE_PROXY to R.string.service_mode_proxy).forEach { (mode,label) ->
             popup.menu.add(label).apply {
                 isCheckable=true;isChecked=DataStore.serviceMode==mode
+                isEnabled=!activeManaged || mode==Key.MODE_VPN
                 setOnMenuItemClickListener {
+                    if (activeManaged && mode != Key.MODE_VPN) {
+                        Toast.makeText(requireContext(), R.string.managed_by_provider, Toast.LENGTH_SHORT).show()
+                        return@setOnMenuItemClickListener true
+                    }
                     if (DataStore.serviceMode != mode) {
                         if (DataStore.serviceState.started) SagerNet.stopService()
                         DataStore.serviceMode=mode

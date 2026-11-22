@@ -10,6 +10,7 @@ import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.bg.CoreServiceClient
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.RouteDnsSettings
 import app.rawline.mobile.database.SettingsRegistry
@@ -21,6 +22,7 @@ import app.rawline.mobile.ktx.runOnIoDispatcher
 import app.rawline.mobile.outbound.json.JsonValues
 import app.rawline.mobile.outbound.json.JsonWriter
 import app.rawline.mobile.outbound.json.jsonObjectOf
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.update.UpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -139,6 +141,14 @@ object DiagnosticsCapture {
     }
 
     private suspend fun capture(options: Options): File {
+        val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+            .firstOrNull { it > 0L }
+            ?.let { ProfileManager.getProfile(it)?.groupId }
+            ?: DataStore.currentGroupId()
+        val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+        if (SubscriptionAccessPolicy.isManaged(activeGroup)) {
+            error(app.getString(R.string.managed_diagnostics_disabled))
+        }
         val dir = File(app.cacheDir, SHARE_DIR).apply { mkdirs() }
         val now = System.currentTimeMillis()
         dir.listFiles()?.forEach { if (now - it.lastModified() > MAX_AGE_MS) it.delete() }
@@ -151,7 +161,8 @@ object DiagnosticsCapture {
             attachments.add(File(work, "client.json").apply { writeText(clientInfo()) }.path)
             if (options.includeLogs) {
                 try {
-                    val log = LogExport.build(app, DataStore.logExportRedact, false)
+                    val forceRedact = SubscriptionAccessPolicy.shouldForceLogRedaction(GroupRepo.all())
+                    val log = LogExport.build(app, DataStore.logExportRedact || forceRedact, forceRedact)
                     val target = File(work, "throne.log")
                     if (!log.renameTo(target)) {
                         log.copyTo(target, overwrite = true)

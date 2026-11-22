@@ -182,7 +182,15 @@ class SelectionMode(private val host: ConfigurationFragment) {
 
     /** Android extra: to the end of another basic group (as the profile editor's "Move"). */
     private fun moveToGroup(ids: List<Long>) {
-        val targets = host.groups().filter { !it.isSubscription && it.id != groupId }
+        val sourceGroup = host.groups().firstOrNull { it.id == groupId }
+        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(sourceGroup)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            return
+        }
+        val targets = host.groups().filter {
+            !it.isSubscription && it.id != groupId &&
+                app.rawline.mobile.policy.SubscriptionAccessPolicy.canMoveProfileBetweenGroups(sourceGroup, it)
+        }
         if (targets.isEmpty()) {
             host.snackbar(R.string.profiles_move_no_target).show()
             return
@@ -193,12 +201,17 @@ class SelectionMode(private val host: ConfigurationFragment) {
                 val target = targets[which]
                 finish()
                 host.launchIo {
-                    ProfileManager.moveToGroup(ids, target.id)
-                    host.onUi {
-                        snackbar(
-                            resources.getQuantityString(R.plurals.profiles_moved, ids.size, ids.size, target.displayName())
-                        ).show()
-                    }
+                    runCatching { ProfileManager.moveToGroup(ids, target.id) }
+                        .onSuccess {
+                            host.onUi {
+                                snackbar(
+                                    resources.getQuantityString(R.plurals.profiles_moved, ids.size, ids.size, target.displayName())
+                                ).show()
+                            }
+                        }
+                        .onFailure {
+                            host.onUi { snackbar(R.string.managed_action_blocked).show() }
+                        }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -207,14 +220,28 @@ class SelectionMode(private val host: ConfigurationFragment) {
 
     /** on_menu_copy_links (share link, the Rawline link when there is none) / on_menu_copy_links_nkr. */
     private fun copyLinks(ids: List<Long>, rawline: Boolean) {
+        val sourceGroup = host.groups().firstOrNull { it.id == groupId }
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(sourceGroup)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            finish()
+            return
+        }
         finish()
         host.launchIo {
             val position = ids.withIndex().associate { it.value to it.index }
-            val links = ProfileManager.getProfiles(ids).sortedBy { position[it.id] }.mapNotNull { profile ->
+            val groupsById = GroupRepo.all().associateBy { it.id }
+            val allowed = app.rawline.mobile.policy.SubscriptionAccessPolicy.filterExportableProfiles(
+                ProfileManager.getProfiles(ids),
+                groupsById::get,
+            )
+            val links = allowed.sortedBy { position[it.id] }.mapNotNull { profile ->
                 val link = if (rawline) profile.exportJsonLink() else profile.exportLink().ifEmpty { profile.exportJsonLink() }
                 link.takeIf { it.isNotEmpty() }
             }
-            if (links.isEmpty()) return@launchIo
+            if (links.isEmpty()) {
+                host.onUi { snackbar(R.string.managed_action_blocked).show() }
+                return@launchIo
+            }
             host.onUi {
                 val copied = SagerNet.trySetPrimaryClip(links.joinToString("\n"))
                 snackbar(

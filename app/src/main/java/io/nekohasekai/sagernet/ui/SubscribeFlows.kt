@@ -28,6 +28,7 @@ import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
 import app.rawline.mobile.outbound.link.Base64Strict
 import app.rawline.mobile.outbound.link.LinkParser
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.route.RouteImports
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
@@ -46,7 +47,15 @@ object SubscribeFlows {
 
     private const val MAX_IMPORT_FILE_SIZE = 50L * 1024 * 1024
 
-    fun targetGroupId(): Long = if (DataStore.mobileListMode == "groups") GroupRepo.currentId() else GroupRepo.serverListId()
+    fun targetGroupId(): Long {
+        if (DataStore.mobileListMode == "groups") {
+            val current = GroupRepo.currentId()
+            if (!SubscriptionAccessPolicy.isManaged(GroupRepo.get(current))) {
+                return current
+            }
+        }
+        return GroupRepo.serverListId()
+    }
 
     internal fun isHttpProxy(content: String): Boolean {
         if (content.contains('\n')) return false
@@ -314,7 +323,10 @@ object SubscribeFlows {
         runOnDefaultDispatcher {
             val message = try {
                 val target=if(gid>0) gid else targetGroupId()
-                requireNotNull(GroupRepo.get(target)) { activity.getString(R.string.qmobile_import_group_missing) }
+                val targetGroup = requireNotNull(GroupRepo.get(target)) { activity.getString(R.string.qmobile_import_group_missing) }
+                if (SubscriptionAccessPolicy.isManaged(targetGroup)) {
+                    throw SecurityException(activity.getString(R.string.managed_action_blocked))
+                }
                 activity.getString(R.string.grp_imported_count, SubscriptionClient.importText(content, target).count)
             } catch (e: Exception) {
                 Logs.w(e)

@@ -53,7 +53,12 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
 
     fun edit(profile: ProxyEntity, group: ProxyGroup?) {
         val context = host.context ?: return
-        editor.launch(profile.profileSettingsIntent(context, group?.isSubscription == true))
+        val resolvedGroup = group ?: GroupRepo.get(profile.groupId)
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(resolvedGroup)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            return
+        }
+        editor.launch(profile.profileSettingsIntent(context, resolvedGroup?.isSubscription == true))
     }
 
     internal fun showMenu(anchor: View, profile: ProxyEntity, adapter: ProfileListAdapter) {
@@ -84,8 +89,10 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
         }
         // the compact card and the compact row have no edit / share buttons
         val noButtons = adapter.isCompact || adapter.isCompactRow
-        menu.findItem(R.id.action_edit).isVisible = noButtons
-        menu.findItem(R.id.action_share).isVisible = noButtons
+        val canEdit = app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(adapter.group)
+        val canShare = app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareServer(adapter.group)
+        menu.findItem(R.id.action_edit).isVisible = noButtons && canEdit
+        menu.findItem(R.id.action_share).isVisible = noButtons && canShare
         // TV only, where a D-pad cannot drag; a filtered list says nothing about the stored order
         val index = adapter.memberIds.indexOf(profile.id)
         val movable = SagerNet.isTv && !adapter.isFiltered && index >= 0
@@ -100,7 +107,7 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
         menu.findItem(R.id.action_delete).isEnabled = !host.isStartedProfile(profile.id)
         val address = profile.outbound.getAddress()
         menu.findItem(R.id.action_resolve_domain).isVisible =
-            !profile.outbound.invalid && address.isNotEmpty() && !address.isIpAddress()
+            canEdit && !profile.outbound.invalid && address.isNotEmpty() && !address.isIpAddress()
         menu.findItem(R.id.action_clear_test_results).isVisible = profile.hasTestResults()
         menu.findItem(R.id.action_clear_traffic_statistics).isVisible = profile.tx != 0L || profile.rx != 0L
         popup.setOnMenuItemClickListener { item ->
@@ -130,6 +137,11 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
     /** on_menu_resolve_selected_triggered for one profile: no confirmation, like the desktop. */
     private fun resolve(profile: ProxyEntity) {
         host.launchIo {
+            val group = GroupRepo.get(profile.groupId)
+            if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(group)) {
+                host.onUi { snackbar(R.string.managed_action_blocked).show() }
+                return@launchIo
+            }
             val report = SubscriptionClient.resolveProfiles(profile.groupId, listOf(profile.id))
             if (report.isNotBlank()) host.onUi { snackbar(report).show() }
         }
@@ -185,6 +197,11 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
 
     fun showShare(anchor: View, profile: ProxyEntity) {
         if (host.select) return
+        val group = host.listFor(profile.groupId)?.adapter?.group ?: GroupRepo.get(profile.groupId)
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareServer(group)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            return
+        }
         val popup = PopupMenu(anchor.context, anchor)
         popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
         // a chain has no link of its own, only the config it starts (bf89f273)

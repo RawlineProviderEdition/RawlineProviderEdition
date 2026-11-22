@@ -19,6 +19,7 @@ import app.rawline.mobile.ktx.confirmAction
 import app.rawline.mobile.ktx.nameList
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.ktx.snackbar
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.ConfigurationFragment
 import app.rawline.mobile.ui.MainActivity
 
@@ -121,6 +122,10 @@ internal object GroupActions {
 
     /** on_menu_resolve_domain_triggered: always asks. */
     fun resolveDomains(host: ConfigurationFragment, group: ProxyGroup) {
+        if (!SubscriptionAccessPolicy.canEditServerConfig(group)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            return
+        }
         host.requireContext().confirmAction(
             host.getString(R.string.confirm_resolve_domains),
             host.getString(R.string.confirm_resolve_domains_message, group.displayName()),

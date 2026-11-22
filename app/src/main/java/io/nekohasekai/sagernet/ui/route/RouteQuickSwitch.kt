@@ -6,8 +6,11 @@ import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilde
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.RouteManager
 import app.rawline.mobile.ktx.snackbar
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.RouteProfile
 import app.rawline.mobile.ui.MainActivity
 import app.rawline.mobile.ui.settings.WarpSettingsFragment
@@ -22,6 +25,18 @@ object RouteQuickSwitch {
     /** A single-choice list of the route profiles; picking another one makes it current. */
     fun show(fragment: Fragment, onSwitched: ((RouteProfile) -> Unit)? = null) {
         fragment.lifecycleScope.launch {
+            val activeManaged = withContext(Dispatchers.IO) {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup)
+            }
+            if (activeManaged) {
+                fragment.snackbar(R.string.managed_by_provider).show()
+                return@launch
+            }
             val (profiles, currentId, warp) = withContext(Dispatchers.IO) {
                 Triple(RouteManager.usable(), RouteManager.current().id, DataStore.enableWarp)
             }
@@ -53,6 +68,12 @@ object RouteQuickSwitch {
      * name, null when it does not apply.
      */
     suspend fun switchTo(id: Long): String? = withContext(Dispatchers.IO) {
+        val runningGroup = DataStore.currentProfile.takeIf { it > 0L }
+            ?.let { ProfileManager.getProfile(it)?.groupId }
+            ?.let { GroupRepo.get(it) }
+        if (SubscriptionAccessPolicy.isManaged(runningGroup)) {
+            return@withContext runningGroup?.displayName()
+        }
         DataStore.currentRouteId = id
         if (!DataStore.serviceState.started) return@withContext null
         RouteManager.groupKeepingRunningRoute()?.let { return@withContext it.displayName() }

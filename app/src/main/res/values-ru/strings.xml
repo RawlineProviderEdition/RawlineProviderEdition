@@ -2703,4 +2703,13 @@
     <string name="tun_stack_mixed_summary">Использует System для TCP и gVisor для UDP.</string>
     <string name="xray_geo_auto_update">Обновлять геоданные автоматически</string>
     <string name="xray_geo_auto_update_sum">Проверять раз в сутки и загружать geoip.dat и geosite.dat старше суток. При ошибке загрузки сохраняются прежние файлы.</string>
+    <string name="managed_by_provider">Управляется провайдером</string>
+    <string name="managed_by_provider_summary">Управляется провайдером. Параметр принудительно включён для управляемой подписки.</string>
+    <string name="managed_subscription_url_hidden">Управляется провайдером (ссылка скрыта)</string>
+    <string name="managed_subscription_action_disabled">Управляется провайдером: просмотр, редактирование и экспорт конфигурации отключены для этой подписки.</string>
+    <string name="managed_action_blocked">Управляется провайдером: это действие отключено для данной подписки.</string>
+    <string name="managed_routing_read_only">Управляется провайдером: правила маршрутизации обязательны и доступны только для чтения.</string>
+    <string name="managed_apps_read_only">Управляется провайдером: маршрутизация приложений задаётся подпиской и не может быть изменена.</string>
+    <string name="managed_diagnostics_disabled">Сбор диагностики ядра отключён при активной подписке, управляемой провайдером.</string>
+    <string name="managed_policy_load_error">Не удалось загрузить или проверить политику провайдера. Обновите подписку и повторите попытку.</string>
 </resources>

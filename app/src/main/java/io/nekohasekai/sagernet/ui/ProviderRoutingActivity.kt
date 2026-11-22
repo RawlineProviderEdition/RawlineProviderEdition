@@ -18,6 +18,7 @@ import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.TrafficFormat
 import app.rawline.mobile.route.ProviderGeoAssets
 import app.rawline.mobile.outbound.json.*
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.ProviderRouting
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -79,12 +80,23 @@ class ProviderRoutingActivity : ThemedActivity() {
         }
         private fun build() {
             val options = group!!.subOptions
+            val managedLocked = !SubscriptionAccessPolicy.canModifyProviderRouting(group)
             document = JsonInput.parseObjectOrNull(options.providerRouting)?.let {
                 app.rawline.mobile.route.ProviderRouteProfiles.tagged(it,app.rawline.mobile.route.ProviderRouteProfiles.source(it,options.routingProvider))
             } ?: JsonObject()
             preferenceScreen.removeAll(); controls.clear()
             val details = requireArguments().getBoolean("details")
             fun category(label: Int) { preferenceScreen.addPreference(PreferenceCategory(requireContext()).apply { layoutResource = R.layout.provider_preference_text; isIconSpaceReserved = false; title = getString(label) }) }
+            if (managedLocked) {
+                preferenceScreen.addPreference(Preference(requireContext()).apply {
+                    key = "providerManagedNotice"
+                    layoutResource = R.layout.provider_preference_text
+                    isIconSpaceReserved = false
+                    isPersistent = false
+                    isSelectable = false
+                    summary = getString(R.string.managed_by_provider)
+                })
+            }
             if (!details) {
             category(R.string.provider_general)
             preferenceScreen.addPreference(Preference(requireContext()).apply { layoutResource = R.layout.provider_preference; isIconSpaceReserved = false; title = getString(R.string.provider_subscription_name); summary = group!!.displayName(); isSelectable = false })
@@ -92,10 +104,12 @@ class ProviderRoutingActivity : ThemedActivity() {
                 key = "providerEnabled"; isPersistent = false; isSingleLineTitle = false
                 layoutResource = R.layout.provider_preference
                 title = getString(R.string.provider_routing_use,options.routingProvider)
-                summary = getString(R.string.provider_routing_use_summary)
-                isChecked = options.providerRoutingEnabled
+                summary = if (managedLocked) getString(R.string.managed_by_provider) else getString(R.string.provider_routing_use_summary)
+                isChecked = if (managedLocked) true else options.providerRoutingEnabled
+                isEnabled = !managedLocked
                 isIconSpaceReserved = false
                 setOnPreferenceChangeListener { _, value ->
+                    if (managedLocked) return@setOnPreferenceChangeListener false
                     options.providerRoutingEnabled = value as Boolean
                     save(); true
                 }
@@ -104,8 +118,13 @@ class ProviderRoutingActivity : ThemedActivity() {
             preferenceScreen.addPreference(SwitchPreferenceCompat(requireContext()).apply {
                 key = "providerIgnoreImport"; layoutResource = R.layout.provider_preference; isIconSpaceReserved = false
                 isPersistent = false; isSingleLineTitle = false; title = getString(R.string.provider_ignore_import)
-                isChecked = options.providerIgnoreImport
-                setOnPreferenceChangeListener { _, value -> options.providerIgnoreImport = value as Boolean; save(); true }
+                summary = if (managedLocked) getString(R.string.managed_by_provider) else null
+                isChecked = if (managedLocked) false else options.providerIgnoreImport
+                isEnabled = !managedLocked
+                setOnPreferenceChangeListener { _, value ->
+                    if (managedLocked) return@setOnPreferenceChangeListener false
+                    options.providerIgnoreImport = value as Boolean; save(); true
+                }
             })
             fun add(preference: Preference) { preference.isSingleLineTitle = false; preference.layoutResource = R.layout.provider_preference; preference.isPersistent = false; controls.add(preference); preferenceScreen.addPreference(preference) }
             val profiles = (JsonInput.parseValue(options.providerRoutingProfiles) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
@@ -120,6 +139,7 @@ class ProviderRoutingActivity : ThemedActivity() {
                 summary = selectedChoice?.label
                     ?: document.string("Name").ifBlank { "Default" }
                 setOnPreferenceClickListener {
+                    if (managedLocked) return@setOnPreferenceClickListener true
                     val adapter=object:android.widget.BaseAdapter() {
                         override fun getCount()=choices.size
                         override fun getItem(position:Int)=choices[position]
@@ -149,7 +169,7 @@ class ProviderRoutingActivity : ThemedActivity() {
                         }.show()
                     true
                 }
-                isEnabled = choices.isNotEmpty()
+                isEnabled = !managedLocked && choices.isNotEmpty()
             })
             category(R.string.provider_profile_settings)
             add(Preference(requireContext()).apply {
@@ -174,19 +194,29 @@ class ProviderRoutingActivity : ThemedActivity() {
             }
             fun toggle(keyName: String, label: Int, fallback: Boolean) = add(SwitchPreferenceCompat(requireContext()).apply {
                 key = keyName; title = getString(label); isChecked = ProviderRouting.truth(document,keyName,fallback)
-                setOnPreferenceChangeListener { _, next -> document[keyName] = (next as Boolean).toString(); update(); true }
+                isEnabled = !managedLocked
+                setOnPreferenceChangeListener { _, next ->
+                    if (managedLocked) return@setOnPreferenceChangeListener false
+                    document[keyName] = (next as Boolean).toString(); update(); true
+                }
             })
             fun choice(keyName: String,label: Int,values: Array<String>,fallback: String) = add(SimpleMenuPreference(requireContext()).apply {
                 key = keyName; title = getString(label); entries = if (keyName == "RouteOrder") values.map { it.replace("-"," → ") }.toTypedArray() else values; entryValues = values
                 value = document.string(keyName).ifBlank { fallback }; summary = if (keyName == "RouteOrder") value?.replace("-"," → ") else value
-                setOnPreferenceChangeListener { _, next -> document[keyName] = next as String; summary = if (keyName == "RouteOrder") next.replace("-"," → ") else next; update(); true }
+                isEnabled = !managedLocked
+                setOnPreferenceChangeListener { _, next ->
+                    if (managedLocked) return@setOnPreferenceChangeListener false
+                    document[keyName] = next as String; summary = if (keyName == "RouteOrder") next.replace("-"," → ") else next; update(); true
+                }
             })
             fun field(keyName: String,label: Int,default: String = "",array: Boolean = false,hosts: Boolean = false) = add(EditTextPreference(requireContext()).apply {
                 key = keyName; title = getString(label)
                 text = when { array -> document.array(keyName).strings().joinToString("\n"); hosts -> document.obj(keyName).toCompact(); else -> document.string(keyName).ifBlank { default } }
                 summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                isEnabled = !managedLocked
                 setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or if (array || hosts) InputType.TYPE_TEXT_FLAG_MULTI_LINE else InputType.TYPE_TEXT_VARIATION_URI; it.setHorizontallyScrolling(false) }
                 setOnPreferenceChangeListener { _, next ->
+                    if (managedLocked) return@setOnPreferenceChangeListener false
                     val candidate = document.copy()
                     candidate[keyName] = when { array -> JsonArray().apply { (next as String).lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) } }; hosts -> JsonInput.parseObjectOrNull(next as String) ?: return@setOnPreferenceChangeListener false; else -> next as String }
                     if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
@@ -208,8 +238,10 @@ class ProviderRoutingActivity : ThemedActivity() {
                 add(EditTextPreference(requireContext()).apply {
                     key = "providerManual"; title = getString(R.string.provider_edit_rules)
                     text = app.rawline.mobile.route.ProviderRouteProfiles.externalDocument(document).toCompact()
+                    isEnabled = !managedLocked
                     setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; it.setHorizontallyScrolling(false) }
                     setOnPreferenceChangeListener { _, next ->
+                        if (managedLocked) return@setOnPreferenceChangeListener false
                         val candidate = runCatching { ProviderRouting.parse(next as String,options.routingProvider).document }.getOrNull() ?: return@setOnPreferenceChangeListener false
                         if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
                         document = app.rawline.mobile.route.ProviderRouteProfiles.tagged(candidate,
@@ -260,8 +292,9 @@ class ProviderRoutingActivity : ThemedActivity() {
                     val file = ProviderGeoAssets.file(document,kind)
                     text = ProviderGeoAssets.url(document,kind)
                     summary = text + if (file.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) + ", " + TrafficFormat.format(file.length()) else ""
-                    isSelectable = !fullJson
+                    isSelectable = !fullJson && !managedLocked
                     setOnPreferenceChangeListener { _, next ->
+                        if (managedLocked) return@setOnPreferenceChangeListener false
                         val value = next as String
                         if (!value.startsWith("https://") && !value.startsWith("http://")) return@setOnPreferenceChangeListener false
                         document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value; summary = value; update(); true
@@ -275,8 +308,10 @@ class ProviderRoutingActivity : ThemedActivity() {
                 }
             })
             if (!fullJson) {
-                category(R.string.provider_manual)
-                link(R.string.provider_edit_rules,"manual")
+                if (!managedLocked) {
+                    category(R.string.provider_manual)
+                    link(R.string.provider_edit_rules,"manual")
+                }
                 category(R.string.provider_domain_settings)
                 toggle("FakeDNS",R.string.provider_fake_dns,false)
                 choice("DomainStrategy",R.string.provider_domain_settings,arrayOf("AsIs","IPIfNonMatch","IPOnDemand"),"AsIs")
@@ -299,6 +334,7 @@ class ProviderRoutingActivity : ThemedActivity() {
             choice("RouteOrder",R.string.provider_order,arrayOf("block-proxy-direct","block-direct-proxy","proxy-block-direct","proxy-direct-block","direct-block-proxy","direct-proxy-block"),"block-proxy-direct")
         }
         private fun update() {
+            if (!SubscriptionAccessPolicy.canModifyProviderRouting(group)) return
             val options = group!!.subOptions
             val previous = JsonInput.parseObjectOrNull(options.providerRouting)
             val profiles = (JsonInput.parseValue(options.providerRoutingProfiles) as? JsonArray)?.filterIsInstance<JsonObject>()?.toMutableList() ?: mutableListOf()
@@ -309,6 +345,7 @@ class ProviderRoutingActivity : ThemedActivity() {
             options.providerRouting = document.toCompact(); options.providerRoutingManual=true; save()
         }
         private fun save() {
+            if (!SubscriptionAccessPolicy.canModifyProviderRouting(group)) return
             val gid = group!!.id; val options = group!!.subOptions.copy()
             saving = lifecycleScope.launch {
                 saveLock.withLock {
@@ -316,6 +353,7 @@ class ProviderRoutingActivity : ThemedActivity() {
                     var changed=false
                     SagerDatabase.instance.runInTransaction {
                         val latest = GroupRepo.get(gid) ?: return@runInTransaction
+                        if (!SubscriptionAccessPolicy.canModifyProviderRouting(latest)) return@runInTransaction
                         changed=app.rawline.mobile.route.ProviderRouteProfiles.requiresReload(
                             latest.subOptions.providerRoutingEnabled,options.providerRoutingEnabled,
                             latest.subOptions.providerRouting,options.providerRouting)

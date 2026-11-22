@@ -21,8 +21,10 @@ import kotlinx.coroutines.withContext
 import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilder
 import app.rawline.mobile.R
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.databinding.LayoutLogcatBinding
 import app.rawline.mobile.ktx.*
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.widget.applyListInsets
 import moe.matsuri.nb4a.utils.CoreLog
 import moe.matsuri.nb4a.utils.LogExport
@@ -116,13 +118,20 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         super.onDestroyView()
     }
 
+    private fun hasManagedSubscription(): Boolean =
+        runCatching { SubscriptionAccessPolicy.shouldForceLogRedaction(GroupRepo.all()) }.getOrDefault(false)
+
     private fun updateExportOptions() {
         val menu = toolbar?.menu ?: return
-        val redact = DataStore.logExportRedact
-        menu.findItem(R.id.action_hide_sensitive)?.isChecked = redact
+        val forced = hasManagedSubscription()
+        val redact = forced || DataStore.logExportRedact
+        menu.findItem(R.id.action_hide_sensitive)?.apply {
+            isChecked = redact
+            isEnabled = !forced
+        }
         menu.findItem(R.id.action_hide_destinations)?.apply {
-            isEnabled = redact
-            isChecked = redact && hideDestinations
+            isEnabled = !forced && redact
+            isChecked = forced || (redact && hideDestinations)
         }
     }
 
@@ -147,7 +156,18 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     }
 
     private suspend fun reloadSession() {
-        val text = withContext(Dispatchers.IO) { String(CoreLog.read(50 * 1024)) }
+        val text = withContext(Dispatchers.IO) {
+            var raw = String(CoreLog.read(50 * 1024))
+            val groups = runCatching { GroupRepo.all() }.getOrDefault(emptyList())
+            if (SubscriptionAccessPolicy.shouldForceLogRedaction(groups)) {
+                val managedUrls = groups
+                    .filter { SubscriptionAccessPolicy.isManaged(it) }
+                    .map { it.url.trim() }
+                    .filter { it.isNotEmpty() }
+                for (url in managedUrls) raw = raw.replace(url, "[redacted]")
+            }
+            raw
+        }
         if (lastLog == text || binding.textview.hasSelection()) return
         val follow = lastLog == null || !binding.scroolview.canScrollVertically(1)
         lastLog = text
@@ -288,11 +308,21 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             R.id.action_save_logs -> startFilesForResult(saveLogs, LogExport.fileName())
 
             R.id.action_hide_sensitive -> {
+                if (hasManagedSubscription()) {
+                    safeSnackbar(getString(R.string.managed_by_provider))
+                    updateExportOptions()
+                    return true
+                }
                 DataStore.logExportRedact = !DataStore.logExportRedact
                 updateExportOptions()
             }
 
             R.id.action_hide_destinations -> {
+                if (hasManagedSubscription()) {
+                    safeSnackbar(getString(R.string.managed_by_provider))
+                    updateExportOptions()
+                    return true
+                }
                 hideDestinations = !hideDestinations
                 updateExportOptions()
             }

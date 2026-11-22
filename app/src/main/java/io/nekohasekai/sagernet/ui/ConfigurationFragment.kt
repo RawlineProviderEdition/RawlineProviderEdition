@@ -692,6 +692,13 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
             toolbar.menu.setGroupVisible(R.id.group_selection_toolbar, active)
             updateLayoutAction()
             if (active) {
+                val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(
+                    groups().firstOrNull { it.id == selection.groupId }
+                )
+                toolbar.menu.findItem(R.id.action_selection_move)?.isVisible = !managed
+                toolbar.menu.findItem(R.id.action_selection_copy)?.isVisible = !managed
+                toolbar.menu.findItem(R.id.action_selection_copy_links)?.isVisible = !managed
+                toolbar.menu.findItem(R.id.action_selection_copy_rawline)?.isVisible = !managed
                 searchView?.clearFocus()
                 setNavigationIcon(R.drawable.ic_navigation_close, R.string.navigation_cancel_selection)
                 toolbar.title = resources.getQuantityString(R.plurals.profiles_selected, selection.count, selection.count)

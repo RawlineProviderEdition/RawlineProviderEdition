@@ -2830,4 +2830,13 @@
     <string name="tun_stack_mixed_summary">Uses System for TCP and gVisor for UDP.</string>
     <string name="xray_geo_auto_update">Update geodata automatically</string>
     <string name="xray_geo_auto_update_sum">Check daily and download geoip.dat and geosite.dat when they are more than a day old. If a download fails, keep the previous files.</string>
+    <string name="managed_by_provider">Managed by provider</string>
+    <string name="managed_by_provider_summary">Managed by provider. This setting is enforced automatically while a managed subscription is active.</string>
+    <string name="managed_subscription_url_hidden">Managed by provider (URL hidden)</string>
+    <string name="managed_subscription_action_disabled">Managed by provider: viewing, editing, or exporting configuration is disabled for this subscription.</string>
+    <string name="managed_action_blocked">Managed by provider: this action is disabled for this subscription.</string>
+    <string name="managed_routing_read_only">Managed by provider: provider routing rules are mandatory and read-only for this subscription.</string>
+    <string name="managed_apps_read_only">Managed by provider: per-app routing is controlled by this subscription and cannot be modified.</string>
+    <string name="managed_diagnostics_disabled">Diagnostics capture is disabled while a provider-managed subscription is active.</string>
+    <string name="managed_policy_load_error">Provider policy could not be loaded or validated. Refresh the subscription and try again.</string>
 </resources>

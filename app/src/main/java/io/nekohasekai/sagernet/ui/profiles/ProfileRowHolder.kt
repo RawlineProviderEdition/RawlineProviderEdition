@@ -75,7 +75,8 @@ internal class RowContent(
             val showTraffic = !brief && profile.rx + profile.tx != 0L
             val up = Formatter.formatShortFileSize(context, profile.tx)
             val down = Formatter.formatShortFileSize(context, profile.rx)
-            val address = if (!brief && adapter.host?.alwaysShowAddress == true && profile.outbound.name.isNotBlank()) {
+            val showAddress = app.rawline.mobile.policy.SubscriptionAccessPolicy.canShowServerAddress(adapter.group)
+            val address = if (showAddress && !brief && adapter.host?.alwaysShowAddress == true && profile.outbound.name.isNotBlank()) {
                 profile.displayAddress()
             } else ""
 
@@ -364,8 +365,10 @@ internal class ProfileRowHolder(view: View, private val adapter: ProfileListAdap
         val buttons = !host.select && !selecting
         selectCheck.isVisible = selecting
         selectCheck.isChecked = selecting && host.selection.isChecked(id)
-        editButton.isVisible = buttons && !adapter.isCompact && !adapter.isCompactRow
-        shareButton.isVisible = buttons && !adapter.isCompact && !adapter.isCompactRow
+        val canEdit = app.rawline.mobile.policy.SubscriptionAccessPolicy.canEditServerConfig(adapter.group)
+        val canShare = app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareServer(adapter.group)
+        editButton.isVisible = buttons && canEdit && !adapter.isCompact && !adapter.isCompactRow
+        shareButton.isVisible = buttons && canShare && !adapter.isCompact && !adapter.isCompactRow
         moreButton.isVisible = buttons
         applyCardColors(host.isSelectedProfile(id), selectCheck.isChecked)
     }

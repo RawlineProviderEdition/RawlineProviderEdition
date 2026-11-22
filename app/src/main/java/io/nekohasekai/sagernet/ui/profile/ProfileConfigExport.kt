@@ -1,8 +1,10 @@
 package app.rawline.mobile.ui.profile
 
 import app.rawline.mobile.bg.proto.CoreConfigs
+import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.ktx.toStringPretty
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import org.json.JSONObject
 
 /** "Export configuration" of the profile share menu: the core configs the profile would start with, as pretty JSON. */
@@ -15,6 +17,23 @@ object ProfileConfigExport {
      * main thread.
      */
     fun export(entity: ProxyEntity): Pair<String, String> {
+        val group = GroupRepo.get(entity.groupId)
+        SubscriptionAccessPolicy.requireExportAllowed(group, "export configuration")
+        val referencedIds = LinkedHashSet<Long>()
+        group?.frontProxyId?.takeIf { it > 0L }?.let(referencedIds::add)
+        group?.landingProxyId?.takeIf { it > 0L }?.let(referencedIds::add)
+        when (val outbound = entity.outbound) {
+            is app.rawline.mobile.outbound.types.Chain -> referencedIds.addAll(outbound.list)
+            is app.rawline.mobile.outbound.types.AutoSelector -> {
+                for (gid in outbound.gids) {
+                    SubscriptionAccessPolicy.requireExportAllowed(GroupRepo.get(gid), "export referenced managed group")
+                }
+            }
+        }
+        for (refId in referencedIds) {
+            val refProfile = app.rawline.mobile.database.SagerDatabase.proxyDao.getById(refId) ?: continue
+            SubscriptionAccessPolicy.requireExportAllowed(GroupRepo.get(refProfile.groupId), "export referenced managed server")
+        }
         val result = CoreConfigs.buildMain(entity)
 
         val xrayConfigs = ArrayList<String>()

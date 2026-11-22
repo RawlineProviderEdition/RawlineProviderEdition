@@ -10,8 +10,12 @@ import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.R
 import app.rawline.mobile.bg.CoreServiceClient
+import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.readableMessage
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.MobileAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -32,12 +36,26 @@ object CoreDiagnosticsDialog {
     private const val MIME = "application/zip"
 
     fun confirm(activity: FragmentActivity) {
-        MobileAlertDialogBuilder(activity)
-            .setTitle(R.string.diagnostics_title)
-            .setMessage(R.string.diagnostics_warning)
-            .setPositiveButton(R.string.diagnostics_start) { _, _ -> capture(activity) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        activity.lifecycleScope.launch {
+            val blocked = withContext(Dispatchers.IO) {
+                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
+                    .firstOrNull { it > 0L }
+                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                    ?: DataStore.currentGroupId()
+                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                SubscriptionAccessPolicy.isManaged(activeGroup)
+            }
+            if (blocked) {
+                Toast.makeText(activity, R.string.managed_diagnostics_disabled, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            MobileAlertDialogBuilder(activity)
+                .setTitle(R.string.diagnostics_title)
+                .setMessage(R.string.diagnostics_warning)
+                .setPositiveButton(R.string.diagnostics_start) { _, _ -> capture(activity) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
     }
 
     private fun capture(activity: FragmentActivity) {

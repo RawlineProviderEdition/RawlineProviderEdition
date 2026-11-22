@@ -6,8 +6,10 @@ import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.Key
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SettingsRegistry
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.update.UpdateChecker
 import java.io.File
 import java.io.Writer
@@ -42,6 +44,15 @@ object LogExport {
 
     /** Writes cacheDir/log/<[fileName]> (shared through the FileProvider). Blocking: call it off the main thread. */
     fun build(context: Context, redact: Boolean, hideDestinations: Boolean): File {
+        val managedGroups = runCatching {
+            app.rawline.mobile.database.GroupRepo.all()
+                .filter { SubscriptionAccessPolicy.isManaged(it) }
+        }.getOrDefault(emptyList())
+        val forceRedact = managedGroups.isNotEmpty()
+        val effectiveRedact = redact || forceRedact
+        val effectiveHideDestinations = hideDestinations || forceRedact
+        val managedUrls = managedGroups.mapNotNull { it.url.trim().takeIf(String::isNotEmpty) }
+
         val dir = File(context.cacheDir, "log").apply { mkdirs() }
         val now = System.currentTimeMillis()
         dir.listFiles()?.forEach { if (now - it.lastModified() > MAX_AGE_MS) it.delete() }
@@ -49,9 +60,9 @@ object LogExport {
         val file = File.createTempFile(fileName().removeSuffix(".txt") + "-", ".txt", dir)
         // A pattern the platform regex engine rejects fails the class init with an Error, which would bypass every
         // caller's catch and, through CrashHandler, crash the crash report too.
-        val redactor = if (redact) {
+        val redactor = if (effectiveRedact) {
             try {
-                LogRedactor(hideDestinations)
+                LogRedactor(effectiveHideDestinations)
             } catch (e: LinkageError) {
                 throw IllegalStateException("log redaction unavailable", e)
             }
@@ -60,25 +71,29 @@ object LogExport {
         val logcat = java.util.concurrent.FutureTask { logcat() }
         Thread(logcat, "Rawline-logcat-export").apply { isDaemon = true; start() }
         file.bufferedWriter().use { out ->
-            out.write(header(context, redact, hideDestinations))
-            section(out, "core.log", String(CoreLog.read(0)), redactor)
+            out.write(header(context, effectiveRedact, effectiveHideDestinations))
+            section(out, "core.log", String(CoreLog.read(0)), redactor, managedUrls)
             if (CoreLog.previousFile.exists()) {
-                section(out, "core.log.prev (previous service session)", String(CoreLog.readPrevious()), redactor)
+                section(out, "core.log.prev (previous service session)", String(CoreLog.readPrevious()), redactor, managedUrls)
             }
             // The core's own text of a fatal error: Android keeps only the signal it ends in.
             val crash = File(context.filesDir, "core-crash.log")
             if (crash.length() > 0) {
-                section(out, "core-crash.log (written " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(crash.lastModified())) + ")", crash.readText(), redactor)
+                section(out, "core-crash.log (written " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(crash.lastModified())) + ")", crash.readText(), redactor, managedUrls)
             }
-            section(out, "logcat (this app, last $LOGCAT_LINES lines)", logcat.get(), redactor)
+            section(out, "logcat (this app, last $LOGCAT_LINES lines)", logcat.get(), redactor, managedUrls)
         }
         return file
     }
 
-    private fun section(out: Writer, title: String, text: String, redactor: LogRedactor?) {
+    private fun section(out: Writer, title: String, text: String, redactor: LogRedactor?, managedUrls: List<String>) {
         out.write("\n===== $title =====\n")
         text.lineSequence().forEach { line ->
-            out.write(redactor?.redact(line) ?: line)
+            var sanitized = redactor?.redact(line) ?: line
+            for (url in managedUrls) {
+                if (sanitized.contains(url)) sanitized = sanitized.replace(url, "[redacted]")
+            }
+            out.write(sanitized)
             out.write("\n")
         }
     }

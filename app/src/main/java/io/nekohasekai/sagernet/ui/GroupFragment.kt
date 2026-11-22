@@ -77,10 +77,15 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
     private val exportProfiles = registerForActivityResult(SaveDocument("text/plain")) { uri ->
         val group = exportGroup ?: return@registerForActivityResult
         if (uri == null) return@registerForActivityResult
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(group)) {
+            snackbar(R.string.managed_action_blocked).show()
+            return@registerForActivityResult
+        }
         val deepLinks = exportDeepLinks
         val context = requireContext().applicationContext
         runOnDefaultDispatcher {
             val message = try {
+                app.rawline.mobile.policy.SubscriptionAccessPolicy.requireExportAllowed(group, "export profiles")
                 val links = ProfileManager.members(group.id).joinToString("\n") { linkOf(it, deepLinks) }
                 context.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(links) }
                 context.getString(R.string.action_export_msg)
@@ -149,6 +154,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
     }
 
     private fun copyLinks(group: ProxyGroup, deepLinks: Boolean) {
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(group)) {
+            snackbar(R.string.managed_action_blocked).show()
+            return
+        }
         runOnDefaultDispatcher {
             val links = StringBuilder()
             for (profile in ProfileManager.members(group.id)) {
@@ -175,6 +184,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
         if (deepLinks) profile.exportJsonLink() else profile.exportLink().ifEmpty { profile.exportJsonLink() }
 
     private fun exportToFile(group: ProxyGroup, deepLinks: Boolean) {
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(group)) {
+            snackbar(R.string.managed_action_blocked).show()
+            return
+        }
         exportGroup = group
         exportDeepLinks = deepLinks
         startFilesForResult(exportProfiles, "profiles_${group.displayName()}.txt")
@@ -334,7 +347,11 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             binding.groupName.text = group.displayName()
             binding.groupType.text = typeText(group)
             binding.groupUrl.isVisible = group.isSubscription && !compactCards
-            binding.groupUrl.text = group.url
+            binding.groupUrl.text = if (app.rawline.mobile.policy.SubscriptionAccessPolicy.canViewSubscriptionUrl(group)) {
+                group.url
+            } else {
+                getString(R.string.managed_by_provider)
+            }
             val info = if (group.isSubscription && !compactCards) infoText(group) else ""
             binding.groupInfo.isVisible = info.isNotEmpty()
             binding.groupInfo.text = info
@@ -356,11 +373,13 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
                 popup.menu.add(getString(R.string.settings)).setOnMenuItemClickListener { edit(group);true }
                 val menu = popup.menu
                 val index = groupAdapter.rows.indexOfFirst { it.group.id == group.id }
-                menu.findItem(R.id.action_share_subscription).isVisible = group.isSubscription
+                val canShareUrl = app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareSubscriptionUrl(group)
+                val canExport = app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(group)
+                menu.findItem(R.id.action_share_subscription).isVisible = group.isSubscription && canShareUrl
                 val empty = row.count == 0L
-                menu.findItem(R.id.action_copy_links).isVisible = !empty
-                menu.findItem(R.id.action_copy_deep_links).isVisible = !empty
-                menu.findItem(R.id.action_export_file).isVisible = !empty
+                menu.findItem(R.id.action_copy_links).isVisible = !empty && canExport
+                menu.findItem(R.id.action_copy_deep_links).isVisible = !empty && canExport
+                menu.findItem(R.id.action_export_file).isVisible = !empty && canExport
                 menu.findItem(R.id.action_clear).isVisible = !empty
                 // TV only, where a D-pad cannot drag
                 menu.findItem(R.id.action_move_up).isVisible = SagerNet.isTv && index > 0
@@ -427,12 +446,22 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             val group = row.group
             when (item.itemId) {
                 R.id.action_universal_clipboard -> {
+                    if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareSubscriptionUrl(group)) {
+                        snackbar(R.string.managed_action_blocked).show()
+                        return true
+                    }
                     val copied = SagerNet.trySetPrimaryClip(group.url)
                     snackbar(if (copied) R.string.grp_copied else R.string.action_export_err).show()
                 }
 
-                R.id.action_universal_qr -> QRCodeDialog(group.url, group.displayName())
-                    .showAllowingStateLoss(parentFragmentManager)
+                R.id.action_universal_qr -> {
+                    if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canCopyOrShareSubscriptionUrl(group)) {
+                        snackbar(R.string.managed_action_blocked).show()
+                        return true
+                    }
+                    QRCodeDialog(group.url, group.displayName())
+                        .showAllowingStateLoss(parentFragmentManager)
+                }
 
                 R.id.action_copy_links -> copyLinks(group, deepLinks = false)
                 R.id.action_copy_deep_links -> copyLinks(group, deepLinks = true)

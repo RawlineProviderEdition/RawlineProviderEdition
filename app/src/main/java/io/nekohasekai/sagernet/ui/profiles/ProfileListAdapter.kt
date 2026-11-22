@@ -426,6 +426,7 @@ internal class ProfileListAdapter(private val fragment: ProfileListFragment) :
             val reindex = indexedGeneration != indexing
             val found = try {
                 withContext(Dispatchers.IO) {
+                    val searchAddress = app.rawline.mobile.policy.SubscriptionAccessPolicy.canSearchServerAddress(group)
                     if (reindex) {
                         for (chunk in members.chunked(LOAD_BATCH)) {
                             ensureActive()
@@ -436,7 +437,9 @@ internal class ProfileListAdapter(private val fragment: ProfileListFragment) :
                                 if (row.type != AUTO_SELECTOR && known != null && known.type == row.type &&
                                     known.jsonLength == json.length && known.jsonHash == json.hashCode()
                                 ) continue
-                                searchIndex[row.id] = SearchKey(row.type, json.length, json.hashCode(), row.searchText())
+                                val text = if (searchAddress) row.searchText()
+                                else "${row.displayName()} ${row.displayType()}".lowercase()
+                                searchIndex[row.id] = SearchKey(row.type, json.length, json.hashCode(), text)
                             }
                         }
                         if (searchIndex.size > members.size) searchIndex.keys.retainAll(members.toHashSet())

@@ -34,6 +34,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Retain in-flight startup actions across rotation; connect through the currently resumed activity. */
 internal object SubscriptionStartup {
+    private val refreshDeduplicator = app.rawline.mobile.policy.StartupRefreshDeduplicator()
+
+    internal fun filterStartupRefreshTargets(groups: List<ProxyGroup>): List<ProxyGroup> {
+        val allowed = refreshDeduplicator.filterEligible(groups.map { it.id }).toHashSet()
+        return groups.filter { it.id in allowed }
+    }
+
     fun run(activity: MainActivity) {
         val coordinator = ViewModelProvider(activity)[SubscriptionStartupViewModel::class.java]
         coordinator.start()
@@ -71,7 +78,10 @@ class SubscriptionStartupViewModel : ViewModel() {
                         while (DataStore.serviceState == app.rawline.mobile.bg.BaseService.State.Connecting) delay(250)
                         true
                     } ?: false
-                    if (ready) refreshAndWait(groups.filterNot { it.skipAutoUpdate })
+                    if (ready) {
+                        val targets = SubscriptionStartup.filterStartupRefreshTargets(groups.filterNot { it.skipAutoUpdate })
+                        if (targets.isNotEmpty()) refreshAndWait(targets)
+                    }
                 }
                 if (DataStore.subPingOnOpen && !TestSessionClient.state.value.running) {
                     val ids = withContext(Dispatchers.IO) { groups.flatMap { ProfileManager.memberIds(it.id) } }
