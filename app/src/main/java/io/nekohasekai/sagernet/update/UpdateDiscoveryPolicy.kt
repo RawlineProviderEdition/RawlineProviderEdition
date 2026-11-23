@@ -23,4 +23,26 @@ object UpdateDiscoveryPolicy {
         return if (versionCode > 0) versionCode > installedCode && versionCode != skippedCode
         else Semver.compare(versionName, installedVersion)?.let { it > 0 } == true
     }
+
+    /**
+     * Decides whether a discovered update offer should automatically open the update dialog in this app session.
+     * Prompts at most once per discovered version per session and never interrupts an active update UI or download.
+     */
+    fun shouldAutoPrompt(
+        offerVersionCode: Long,
+        offerVersionName: String,
+        lastPromptedCode: Long,
+        lastPromptedVersion: String,
+        inAppUpdater: Boolean,
+        autoCheckEnabled: Boolean,
+        uiVisible: Boolean,
+        managerBusy: Boolean,
+    ): Boolean {
+        if (!inAppUpdater || !autoCheckEnabled || uiVisible || managerBusy) return false
+        return if (offerVersionCode > 0) {
+            offerVersionCode != lastPromptedCode
+        } else {
+            offerVersionName.isNotBlank() && offerVersionName != lastPromptedVersion
+        }
+    }
 }

@@ -118,6 +118,24 @@ class MainActivity : ThemedActivity(),
                 }
             }
         }
+        // Automatically prompt the user when a newer release of this fork is discovered.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                app.rawline.mobile.update.UpdateDiscovery.available.collect { offer ->
+                    if (offer == null) return@collect
+                    val managerState = app.rawline.mobile.update.UpdateManager.state.value
+                    val busy = managerState.busy || managerState is app.rawline.mobile.update.UpdateManager.State.Installing
+                    if (app.rawline.mobile.update.UpdateDiscovery.consumeAutoPrompt(
+                            offer = offer,
+                            uiVisible = app.rawline.mobile.update.UpdateManager.uiVisible,
+                            managerBusy = busy,
+                        )
+                    ) {
+                        app.rawline.mobile.update.UpdateActivity.start(this@MainActivity, offer)
+                    }
+                }
+            }
+        }
         val animateInitialControls = savedInstanceState == null
 
         binding = LayoutMainBinding.inflate(layoutInflater)

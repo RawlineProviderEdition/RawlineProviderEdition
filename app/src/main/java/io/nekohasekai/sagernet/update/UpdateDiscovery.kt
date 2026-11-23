@@ -26,6 +26,32 @@ object UpdateDiscovery : OnPreferenceDataStoreChangeListener {
     private var snapshot: UpdateOfferCache.Snapshot? = null
     private var initialized = false
     private var lastOpenedCheck = 0L
+    private var lastPromptedCode = 0L
+    private var lastPromptedVersion = ""
+
+    /**
+     * Atomically checks and marks [offer] as auto-prompted for the current app session so the foreground
+     * update popup appears once when a new fork release is discovered without repeating after "Later".
+     */
+    @Synchronized
+    fun consumeAutoPrompt(offer: UpdateChecker.Offer, uiVisible: Boolean, managerBusy: Boolean): Boolean {
+        if (!UpdateDiscoveryPolicy.shouldAutoPrompt(
+                offerVersionCode = offer.versionCode,
+                offerVersionName = offer.versionName,
+                lastPromptedCode = lastPromptedCode,
+                lastPromptedVersion = lastPromptedVersion,
+                inAppUpdater = BuildConfig.IN_APP_UPDATER,
+                autoCheckEnabled = DataStore.updateCheckAuto,
+                uiVisible = uiVisible,
+                managerBusy = managerBusy,
+            )
+        ) {
+            return false
+        }
+        lastPromptedCode = offer.versionCode
+        lastPromptedVersion = offer.versionName
+        return true
+    }
 
     fun onAppStart(context: Context) {
         DataStore.configurationStore.registerChangeListener(this)
@@ -49,7 +75,7 @@ object UpdateDiscovery : OnPreferenceDataStoreChangeListener {
     }
 
     /**
-     * Called while the app is on screen; it checks when the 15-minute interval is due and never opens a dialog.
+     * Called while the app is on screen; it checks when the 15-minute interval is due and feeds the foreground prompt.
      * [opened] (the window came up) checks at once, but at most once a minute, so switching apps sends nothing extra.
      */
     fun refresh(opened: Boolean = false) {

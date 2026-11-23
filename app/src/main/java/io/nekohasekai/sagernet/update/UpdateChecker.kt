@@ -110,14 +110,21 @@ object UpdateChecker {
         val legacy = candidates.firstOrNull { !hasManifest(it) } ?: return Result.UpToDate
         return Result.Available(
             Offer(
-                legacy, legacy.tag.removePrefix(Semver.TAG_PREFIX), 0, null, null, null,
-                context.getString(R.string.update_reason_no_manifest)
+                legacy,
+                legacy.tag.removePrefix(Semver.PROVIDER_TAG_PREFIX).removePrefix(Semver.TAG_PREFIX),
+                0,
+                null,
+                null,
+                null,
+                context.getString(R.string.update_reason_no_manifest),
             )
         )
     }
 
     private fun offerOf(context: Context, release: Release, manifest: JSONObject): Offer {
-        val versionName = manifest.optString("versionName").ifEmpty { release.tag.removePrefix(Semver.TAG_PREFIX) }
+        val versionName = manifest.optString("versionName").ifEmpty {
+            release.tag.removePrefix(Semver.PROVIDER_TAG_PREFIX).removePrefix(Semver.TAG_PREFIX)
+        }
         val versionCode = manifest.getLong("versionCode")
         val assets = manifest.optJSONObject("assets") ?: JSONObject()
         fun browserOnly(abi: String?, reason: String) = Offer(release, versionName, versionCode, abi, null, null, reason)
