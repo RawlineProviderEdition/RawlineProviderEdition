@@ -211,7 +211,7 @@ class ManagedDatabaseMigrationTest {
         assertTrue(committed!!.subOptions.managedByProvider)
         assertEquals(-1L, committed!!.routeId)
         assertEquals(-1L, committed!!.frontProxyId)
-        assertEquals(-1L, committed!!.landingProxyId)
+        assertEquals(7L, committed!!.landingProxyId)
         assertFalse(committed!!.importSubRoute)
 
         // Subsequent refresh without hide-url (hideUrl = false) MUST NOT downgrade durable providerManaged.

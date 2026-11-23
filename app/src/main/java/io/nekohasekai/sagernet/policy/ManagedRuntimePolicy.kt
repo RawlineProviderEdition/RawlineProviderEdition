@@ -69,8 +69,34 @@ object ManagedRuntimePolicy {
     }
 
     /**
-     * Enforces mandatory TUN, extended TUN0 protection, loopback binding, and internal auth on [settings]
-     * when connecting to a profile owned by a managed subscription.
+     * Enforces unconditional Provider Edition runtime locks on [settings]:
+     * - Block QUIC enabled
+     * - Bypass private ranges enabled (with default RFC1918/link-local/ULA ranges)
+     * - HTTP proxy authentication enabled
+     */
+    fun enforceProviderSettings(settings: GeneratorSettings): GeneratorSettings = settings.copy(
+        blockQuic = true,
+        bypassLan = true,
+        privateRanges = SettingsRegistry.DEFAULT_PRIVATE_RANGES,
+        httpProxyAuth = true,
+    )
+
+    /**
+     * Enforces unconditional Provider Edition build-context locks on [context]:
+     * - Always allow insecure (`skipCert`) disabled
+     * - Default uTLS fingerprint locked to default (`""`)
+     * - System certificates for Xray (`xrayUseSystemCA`) disabled
+     */
+    fun enforceBuildContext(context: app.rawline.mobile.outbound.BuildContext): app.rawline.mobile.outbound.BuildContext =
+        context.copy(
+            skipCert = false,
+            utlsFingerprint = "",
+            xrayUseSystemCA = false,
+        )
+
+    /**
+     * Enforces mandatory TUN, extended TUN0 protection, loopback binding, internal auth, and Provider Edition
+     * network security locks on [settings] when connecting to a profile owned by a managed subscription.
      */
     fun enforceSettings(
         settings: GeneratorSettings,
@@ -80,7 +106,7 @@ object ManagedRuntimePolicy {
         if (!managed) return settings
         val disabledApiPort = if (settings.apiPort > 0) -settings.apiPort else settings.apiPort.takeIf { it < 0 } ?: -9091
         val disabledClashPort = if (settings.clashApiPort > 0) -settings.clashApiPort else settings.clashApiPort.takeIf { it < 0 } ?: -9090
-        return settings.copy(
+        return enforceProviderSettings(settings).copy(
             vpnMode = true,
             enableTunRouting = true,
             blockUnownedTun = sdkInt >= 29,

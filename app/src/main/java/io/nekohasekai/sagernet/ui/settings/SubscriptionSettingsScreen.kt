@@ -24,13 +24,15 @@ class SubscriptionSettingsFragment : SettingsScreenFragment(R.xml.settings_subsc
         pref<Preference>("subManageGroups").setOnPreferenceClickListener {
             (activity as? app.rawline.mobile.ui.MainActivity)?.displayFragmentWithId(R.id.nav_group); true
         }
+        val lockedLabel = getString(R.string.managed_by_provider)
         val userAgent = pref<EditTextPreference>(SettingsRegistry.USER_AGENT2.key)
-        userAgent.summaryProvider = DefaultSummaryProvider(USER_AGENT)
-        userAgent.setOnBindEditTextListener {
-            it.setSingleLine()
-            it.hint = USER_AGENT
+        userAgent.apply {
+            isPersistent = false
+            text = ""
+            isEnabled = false
+            summaryProvider = null
+            summary = "$USER_AGENT\n$lockedLabel"
         }
-        gateText(userAgent.key, SettingChecks::headerValue, reload = false)
 
         bindAutoUpdate()
         pref<EditTextPreference>(SettingsRegistry.SUB_REQUEST_TIMEOUT.key).apply {
@@ -65,24 +67,21 @@ class SubscriptionSettingsFragment : SettingsScreenFragment(R.xml.settings_subsc
         }
 
         val sendHwid = pref<SwitchPreference>(SettingsRegistry.SUB_SEND_HWID.key)
-        sendHwid.summary = hwidSummary(DataStore.subCustomHwidParams)
+        sendHwid.apply {
+            isPersistent = false
+            isChecked = true
+            isEnabled = false
+            summaryProvider = null
+            summary = "${hwidSummary("")}\n$lockedLabel"
+        }
         val params = pref<EditTextPreference>(SettingsRegistry.SUB_CUSTOM_HWID_PARAMS.key)
-        params.summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
-        params.setOnBindEditTextListener {
-            it.setSingleLine()
-            it.hint = getString(R.string.grp_sub_custom_hwid_params_hint)
+        params.apply {
+            isPersistent = false
+            text = ""
+            isEnabled = false
+            summaryProvider = null
+            summary = lockedLabel
         }
-        params.setOnPreferenceChangeListener { _, newValue ->
-            val raw = newValue?.toString().orEmpty()
-            val value = raw.trim()
-            sendHwid.summary = hwidSummary(value)
-            if (value != raw) {
-                params.text = value
-                return@setOnPreferenceChangeListener false
-            }
-            true
-        }
-        validation.bind(params.key, SettingChecks::hwidParams).gate()
     }
 
     /** sub_auto_update is sign-encoded minutes: negative is off, the magnitude is kept while off. */

@@ -209,20 +209,73 @@ class ProviderRoutingActivity : ThemedActivity() {
                     document[keyName] = next as String; summary = if (keyName == "RouteOrder") next.replace("-"," → ") else next; update(); true
                 }
             })
-            fun field(keyName: String,label: Int,default: String = "",array: Boolean = false,hosts: Boolean = false) = add(EditTextPreference(requireContext()).apply {
-                key = keyName; title = getString(label)
-                text = when { array -> document.array(keyName).strings().joinToString("\n"); hosts -> document.obj(keyName).toCompact(); else -> document.string(keyName).ifBlank { default } }
-                summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
-                isEnabled = !managedLocked
-                setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or if (array || hosts) InputType.TYPE_TEXT_FLAG_MULTI_LINE else InputType.TYPE_TEXT_VARIATION_URI; it.setHorizontallyScrolling(false) }
-                setOnPreferenceChangeListener { _, next ->
-                    if (managedLocked) return@setOnPreferenceChangeListener false
-                    val candidate = document.copy()
-                    candidate[keyName] = when { array -> JsonArray().apply { (next as String).lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) } }; hosts -> JsonInput.parseObjectOrNull(next as String) ?: return@setOnPreferenceChangeListener false; else -> next as String }
-                    if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
-                    document = candidate; update(); true
+            fun showReadOnlyDialog(dialogTitle: CharSequence, content: String) {
+                val density = resources.displayMetrics.density
+                val pad = (20 * density).toInt()
+                val textView = android.widget.TextView(requireContext()).apply {
+                    text = content.ifBlank { getString(R.string.grp_none) }
+                    textSize = 14f
+                    setTextColor(MobilePalette.text)
+                    setTextIsSelectable(true)
+                    setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
                 }
-            })
+                val scroll = android.widget.ScrollView(requireContext()).apply {
+                    addView(textView)
+                }
+                MobileAlertDialogBuilder(requireContext())
+                    .setTitle(dialogTitle)
+                    .setView(scroll)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+            fun field(keyName: String,label: Int,default: String = "",array: Boolean = false,hosts: Boolean = false) {
+                val fullText = when {
+                    array -> document.array(keyName).strings().joinToString("\n")
+                    hosts -> document.obj(keyName).let { obj ->
+                        if (obj.isEmpty()) "" else obj.joinToString("\n") { "${it.key} -> ${it.value}" }
+                    }
+                    else -> document.string(keyName).ifBlank { default }
+                }
+                if (managedLocked) {
+                    val preview = when {
+                        array -> {
+                            val items = document.array(keyName).strings()
+                            if (items.isEmpty()) getString(R.string.grp_none)
+                            else "${items.size}: ${items.take(3).joinToString(", ")}" + if (items.size > 3) " …" else ""
+                        }
+                        hosts -> {
+                            val obj = document.obj(keyName)
+                            if (obj.isEmpty()) getString(R.string.grp_none)
+                            else "${obj.size}: ${obj.keys().take(2).joinToString(", ")}" + if (obj.size > 2) " …" else ""
+                        }
+                        else -> fullText.ifBlank { getString(R.string.grp_none) }
+                    }
+                    add(Preference(requireContext()).apply {
+                        key = keyName
+                        title = getString(label)
+                        summary = preview
+                        isEnabled = true
+                        setOnPreferenceClickListener {
+                            showReadOnlyDialog(getString(label), fullText)
+                            true
+                        }
+                    })
+                    return
+                }
+                add(EditTextPreference(requireContext()).apply {
+                    key = keyName; title = getString(label)
+                    text = when { array -> document.array(keyName).strings().joinToString("\n"); hosts -> document.obj(keyName).toCompact(); else -> document.string(keyName).ifBlank { default } }
+                    summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                    setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or if (array || hosts) InputType.TYPE_TEXT_FLAG_MULTI_LINE else InputType.TYPE_TEXT_VARIATION_URI; it.setHorizontallyScrolling(false) }
+                    setOnPreferenceChangeListener { _, next ->
+                        if (managedLocked) return@setOnPreferenceChangeListener false
+                        val candidate = document.copy()
+                        candidate[keyName] = when { array -> JsonArray().apply { (next as String).lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) } }; hosts -> JsonInput.parseObjectOrNull(next as String) ?: return@setOnPreferenceChangeListener false; else -> next as String }
+                        if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
+                        document = candidate; update(); true
+                    }
+                })
+            }
             val section = requireArguments().getString("section").orEmpty()
             if (section in listOf("Proxy","Direct","Block")) {
                 val labels = when(section) {
@@ -235,19 +288,34 @@ class ProviderRoutingActivity : ThemedActivity() {
                 return
             }
             if (section == "manual") {
-                add(EditTextPreference(requireContext()).apply {
-                    key = "providerManual"; title = getString(R.string.provider_edit_rules)
-                    text = app.rawline.mobile.route.ProviderRouteProfiles.externalDocument(document).toCompact()
-                    isEnabled = !managedLocked
-                    setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; it.setHorizontallyScrolling(false) }
-                    setOnPreferenceChangeListener { _, next ->
-                        if (managedLocked) return@setOnPreferenceChangeListener false
-                        val candidate = runCatching { ProviderRouting.parse(next as String,options.routingProvider).document }.getOrNull() ?: return@setOnPreferenceChangeListener false
-                        if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
-                        document = app.rawline.mobile.route.ProviderRouteProfiles.tagged(candidate,
-                            app.rawline.mobile.route.ProviderRouteProfiles.source(document,options.routingProvider)); update(); true
-                    }
-                })
+                val externalJson = app.rawline.mobile.route.ProviderRouteProfiles.externalDocument(document)
+                if (managedLocked) {
+                    val pretty = runCatching { org.json.JSONObject(externalJson.toCompact()).toString(2) }
+                        .getOrElse { externalJson.toCompact() }
+                    add(Preference(requireContext()).apply {
+                        key = "providerManual"
+                        title = getString(R.string.provider_rules_title)
+                        summary = getString(R.string.managed_by_provider)
+                        isEnabled = true
+                        setOnPreferenceClickListener {
+                            showReadOnlyDialog(getString(R.string.provider_rules_title), pretty)
+                            true
+                        }
+                    })
+                } else {
+                    add(EditTextPreference(requireContext()).apply {
+                        key = "providerManual"; title = getString(R.string.provider_edit_rules)
+                        text = externalJson.toCompact()
+                        setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; it.setHorizontallyScrolling(false) }
+                        setOnPreferenceChangeListener { _, next ->
+                            if (managedLocked) return@setOnPreferenceChangeListener false
+                            val candidate = runCatching { ProviderRouting.parse(next as String,options.routingProvider).document }.getOrNull() ?: return@setOnPreferenceChangeListener false
+                            if (runCatching { ProviderRouting.profile(candidate,options.routingProvider) }.isFailure) return@setOnPreferenceChangeListener false
+                            document = app.rawline.mobile.route.ProviderRouteProfiles.tagged(candidate,
+                                app.rawline.mobile.route.ProviderRouteProfiles.source(document,options.routingProvider)); update(); true
+                        }
+                    })
+                }
                 field("DnsHosts",R.string.provider_routing_hosts,hosts = true)
                 return
             }
@@ -255,51 +323,74 @@ class ProviderRoutingActivity : ThemedActivity() {
             else field("Name",R.string.provider_profile_heading,"Default")
             category(R.string.provider_geo_files)
             for ((kind,label) in listOf("geosite" to R.string.provider_routing_geosite,"geoip" to R.string.provider_routing_geoip)) {
-                add(object : EditTextPreference(requireContext()) {
-                    override fun onBindViewHolder(holder: PreferenceViewHolder) {
-                        super.onBindViewHolder(holder)
-                        holder.findViewById(R.id.provider_geo_refresh)?.apply {
-                            isEnabled = true
-                            (this as? android.widget.ImageButton)?.imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
-                            setOnClickListener {
-                                isEnabled = false
-                                val refreshButton = this
-                                startAnimation(android.view.animation.RotateAnimation(
-                                    0f,360f,android.view.animation.Animation.RELATIVE_TO_SELF,0.5f,
-                                    android.view.animation.Animation.RELATIVE_TO_SELF,0.5f
-                                ).apply {
-                                    duration = 900
-                                    repeatCount = android.view.animation.Animation.INFINITE
-                                    interpolator = android.view.animation.LinearInterpolator()
-                                })
-                                val snapshot = document.copy()
-                                lifecycleScope.launch {
-                                    val error = try {
-                                        withContext(Dispatchers.IO) { runCatching { ProviderGeoAssets.refresh(group!!.id,snapshot,kind) }.exceptionOrNull() }
-                                    } finally {
-                                        refreshButton.clearAnimation()
-                                        refreshButton.isEnabled = true
-                                    }
-                                    if (error != null) android.widget.Toast.makeText(requireContext(),error.readableMessage,android.widget.Toast.LENGTH_LONG).show()
-                                    build()
+                val file = ProviderGeoAssets.file(document,kind)
+                val geoUrl = ProviderGeoAssets.url(document,kind)
+                val geoSummary = geoUrl + if (file.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) + ", " + TrafficFormat.format(file.length()) else ""
+                fun bindGeoRefresh(holder: PreferenceViewHolder) {
+                    holder.findViewById(R.id.provider_geo_refresh)?.apply {
+                        isEnabled = true
+                        (this as? android.widget.ImageButton)?.imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
+                        setOnClickListener {
+                            isEnabled = false
+                            val refreshButton = this
+                            startAnimation(android.view.animation.RotateAnimation(
+                                0f,360f,android.view.animation.Animation.RELATIVE_TO_SELF,0.5f,
+                                android.view.animation.Animation.RELATIVE_TO_SELF,0.5f
+                            ).apply {
+                                duration = 900
+                                repeatCount = android.view.animation.Animation.INFINITE
+                                interpolator = android.view.animation.LinearInterpolator()
+                            })
+                            val snapshot = document.copy()
+                            lifecycleScope.launch {
+                                val error = try {
+                                    withContext(Dispatchers.IO) { runCatching { ProviderGeoAssets.refresh(group!!.id,snapshot,kind) }.exceptionOrNull() }
+                                } finally {
+                                    refreshButton.clearAnimation()
+                                    refreshButton.isEnabled = true
                                 }
+                                if (error != null) android.widget.Toast.makeText(requireContext(),error.readableMessage,android.widget.Toast.LENGTH_LONG).show()
+                                build()
                             }
                         }
                     }
-                }.apply {
-                    key = "geo-$kind"; title = getString(label)
-                    widgetLayoutResource = R.layout.provider_geo_refresh
-                    val file = ProviderGeoAssets.file(document,kind)
-                    text = ProviderGeoAssets.url(document,kind)
-                    summary = text + if (file.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) + ", " + TrafficFormat.format(file.length()) else ""
-                    isSelectable = !fullJson && !managedLocked
-                    setOnPreferenceChangeListener { _, next ->
-                        if (managedLocked) return@setOnPreferenceChangeListener false
-                        val value = next as String
-                        if (!value.startsWith("https://") && !value.startsWith("http://")) return@setOnPreferenceChangeListener false
-                        document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value; summary = value; update(); true
-                    }
-                })
+                }
+                if (managedLocked) {
+                    add(object : Preference(requireContext()) {
+                        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                            super.onBindViewHolder(holder)
+                            bindGeoRefresh(holder)
+                        }
+                    }.apply {
+                        key = "geo-$kind"; title = getString(label)
+                        widgetLayoutResource = R.layout.provider_geo_refresh
+                        summary = geoSummary
+                        isEnabled = true
+                        setOnPreferenceClickListener {
+                            showReadOnlyDialog(getString(label), geoSummary)
+                            true
+                        }
+                    })
+                } else {
+                    add(object : EditTextPreference(requireContext()) {
+                        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                            super.onBindViewHolder(holder)
+                            bindGeoRefresh(holder)
+                        }
+                    }.apply {
+                        key = "geo-$kind"; title = getString(label)
+                        widgetLayoutResource = R.layout.provider_geo_refresh
+                        text = geoUrl
+                        summary = geoSummary
+                        isSelectable = !fullJson
+                        setOnPreferenceChangeListener { _, next ->
+                            if (managedLocked) return@setOnPreferenceChangeListener false
+                            val value = next as String
+                            if (!value.startsWith("https://") && !value.startsWith("http://")) return@setOnPreferenceChangeListener false
+                            document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value; summary = value; update(); true
+                        }
+                    })
+                }
             }
             fun link(label: Int, destination: String) = add(Preference(requireContext()).apply {
                 title = getString(label); widgetLayoutResource = R.layout.qmobile_preference_arrow
@@ -308,10 +399,8 @@ class ProviderRoutingActivity : ThemedActivity() {
                 }
             })
             if (!fullJson) {
-                if (!managedLocked) {
-                    category(R.string.provider_manual)
-                    link(R.string.provider_edit_rules,"manual")
-                }
+                category(R.string.provider_manual)
+                link(if (managedLocked) R.string.provider_rules_title else R.string.provider_edit_rules, "manual")
                 category(R.string.provider_domain_settings)
                 toggle("FakeDNS",R.string.provider_fake_dns,false)
                 choice("DomainStrategy",R.string.provider_domain_settings,arrayOf("AsIs","IPIfNonMatch","IPOnDemand"),"AsIs")

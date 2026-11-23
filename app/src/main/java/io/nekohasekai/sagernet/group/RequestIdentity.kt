@@ -69,33 +69,55 @@ class RequestIdentity(
             return result
         }
 
+        /** Default User-Agent used for all subscription requests in Provider Edition. */
+        @JvmStatic
+        fun defaultUserAgent(): String = "Happ/3.0 " + app.rawline.mobile.ktx.USER_AGENT
+
         /**
-         * ResolveIdentity (GroupUpdater.cpp:299-319): the global subscription settings under the group's overrides;
-         * a null [group] resolves the globals alone (ImportUrl and the Advanced placeholders).
+         * Pure builder for the locked default subscription identity (default User-Agent, HWID sending ON,
+         * device-derived HWID/OS/OS-version/model, no custom HWID cookie override).
+         */
+        @JvmStatic
+        fun defaultIdentity(
+            device: DeviceDetails,
+            timeoutSeconds: Int = 10,
+            tlsVersion: SubTlsVersion = SubTlsVersion.AUTO,
+            httpVersion: SubHttpVersion = SubHttpVersion.AUTO,
+            userAgent: String = defaultUserAgent(),
+        ): RequestIdentity = RequestIdentity(
+            userAgent = userAgent,
+            sendHwid = true,
+            device = device,
+            timeoutSeconds = timeoutSeconds,
+            sendHwidInCookie = false,
+            allowInsecureRequests = false,
+            tlsVersion = tlsVersion,
+            httpVersion = httpVersion,
+        )
+
+        /**
+         * ResolveIdentity: User-Agent, Send HWID, HWID, OS, OS version, Device model, and insecure-TLS flag
+         * are locked to their defaults in Provider Edition; timeout, TLS version, and HTTP version still apply.
          */
         @JvmStatic
         fun resolve(group: ProxyGroup?): RequestIdentity {
-            // Panels serving Happ's full Xray JSON otherwise omit protocols such as Hy2.
-            var userAgent = if (DataStore.userAgent2.isBlank()) "Happ/3.0 " + app.rawline.mobile.ktx.USER_AGENT else appUserAgent()
-            var sendHwid = DataStore.subSendHwid
-            var device = applyCustomHwidParams(DeviceDetails.get(), DataStore.subCustomHwidParams)
+            val device = DeviceDetails.get()
             var tlsVersion = SubTlsVersion.of(DataStore.subTlsVersion) ?: SubTlsVersion.AUTO
             var httpVersion = SubHttpVersion.of(DataStore.subHttpVersion) ?: SubHttpVersion.AUTO
-            if (group == null) return RequestIdentity(userAgent, sendHwid, device, DataStore.subRequestTimeoutSeconds,
-                tlsVersion = tlsVersion, httpVersion = httpVersion)
-
-            val options = group.subOptions
-            if (usableHeaderValue(options.userAgent)) userAgent = options.userAgent
-            options.tlsVersion?.let { tlsVersion = it }
-            options.httpVersion?.let { httpVersion = it }
-            if (options.sendHwid != SendHwid.KEEP_DEFAULT) sendHwid = options.sendHwid == SendHwid.ON
-            if (usableHeaderValue(options.hwid)) device = device.copy(hwid = options.hwid)
-            if (usableHeaderValue(options.hwidOs)) device = device.copy(os = options.hwidOs)
-            if (usableHeaderValue(options.hwidOsVersion)) device = device.copy(osVersion = options.hwidOsVersion)
-            if (usableHeaderValue(options.hwidModel)) device = device.copy(model = options.hwidModel)
-            return RequestIdentity(userAgent, sendHwid, device,
-                options.requestTimeoutSeconds.takeIf { it in 5..300 } ?: DataStore.subRequestTimeoutSeconds,
-                options.sendHwidInCookie, options.allowInsecureRequests, tlsVersion, httpVersion)
+            val timeoutSeconds = if (group != null) {
+                val options = group.subOptions
+                options.tlsVersion?.let { tlsVersion = it }
+                options.httpVersion?.let { httpVersion = it }
+                options.requestTimeoutSeconds.takeIf { it in 5..300 } ?: DataStore.subRequestTimeoutSeconds
+            } else {
+                DataStore.subRequestTimeoutSeconds
+            }
+            return defaultIdentity(
+                device = device,
+                timeoutSeconds = timeoutSeconds,
+                tlsVersion = tlsVersion,
+                httpVersion = httpVersion,
+            )
         }
     }
 }

@@ -301,13 +301,41 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
             }
             true
         }
+        applyProviderTunLocks()
     }
 
     override fun onResume() {
         super.onResume()
         LanSharingSettings.refresh(this)
         proxyApps?.isChecked = DataStore.proxyApps
+        applyProviderTunLocks()
         applyManagedTunLocks()
+    }
+
+    /** Unconditional Provider Edition TUN locks: Block QUIC, Bypass private ranges, and HTTP proxy auth stay ON. */
+    private fun applyProviderTunLocks() {
+        val label = getString(R.string.managed_by_provider)
+        fun lockSwitch(key: String, checked: Boolean) {
+            findPreference<SwitchPreference>(key)?.apply {
+                isPersistent = false
+                isChecked = checked
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+        }
+        fun lockPref(key: String) {
+            findPreference<Preference>(key)?.apply {
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+        }
+        lockSwitch(SettingsRegistry.BLOCK_QUIC.key, true)
+        lockSwitch(KEY_BYPASS_PRIVATE_RANGES, true)
+        lockPref(SettingsRegistry.VPN_PRIVATE_RANGES.key)
+        lockPref(KEY_RESTORE_RANGES)
+        lockSwitch(SettingsRegistry.HTTP_PROXY_AUTH.key, true)
     }
 
     private fun applyManagedTunLocks() {

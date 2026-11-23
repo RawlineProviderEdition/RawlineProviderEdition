@@ -287,7 +287,7 @@ object GroupSort {
         }
         private val byLatency = method == GroupSortMethod.BY_LATENCY ||
             (method == GroupSortMethod.BY_TEST_RESULT && testBy == TestBy.LATENCY)
-        private val skipCert = if (method == GroupSortMethod.BY_SECURITY) DataStore.skipCert else false
+        private val skipCert = false
 
         /** The key reads plain columns only, never the outbound, so rows without their data are enough. */
         val readsColumns = byLatency || method == GroupSortMethod.BY_TEST_RESULT || method == GroupSortMethod.BY_TRAFFIC

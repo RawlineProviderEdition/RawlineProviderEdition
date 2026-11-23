@@ -75,7 +75,7 @@ internal object SubscriptionFilters {
             claim(R.string.subs_removed_duplicates) { it.id !in keep }
         }
         if (options.removeInsecure) {
-            val skipCert = DataStore.skipCert
+            val skipCert = false
             claim(R.string.subs_removed_insecure) { it.outbound.effectiveSecurity(skipCert).isInsecure }
         }
         if (options.removeInvalid) {

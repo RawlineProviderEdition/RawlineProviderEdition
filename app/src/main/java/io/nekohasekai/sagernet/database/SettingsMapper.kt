@@ -151,7 +151,7 @@ object SettingsMapper {
             warpMasqueIfcAddrs = DataStore.warpMasqueIfcAddrs,
             warpMasqueSni = DataStore.warpMasqueSni,
             warpMasqueHttpMode = DataStore.warpMasqueHttpMode,
-        )
+        ).let(app.rawline.mobile.policy.ManagedRuntimePolicy::enforceProviderSettings)
     }
 
     /**
@@ -193,7 +193,7 @@ object SettingsMapper {
         directDnsDisableIpv6 = dns?.directDnsDisableIpv6 ?: DataStore.directDnsDisableIpv6,
         useDnsObject = DataStore.useDnsObject,
         routeOwnsDns = dns != null,
-    )
+    ).let(app.rawline.mobile.policy.ManagedRuntimePolicy::enforceBuildContext)
 
     /** xray_vless_preference for link and subscription imports (utils.cpp:50-70). */
     fun xrayVlessPreference(): OutboundFactory.XrayVlessPreference =
@@ -214,7 +214,7 @@ object SettingsMapper {
                 SelectorMember(it.id, it.outbound, it.latency, it.latencyAt, it.testCountry.orEmpty())
             }
             val landing = group.landingProxyId.takeIf { it > 0 } ?: -1L
-            val front = group.frontProxyId.takeIf { it > 0 } ?: -1L
+            val front = if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) -1L else group.frontProxyId.takeIf { it > 0 } ?: -1L
             fun outbound(id: Long): Outbound? = if (id > 0) SagerDatabase.proxyDao.getById(id)?.outbound else null
             return SelectorGroup(group.id, group.name, landing, front, outbound(landing), outbound(front), members)
         }

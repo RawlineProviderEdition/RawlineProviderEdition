@@ -84,9 +84,14 @@ open class PresetSettingsFragment(@androidx.annotation.XmlRes preferences: Int =
             needReload()
             true
         }
-        // the desktop combo is editable, so a restored fingerprint may be one the menu does not list
-        pref<SimpleMenuPreference>(SettingsRegistry.UTLS_FINGERPRINT.key).keepUnlistedValue()
-        validation.bind(SettingsRegistry.UTLS_FINGERPRINT.key, TlsChecks::singBoxFingerprint)
+        // Provider Edition: lock Default uTLS fingerprint to default ("").
+        pref<SimpleMenuPreference>(SettingsRegistry.UTLS_FINGERPRINT.key).apply {
+            isPersistent = false
+            value = ""
+            isEnabled = false
+            summaryProvider = null
+            summary = "${getString(R.string.setting_default)} · ${getString(R.string.managed_by_provider)}"
+        }
 
         for (key in listOf(SettingsRegistry.H2_IDLE_TIMEOUT.key, SettingsRegistry.H2_KEEP_ALIVE_PERIOD.key)) {
             gateText(key, Validation.Rules.duration(), invalid = R.string.invalid_duration, valid = SettingValidators::isDurationOrEmpty)
@@ -349,12 +354,28 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
             CoreDiagnosticsDialog.confirm(requireActivity())
             true
         }
+        applyProviderCoreLocks()
         applyManagedSecurityLocks()
     }
 
     override fun onResume() {
         super.onResume()
+        applyProviderCoreLocks()
         applyManagedSecurityLocks()
+    }
+
+    /** Unconditional Provider Edition core locks: Always allow insecure and System certificates for Xray stay OFF. */
+    private fun applyProviderCoreLocks() {
+        val label = getString(R.string.managed_by_provider)
+        listOf(SettingsRegistry.SKIP_CERT.key, SettingsRegistry.XRAY_USE_SYSTEM_CA.key).forEach { key ->
+            findPreference<SwitchPreference>(key)?.apply {
+                isPersistent = false
+                isChecked = false
+                isEnabled = false
+                summaryProvider = null
+                summary = label
+            }
+        }
     }
 
     private fun applyManagedSecurityLocks() {

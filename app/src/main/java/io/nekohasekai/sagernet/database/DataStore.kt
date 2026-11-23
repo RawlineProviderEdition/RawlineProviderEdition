@@ -212,6 +212,17 @@ object DataStore : OnPreferenceDataStoreChangeListener {
             inboundSocksPort = inboundSocksPort
         }
         if (!configurationStore.contains(SettingsRegistry.INBOUND_HTTP_PORT.key)) inboundHttpPort = inboundHttpPort
+        // Enforce Provider Edition locked settings on startup so upgraded installs converge to locked defaults.
+        if (!blockQuic) blockQuic = true
+        if (disablePrivateRangeBypass) disablePrivateRangeBypass = false
+        if (vpnPrivateRanges != SettingsRegistry.DEFAULT_PRIVATE_RANGES) vpnPrivateRanges = SettingsRegistry.DEFAULT_PRIVATE_RANGES
+        if (!httpProxyAuth) httpProxyAuth = true
+        if (skipCert) skipCert = false
+        if (xrayUseSystemCa) xrayUseSystemCa = false
+        if (utlsFingerprint.isNotEmpty()) utlsFingerprint = ""
+        if (userAgent2.isNotEmpty()) userAgent2 = ""
+        if (!subSendHwid) subSendHwid = true
+        if (subCustomHwidParams.isNotEmpty()) subCustomHwidParams = ""
     }
 
     // tun

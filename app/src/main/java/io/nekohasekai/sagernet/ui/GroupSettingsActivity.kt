@@ -420,12 +420,13 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         fun flag(key: String) = store.getBoolean(key, false)
         return SubscriptionOptions(
             routeProfileId = text(KEY_ROUTE).toLongOrNull()?.takeIf { it > 0 } ?: -1L,
-            userAgent = text(KEY_USER_AGENT),
-            sendHwid = sendHwidMode(),
-            hwid = text(KEY_HWID),
-            hwidOs = text(KEY_HWID_OS),
-            hwidOsVersion = text(KEY_HWID_OS_VERSION),
-            hwidModel = text(KEY_HWID_MODEL),
+            // Provider Edition: subscription identity & insecure-TLS overrides are locked to defaults.
+            userAgent = "",
+            sendHwid = SendHwid.KEEP_DEFAULT,
+            hwid = "",
+            hwidOs = "",
+            hwidOsVersion = "",
+            hwidModel = "",
             keepWorking = flag(KEY_KEEP_WORKING),
             removeDuplicates = flag(KEY_REMOVE_DUPLICATES),
             removeInsecure = flag(KEY_REMOVE_INSECURE),
@@ -435,8 +436,8 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             serverSortRule = ServerSortRule.of(text(KEY_SORT_RULE).toIntOrNull() ?: 0),
             requestTimeoutSeconds = text(KEY_TIMEOUT).toIntOrNull()?.takeIf { it in 5..300 } ?: 0,
             autoUpdateMinutes = text(KEY_AUTO_UPDATE_MINUTES).toIntOrNull()?.takeIf { it >= SubscriptionScheduler.MIN_INTERVAL_MINUTES } ?: 0,
-            sendHwidInCookie = flag(KEY_HWID_COOKIE),
-            allowInsecureRequests = flag(KEY_INSECURE_REQUESTS),
+            sendHwidInCookie = false,
+            allowInsecureRequests = false,
             ignoreNameFilters = flag(KEY_IGNORE_FILTERS),
             allowCollapse = store.getBoolean(KEY_ALLOW_COLLAPSE, true),
             hideServerSettings = flag(KEY_HIDE_SERVER_SETTINGS),
@@ -500,8 +501,9 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 app.rawline.mobile.policy.ManagedSubscriptionPolicy.preserveProviderPolicy(previousOptions, it)
             }
             if (managed) {
+                // Front proxy dials the provider VLESS host directly (locked); landing proxy exits after VLESS (unlocked).
                 group.frontProxyId = -1L
-                group.landingProxyId = -1L
+                group.landingProxyId = proxyId(KEY_LANDING)
                 group.routeId = -1L
             } else {
                 group.frontProxyId = proxyId(KEY_FRONT)
@@ -734,14 +736,24 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             findPreference<Preference>(KEY_SORT_RULE)?.isVisible = editing
             for (key in listOf(KEY_AUTO_CLEAR, KEY_FRONT, KEY_LANDING, KEY_ROUTE))
                 findPreference<Preference>(key)?.isVisible = settings
+            val lockedLabel = getString(R.string.managed_by_provider)
             if (managed) {
-                for (key in listOf(KEY_ROUTE, KEY_FRONT, KEY_LANDING, KEY_HIDE_SERVER_SETTINGS, KEY_INSECURE_REQUESTS)) {
+                // Front proxy dials the provider VLESS host directly (locked); landing proxy exits after VLESS (unlocked).
+                for (key in listOf(KEY_ROUTE, KEY_FRONT, KEY_HIDE_SERVER_SETTINGS)) {
                     findPreference<Preference>(key)?.apply {
                         isEnabled = false
                         summaryProvider = null
-                        summary = getString(R.string.managed_by_provider)
+                        summary = lockedLabel
                     }
                 }
+            }
+            // Unconditionally lock insecure requests and subscription identity fields (UA, Send HWID, HWID, OS, OS version, Device model) to defaults.
+            findPreference<androidx.preference.SwitchPreference>(KEY_INSECURE_REQUESTS)?.apply {
+                isPersistent = false
+                isChecked = false
+                isEnabled = false
+                summaryProvider = null
+                summary = lockedLabel
             }
             for (key in listOf(KEY_SKIP_AUTO_UPDATE, KEY_AUTO_UPDATE_MINUTES, KEY_SHOW_INFO_CARD, KEY_ALLOW_COLLAPSE, KEY_KEEP_WORKING,
                 KEY_REMOVE_DUPLICATES, KEY_REMOVE_INSECURE, KEY_REMOVE_INVALID, KEY_URL_TEST, KEY_REMOVE_UNAVAILABLE,
@@ -758,10 +770,44 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             for(key in listOf(KEY_TIMEOUT, KEY_USER_AGENT, KEY_SEND_HWID)+HWID_KEYS)
                 findPreference<Preference>(key)?.isVisible = subscription && settings && http
 
-            val mode = host.sendHwidMode()
-            val sent = mode == SendHwid.ON || (mode == SendHwid.KEEP_DEFAULT && host.globalSendHwid)
-            for (key in HWID_KEYS) findPreference<Preference>(key)?.isEnabled = sent
-            findPreference<Preference>(KEY_HWID_COOKIE)?.isEnabled = sent
+            findPreference<EditTextPreference>(KEY_USER_AGENT)?.apply {
+                isPersistent = false
+                text = ""
+                isEnabled = false
+                summaryProvider = null
+                summary = "${host.defaultUserAgent}\n$lockedLabel"
+            }
+            findPreference<SimpleMenuPreference>(KEY_SEND_HWID)?.apply {
+                isPersistent = false
+                value = SendHwid.KEEP_DEFAULT.value.toString()
+                isEnabled = false
+                summaryProvider = null
+                summary = "${entry ?: getString(R.string.on)}\n$lockedLabel"
+            }
+            val device = host.defaultDevice
+            val defaultDeviceValues = mapOf(
+                KEY_HWID to device.hwid,
+                KEY_HWID_OS to device.os,
+                KEY_HWID_OS_VERSION to device.osVersion,
+                KEY_HWID_MODEL to device.model,
+            )
+            for (key in HWID_KEYS) {
+                findPreference<EditTextPreference>(key)?.apply {
+                    isPersistent = false
+                    text = ""
+                    isEnabled = false
+                    summaryProvider = null
+                    val shown = defaultDeviceValues[key].orEmpty().ifEmpty { getString(R.string.grp_not_available) }
+                    summary = "$shown\n$lockedLabel"
+                }
+            }
+            findPreference<androidx.preference.SwitchPreference>(KEY_HWID_COOKIE)?.apply {
+                isPersistent = false
+                isChecked = false
+                isEnabled = false
+                summaryProvider = null
+                summary = lockedLabel
+            }
             val filtersEnabled = !store.getBoolean(KEY_IGNORE_FILTERS, false)
             for ((key, _) in NAME_FILTERS) findPreference<Preference>(key)?.isEnabled = filtersEnabled
 

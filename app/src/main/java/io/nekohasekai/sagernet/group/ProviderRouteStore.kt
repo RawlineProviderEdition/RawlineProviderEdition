@@ -38,10 +38,10 @@ object ProviderRouteStore {
             group.providerManaged = true
             group.subOptions.managedByProvider = true
             ManagedSubscriptionPolicy.enforceManagedInvariants(group.subOptions)
-            // Clear any user-chosen group route or front/landing proxy overrides once managed.
+            // Clear any user-chosen group route or front proxy override once managed.
+            // Landing proxy exits after the VLESS node and does not expose the provider domain, so it is preserved.
             group.routeId = -1L
             group.frontProxyId = -1L
-            group.landingProxyId = -1L
             group.importSubRoute = false
             val updated = writeGroup(group)
             check(updated > 0) { "Failed to persist durable provider_managed latch for group $gid" }

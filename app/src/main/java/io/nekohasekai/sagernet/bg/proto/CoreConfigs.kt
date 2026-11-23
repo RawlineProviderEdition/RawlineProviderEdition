@@ -105,7 +105,9 @@ object CoreConfigs {
         val group = SagerDatabase.groupDao.getById(profile.groupId)
         val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
         val (rawLanding, rawFront, groupName) = groupProxies(profile.groupId)
-        val landing = if (managed) -1L else rawLanding
+        // Landing proxy exits AFTER the VLESS node (does not expose VLESS server domain/IP), so it stays unlocked.
+        // Front proxy dials the VLESS node directly (would expose VLESS host:port), so it stays locked in managed mode.
+        val landing = rawLanding
         val front = if (managed) -1L else rawFront
         val routingResolution = app.rawline.mobile.policy.ManagedRuntimePolicy.resolveRouting(
             group = group,
@@ -168,8 +170,10 @@ object CoreConfigs {
             context = app.rawline.mobile.outbound.config.TransportIpPolicy.context(context)
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] ${profile.outbound.displayType()} uses IPv4-only tunnel and DNS; saved IPv6 preference is unchanged")
         }
-        // Re-assert mandatory managed security settings after provider/transport transforms so nothing can weaken them.
+        // Re-assert mandatory managed & provider security settings after provider/transport transforms so nothing can weaken them.
+        settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceProviderSettings(settings)
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
+        context = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceBuildContext(context)
         moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null))
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
         if (!generated.ok) error(generated.error ?: "config generation failed")
@@ -193,10 +197,10 @@ object CoreConfigs {
     /** (landing_proxy_id, front_proxy_id, name) of a group, -1 when unset (any id <= 0 is "none"). */
     private fun groupProxies(groupId: Long): Triple<Long, Long, String> {
         val group: ProxyGroup = (if (groupId > 0) SagerDatabase.groupDao.getById(groupId) else null) ?: return Triple(-1L, -1L, "")
-        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) {
-            return Triple(-1L, -1L, group.displayName())
-        }
         val landing = group.landingProxyId.takeIf { it > 0 } ?: -1L
+        if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)) {
+            return Triple(landing, -1L, group.displayName())
+        }
         val front = group.frontProxyId.takeIf { it > 0 } ?: -1L
         return Triple(landing, front, group.displayName())
     }

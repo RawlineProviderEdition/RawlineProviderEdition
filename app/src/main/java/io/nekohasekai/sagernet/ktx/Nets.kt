@@ -39,8 +39,8 @@ class HttpFetchResult(val body: String, private val headers: Headers) {
     fun header(name: String): String = headers[name] ?: ""
 }
 
-/** user_agent2, or the app's own user agent while it is empty (SettingsRepo::GetUserAgent). */
-fun appUserAgent(): String = DataStore.userAgent2.ifBlank { USER_AGENT }
+/** Locked to the app's default user agent in Provider Edition. */
+fun appUserAgent(): String = USER_AGENT
 
 /**
  * The mixed inbound as the app's HTTP proxy. sing-box closes a connection without credentials instead of answering 407,
