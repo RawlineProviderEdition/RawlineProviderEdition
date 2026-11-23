@@ -63,16 +63,33 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
             return parseResult(fields, fetch)
         }
 
-        private val KEYS = listOf("per-app-proxy-enable", "per-app-proxy-mode", "per-app-proxy-list", "per-app-proxy-list-invert", "per-app-proxy-list-set")
+        private val KEYS = listOf(
+            "app-proxy-enable",
+            "per-app-proxy-enable",
+            "app-proxy-mode",
+            "per-app-proxy-mode",
+            "app-proxy-list-set",
+            "per-app-proxy-list-set",
+            "app-proxy-list",
+            "per-app-proxy-list",
+            "app-proxy-list-invert",
+            "per-app-proxy-list-invert",
+        )
 
         internal fun parse(fields: Map<String, String>, fetch: (String) -> String = ::download): ProviderApps? =
             (parseResult(fields, fetch) as? ParseResult.Valid)?.apps
 
         internal fun parseResult(fields: Map<String, String>, fetch: (String) -> String = ::download): ParseResult {
-            if (fields.isEmpty()) return ParseResult.Absent
-            val enable = fields["per-app-proxy-enable"]?.trim()
+            val normalized = HashMap<String, String>(fields.size)
+            for ((k, v) in fields) {
+                val lk = k.trim().lowercase()
+                val tv = v.trim()
+                if (lk in KEYS && tv.isNotEmpty()) normalized[lk] = tv
+            }
+            if (normalized.isEmpty()) return ParseResult.Absent
+            val enable = normalized["app-proxy-enable"] ?: normalized["per-app-proxy-enable"]
             if (enable == "0" || enable.equals("false", true)) return ParseResult.Valid(ProviderApps(OFF, emptyList()))
-            val rawMode = fields["per-app-proxy-mode"]?.trim()?.lowercase()
+            val rawMode = (normalized["app-proxy-mode"] ?: normalized["per-app-proxy-mode"])?.lowercase()
             var mode = when (rawMode) {
                 "off" -> return ParseResult.Valid(ProviderApps(OFF, emptyList()))
                 "bypass" -> BYPASS
@@ -80,10 +97,17 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
                 null, "" -> if (enable == "1" || enable.equals("true", true)) PROXY else null
                 else -> return ParseResult.Invalid("Unsupported per-app-proxy-mode: $rawMode")
             }
-            // list-set explicitly replaces the list; fall back to list then list-invert.
-            val listText = fields["per-app-proxy-list-set"] ?: fields["per-app-proxy-list"] ?: fields["per-app-proxy-list-invert"]
-            // "All apps except the list": the listed apps bypass the VPN.
-            if (fields["per-app-proxy-list-set"] == null && fields["per-app-proxy-list"] == null && fields["per-app-proxy-list-invert"] != null) {
+            // Strict precedence:
+            // app-proxy-list-set > per-app-proxy-list-set > app-proxy-list > per-app-proxy-list > *-list-invert.
+            // This lets providers keep `app-proxy-list` for Incy while targeting Rawline with `app-proxy-list-set`.
+            val directList = normalized["app-proxy-list-set"]
+                ?: normalized["per-app-proxy-list-set"]
+                ?: normalized["app-proxy-list"]
+                ?: normalized["per-app-proxy-list"]
+            val invertList = normalized["app-proxy-list-invert"] ?: normalized["per-app-proxy-list-invert"]
+            val listText = directList ?: invertList
+            // "All apps except the list": only invert when no direct list / list-set was supplied.
+            if (directList == null && invertList != null) {
                 mode = if (mode == BYPASS) PROXY else BYPASS
             }
             if (mode == null) return ParseResult.Invalid("Missing per-app-proxy mode")
@@ -93,15 +117,28 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
             return ParseResult.Valid(ProviderApps(mode, packages))
         }
 
+        private fun decodeLenientBase64(value: String): String {
+            val sb = StringBuilder(value.length)
+            for (c in value) {
+                when {
+                    c.isWhitespace() -> Unit
+                    c == '-' -> sb.append('+')
+                    c == '_' -> sb.append('/')
+                    else -> sb.append(c)
+                }
+            }
+            val bytes = Base64Strict.decode(sb.toString().trimEnd('=')) ?: return ""
+            return String(bytes, Charsets.UTF_8)
+        }
+
         internal fun packages(value: String, fetch: (String) -> String): List<String> {
             var text = value.trim()
             if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
                 text = fetch(text)
             } else if (text.startsWith("base64:", true)) {
-                val payload = text.substring(7).filterNot { it.isWhitespace() }
-                Base64Strict.decodeToString(payload).takeIf { it.contains('.') }?.let { text = it }
+                decodeLenientBase64(text.substring(7)).takeIf { it.contains('.') }?.let { text = it }
             } else if (!text.contains('.') || (!text.contains(',') && !text.contains('\n') && !PACKAGE.matches(text))) {
-                Base64Strict.decodeToString(text.filterNot { it.isWhitespace() }).takeIf { it.contains('.') }?.let { text = it }
+                decodeLenientBase64(text).takeIf { it.contains('.') }?.let { text = it }
             }
             return text.split(',', '\n', '\r', ';', ' ', '\t').map { it.trim() }.filter { PACKAGE.matches(it) }.distinct()
         }

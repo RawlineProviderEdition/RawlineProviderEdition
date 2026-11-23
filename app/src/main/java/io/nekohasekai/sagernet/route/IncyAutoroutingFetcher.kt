@@ -56,7 +56,12 @@ object IncyAutoroutingFetcher {
         data class Failure(val reason: String) : FetchResult()
     }
 
-    private val LINK_PREFIX = Regex("^incy://autorouting/(add|onadd|off)(?:(?:/|\\?url=)(.*))?$", RegexOption.IGNORE_CASE)
+    private val LINK_PREFIX = Regex("^(?:incy|happ)://autorouting/(add|onadd|off)(?:(?:/|\\?url=)(.*))?$", RegexOption.IGNORE_CASE)
+    private val REMOTE_ROUTING_LINK = Regex(
+        "^(?:incy|happ)://routing/(add|onadd)(?:/|\\?url=)((?:https://|https%3a%2f%2f).*)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LITERAL_IPV4 = Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
 
     /** Case-insensitive `autorouting` header lookup over an arbitrary header map. */
     fun parseAutoroutingHeader(headers: Map<String, String>): String =
@@ -65,17 +70,25 @@ object IncyAutoroutingFetcher {
     /** Reads the `autorouting` header via a case-insensitive accessor (e.g. OkHttp `Headers::get`). */
     fun readAutoroutingHeader(header: (String) -> String): String = header(HEADER_AUTOROUTING).trim()
 
-    /** True if [text] is an `incy://autorouting/...` directive (not a regular node link or `routing` link). */
-    fun isAutoroutingLink(text: String): Boolean = LINK_PREFIX.matches(text.trim())
+    /** True if [text] is an `incy://autorouting/...`, `happ://autorouting/...`, or remote HTTPS `routing` link. */
+    fun isAutoroutingLink(text: String): Boolean {
+        val trimmed = text.trim()
+        return LINK_PREFIX.matches(trimmed) || REMOTE_ROUTING_LINK.matches(trimmed)
+    }
 
     /**
-     * Parses an `incy://autorouting/<action>/<nested-https-url>` directive without mis-splitting the nested URL
-     * on `:` or `/`. Supports raw nested HTTPS URLs as well as percent-encoded nested HTTPS URLs.
+     * Parses an `incy://autorouting/<action>/<nested-https-url>` (or `happ://autorouting/...`, remote HTTPS
+     * `(happ|incy)://routing/(add|onadd)/https://...`, or bare `https://...`) directive without mis-splitting
+     * the nested URL on `:` or `/`. Supports raw and percent-encoded nested HTTPS URLs.
      */
     fun parseDirective(text: String): Directive {
         val trimmed = text.trim()
         require(trimmed.length <= 8192) { "INCY autorouting directive is too long" }
-        val match = LINK_PREFIX.matchEntire(trimmed)
+        if (trimmed.startsWith("https://", ignoreCase = true)) {
+            val uri = parseAndValidateScheme(trimmed)
+            return Directive(Action.ONADD, uri.toASCIIString())
+        }
+        val match = LINK_PREFIX.matchEntire(trimmed) ?: REMOTE_ROUTING_LINK.matchEntire(trimmed)
             ?: throw IllegalArgumentException("Invalid INCY autorouting directive")
         val action = when (match.groupValues[1].lowercase()) {
             "onadd" -> Action.ONADD
@@ -105,7 +118,15 @@ object IncyAutoroutingFetcher {
         "$scheme://$host$portSuffix/[redacted]"
     }.getOrDefault("[redacted-url]")
 
-    /** Validates syntax and strict HTTPS scheme (no http://, file://, content://, userinfo, or whitespace). */
+    /** Parses a literal IPv4 or IPv6 host string without performing DNS resolution, or returns null for hostnames. */
+    private fun parseLiteralIpOrNull(host: String): InetAddress? {
+        val unbracketed = host.removePrefix("[").removeSuffix("]")
+        val isLiteral = LITERAL_IPV4.matches(unbracketed) || ':' in unbracketed
+        if (!isLiteral) return null
+        return runCatching { InetAddress.getByName(unbracketed) }.getOrNull()
+    }
+
+    /** Validates syntax, strict HTTPS scheme, and rejects localhost/literal private IPs (no DNS lookup). */
     fun parseAndValidateScheme(url: String): URI {
         val trimmed = url.trim()
         require(trimmed.isNotEmpty()) { "Remote URL is empty" }
@@ -123,6 +144,11 @@ object IncyAutoroutingFetcher {
         val lowerHost = host.lowercase().trimEnd('.')
         require(lowerHost != "localhost" && !lowerHost.endsWith(".localhost") && !lowerHost.endsWith(".local")) {
             "Localhost destinations are not permitted"
+        }
+        parseLiteralIpOrNull(lowerHost)?.let { literalIp ->
+            require(isPublicAddress(literalIp)) {
+                "Blocked non-public destination for ${redactUrlForLog(trimmed)}"
+            }
         }
         return uri
     }
@@ -167,12 +193,18 @@ object IncyAutoroutingFetcher {
         return false
     }
 
-    /** Validates HTTPS scheme, host safety, and that all resolved IPs are globally routable public addresses. */
+    /**
+     * Validates HTTPS scheme, host safety, and (unless [skipDnsCheck] is true because the request runs through the
+     * active VPN proxy where local DNS returns FakeIP `fc00::/18` or ISP-poisoned answers) that all resolved IPs
+     * are globally routable public addresses. Literal non-public IPs and localhost are ALWAYS blocked.
+     */
     fun validateRemoteHttpsUrl(
         url: String,
         resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+        skipDnsCheck: Boolean = false,
     ): URI {
         val uri = parseAndValidateScheme(url)
+        if (skipDnsCheck) return uri
         val host = uri.host!!
         val addresses = try {
             resolveHost(host)
@@ -198,9 +230,10 @@ object IncyAutoroutingFetcher {
         resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
         maxBytes: Int = MAX_RESPONSE_BYTES,
         maxRedirects: Int = MAX_REDIRECTS,
+        skipDnsCheck: Boolean = false,
     ): FetchResult {
         var currentUri = try {
-            validateRemoteHttpsUrl(initialUrl, resolveHost)
+            validateRemoteHttpsUrl(initialUrl, resolveHost, skipDnsCheck)
         } catch (e: Exception) {
             return FetchResult.Failure(e.message ?: "Invalid autorouting URL")
         }
@@ -228,7 +261,7 @@ object IncyAutoroutingFetcher {
                     return FetchResult.Failure("Invalid redirect target from ${redactUrlForLog(currentUrl)}")
                 }
                 currentUri = try {
-                    validateRemoteHttpsUrl(resolved, resolveHost)
+                    validateRemoteHttpsUrl(resolved, resolveHost, skipDnsCheck)
                 } catch (e: Exception) {
                     return FetchResult.Failure(e.message ?: "Blocked redirect destination")
                 }
@@ -271,6 +304,7 @@ object IncyAutoroutingFetcher {
         links: List<String>,
         transport: HttpTransport = defaultTransport(),
         resolveHost: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+        skipDnsCheck: Boolean = false,
     ): Pair<List<ProviderRouting.Command>, List<String>> {
         val commands = ArrayList<ProviderRouting.Command>()
         val warnings = ArrayList<String>()
@@ -286,7 +320,7 @@ object IncyAutoroutingFetcher {
                 continue
             }
             val remoteUrl = directive.remoteUrl ?: continue
-            when (val fetched = fetchValidatedDocument(remoteUrl, transport, resolveHost)) {
+            when (val fetched = fetchValidatedDocument(remoteUrl, transport, resolveHost, skipDnsCheck = skipDnsCheck)) {
                 is FetchResult.Success -> {
                     commands.add(
                         ProviderRouting.Command(

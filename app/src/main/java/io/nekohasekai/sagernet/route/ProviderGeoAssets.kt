@@ -179,12 +179,13 @@ object ProviderGeoAssets {
         val cachedValid = source.isFile && source.length() in 1..MAX_GEO_BYTES && runCatching { Mobile.validateGeoFile(source.absolutePath) }.isSuccess
         if (!force && cachedValid && System.currentTimeMillis() - source.lastModified() < 7 * 86400000L) return source
         val address = url(document,kind)
-        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address)
+        val viaProxy = serviceConnected()
+        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address, skipDnsCheck = viaProxy)
         source.parentFile!!.mkdirs()
         val temp = File(source.parentFile, "${source.name}.${android.os.Process.myPid()}.${System.nanoTime()}.download")
         status(gid, Status(file = kind))
         try {
-            val client = appHttpClient(serviceConnected(), 30).newBuilder()
+            val client = appHttpClient(viaProxy, 30).newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .callTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
@@ -198,7 +199,7 @@ object ProviderGeoAssets {
                         val location = response.header("Location")?.trim().orEmpty()
                         check(location.isNotEmpty()) { "Geo redirect missing Location header" }
                         val resolved = currentUri.resolve(location).toASCIIString()
-                        currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved)
+                        currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved, skipDnsCheck = viaProxy)
                         hops++
                         redirected = true
                         return@use

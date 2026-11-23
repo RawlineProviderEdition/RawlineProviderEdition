@@ -30,6 +30,7 @@ import app.rawline.mobile.database.SubscriptionOptions
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
+import app.rawline.mobile.ktx.serviceConnected
 import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.`import`.ImportReport
 import app.rawline.mobile.outbound.`import`.ProfileImport
@@ -357,14 +358,18 @@ internal object SubscriptionRefresh {
         val allCommands = ArrayList<ProviderRouting.Command>(payload.commands)
         val allWarnings = ArrayList<String>(payload.warnings)
         if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
-            val (autoCommands, autoWarnings) = IncyAutoroutingFetcher.resolveDirectives(payload.autoroutingLinks)
+            val (autoCommands, autoWarnings) = IncyAutoroutingFetcher.resolveDirectives(
+                links = payload.autoroutingLinks,
+                skipDnsCheck = serviceConnected(),
+            )
             allCommands.addAll(autoCommands)
             allWarnings.addAll(autoWarnings)
         }
+        val routingFailed = allCommands.isEmpty() && allWarnings.isNotEmpty()
         if (allWarnings.isNotEmpty()) {
             val warning = str(R.string.provider_routing_skipped, allWarnings.distinct().joinToString("\n"))
             Logs.w("${group.name}: $warning")
-            if (notifyErrors) SubscriptionQueue.report(gid, "", warning, false)
+            if (notifyErrors && routingFailed) SubscriptionQueue.report(gid, "", warning, false)
         }
         val result = parse(payload.body)
         if (result.outbounds.isEmpty()) {
@@ -383,7 +388,7 @@ internal object SubscriptionRefresh {
             return null
         }
         val routing = if (!isManaged && current.importSubRoute) SubscriptionRoute.valueOf(fetched.routing, fetched.body) else ""
-        return Fetched(info, result, routing, allCommands, fetched.appsResult, fetched.hideUrl, hasRoutingFailure = allWarnings.isNotEmpty())
+        return Fetched(info, result, routing, allCommands, fetched.appsResult, fetched.hideUrl, hasRoutingFailure = routingFailed)
     }
 
     /**
@@ -508,7 +513,10 @@ internal object SubscriptionRefresh {
             for (outbound in result.outbounds) sink.add(outbound)
             val commands = ArrayList(payload.commands)
             if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
-                val (autoCommands, _) = IncyAutoroutingFetcher.resolveDirectives(payload.autoroutingLinks)
+                val (autoCommands, _) = IncyAutoroutingFetcher.resolveDirectives(
+                    links = payload.autoroutingLinks,
+                    skipDnsCheck = serviceConnected(),
+                )
                 commands.addAll(autoCommands)
             }
             ProviderRouteStore.apply(target, commands)
