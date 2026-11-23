@@ -169,7 +169,10 @@ abstract class Outbound(@JvmField var type: String) {
 
     open fun displayAddress(): String = Hosts.displayAddress(server, serverPort)
 
-    open fun displayName(): String = if (name.isEmpty()) displayAddress() else name
+    open fun displayName(): String {
+        val clean = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitize(name)
+        return if (clean.isEmpty()) displayAddress() else clean
+    }
 
     open fun displayType(): String = ""
 

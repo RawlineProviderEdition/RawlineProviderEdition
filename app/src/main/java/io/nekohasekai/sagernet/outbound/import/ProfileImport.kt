@@ -396,6 +396,7 @@ object ProfileImport {
             if (outbound == null || !parsed) {
                 if (!Validation.hasError(issues)) issues.add(parserError(vtr(R.string.validation_import_unparsed)))
             } else {
+                outbound.name = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitize(outbound.name)
                 try {
                     outbound.stripForeignState(issues)
                     outbound.validate(issues, ctx)
