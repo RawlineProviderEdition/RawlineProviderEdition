@@ -2,11 +2,13 @@ package app.rawline.mobile.policy
 
 import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SettingsRegistry
+import app.rawline.mobile.database.SubUserInfo
 import app.rawline.mobile.database.SubscriptionOptions
 import app.rawline.mobile.group.DeviceDetails
 import app.rawline.mobile.group.ProviderApps
 import app.rawline.mobile.group.ProviderRouteStore
 import app.rawline.mobile.group.RequestIdentity
+import app.rawline.mobile.group.SubscriptionFetch
 import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.config.GeneratorSettings
 import app.rawline.mobile.outbound.`import`.ProfileImport
@@ -526,5 +528,42 @@ class ProviderEditionFollowupTest {
         )
         assertNull(RouteQuickSwitch.managedRoutingTarget(unmanaged))
         assertNull(RouteQuickSwitch.managedRoutingTarget(null))
+    }
+
+    @Test
+    fun subscriptionFetchNeverSpoofsV2rayNgUserAgentOnHtmlDecoyPage() {
+        val device = DeviceDetails(hwid = "abc123", os = "Android", osVersion = "15", model = "Pixel 9")
+        val identity = RequestIdentity.defaultIdentity(device = device)
+        assertTrue(identity.userAgent.contains("RawlineMobile"))
+
+        val seenUserAgents = mutableListOf<String>()
+        val result = SubscriptionFetch.request("https://sub.example/token", identity) { _, reqIdentity ->
+            seenUserAgents.add(reqIdentity.userAgent)
+            if (reqIdentity.userAgent.contains("RawlineMobile")) {
+                SubscriptionFetch.Result("<!doctype html><html><body>Decoy error page</body></html>", SubUserInfo(), null)
+            } else {
+                SubscriptionFetch.Result("vless://11111111-1111-1111-1111-111111111111@1.1.1.1:1111#FakeDecoy", SubUserInfo(), null)
+            }
+        }
+
+        assertEquals(listOf(identity.userAgent), seenUserAgents)
+        assertTrue(result.body.startsWith("<!doctype html>"))
+        assertFalse(result.body.contains("FakeDecoy"))
+    }
+
+    @Test
+    fun providerAppsHandlesBothListAndListSetWithCommaFoldedScalarHeaders() {
+        val headers = mapOf(
+            "per-app-proxy-enable" to "1, 1",
+            "per-app-proxy-mode" to "bypass, bypass",
+            "per-app-proxy-list" to "com.legacy.app",
+            "per-app-proxy-list-set" to "com.rawline.bank,com.rawline.gov",
+        )
+        val parsed = ProviderApps.readResult(header = { key -> headers[key].orEmpty() }, body = "")
+        assertTrue(parsed is ProviderApps.ParseResult.Valid)
+        assertEquals(
+            ProviderApps(ProviderApps.BYPASS, listOf("com.rawline.bank", "com.rawline.gov")),
+            (parsed as ProviderApps.ParseResult.Valid).apps,
+        )
     }
 }

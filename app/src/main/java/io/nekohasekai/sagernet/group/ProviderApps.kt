@@ -1,5 +1,7 @@
 package app.rawline.mobile.group
 
+import app.rawline.mobile.database.SubHttpVersion
+import app.rawline.mobile.database.SubTlsVersion
 import app.rawline.mobile.ktx.HttpGetOptions
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.httpGet
@@ -87,9 +89,11 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
                 if (lk in KEYS && tv.isNotEmpty()) normalized[lk] = tv
             }
             if (normalized.isEmpty()) return ParseResult.Absent
-            val enable = normalized["app-proxy-enable"] ?: normalized["per-app-proxy-enable"]
+            fun lastToken(raw: String?): String? =
+                raw?.split(',')?.map { it.trim() }?.lastOrNull { it.isNotEmpty() }
+            val enable = lastToken(normalized["app-proxy-enable"] ?: normalized["per-app-proxy-enable"])
             if (enable == "0" || enable.equals("false", true)) return ParseResult.Valid(ProviderApps(OFF, emptyList()))
-            val rawMode = (normalized["app-proxy-mode"] ?: normalized["per-app-proxy-mode"])?.lowercase()
+            val rawMode = lastToken(normalized["app-proxy-mode"] ?: normalized["per-app-proxy-mode"])?.lowercase()
             var mode = when (rawMode) {
                 "off" -> return ParseResult.Valid(ProviderApps(OFF, emptyList()))
                 "bypass" -> BYPASS
@@ -143,8 +147,27 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
             return text.split(',', '\n', '\r', ';', ' ', '\t').map { it.trim() }.filter { PACKAGE.matches(it) }.distinct()
         }
 
-        private fun download(url: String): String {
-            val response = httpGet(url, HttpGetOptions(maxBytes = 256L * 1024, timeoutSeconds = 15))
+        internal fun download(url: String, identity: RequestIdentity? = null): String {
+            val options = if (identity != null) {
+                HttpGetOptions(
+                    userAgent = identity.userAgent,
+                    headers = listOf("Accept" to "*/*") + identity.headers(),
+                    maxBytes = 256L * 1024,
+                    timeoutSeconds = identity.timeoutSeconds.coerceAtLeast(15),
+                    allowInsecure = identity.allowInsecureRequests,
+                    tlsVersion = identity.tlsVersion,
+                    http2 = identity.httpVersion != SubHttpVersion.HTTP11,
+                )
+            } else {
+                HttpGetOptions(
+                    userAgent = RequestIdentity.defaultUserAgent(),
+                    headers = listOf("Accept" to "*/*"),
+                    maxBytes = 256L * 1024,
+                    timeoutSeconds = 15,
+                    tlsVersion = SubTlsVersion.AUTO,
+                )
+            }
+            val response = httpGet(url, options)
             if (!response.ok) {
                 Logs.w("per-app-proxy-list: ${response.error}")
                 return ""
