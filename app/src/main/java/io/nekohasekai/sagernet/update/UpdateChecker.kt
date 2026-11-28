@@ -23,8 +23,9 @@ import java.io.InputStream
  */
 object UpdateChecker {
 
-    const val REPOSITORY = "bloodofhadesx/RawlineMobile"
-    const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
+    const val REPOSITORY = "RawlineProviderEdition/RawlineProviderEdition"
+    const val REPOSITORY_URL = "https://github.com/$REPOSITORY"
+    const val RELEASES_PAGE = "$REPOSITORY_URL/releases"
     private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20"
     private const val MANIFEST = "rawline-update.json"
     private const val MAX_MANIFESTS = 5
@@ -160,6 +161,7 @@ object UpdateChecker {
     private fun fetchReleases(context: Context, client: OkHttpClient): List<Release> {
         val cache = File(context.cacheDir, "update/releases.json")
         val cached = runCatching { JSONObject(cache.readText()) }.getOrNull()
+            ?.takeIf { it.optString("repository") == REPOSITORY }
         val request = Request.Builder().url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", USER_AGENT)
@@ -185,7 +187,7 @@ object UpdateChecker {
         runCatching {
             cache.parentFile?.mkdirs()
             val temp = File(cache.path + ".tmp")
-            temp.writeText(JSONObject().put("etag", etag).put("body", body).toString())
+            temp.writeText(JSONObject().put("repository", REPOSITORY).put("etag", etag).put("body", body).toString())
             if (!temp.renameTo(cache)) temp.delete()
         }
     }

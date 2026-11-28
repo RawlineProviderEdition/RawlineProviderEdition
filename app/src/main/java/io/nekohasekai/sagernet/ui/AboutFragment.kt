@@ -117,10 +117,7 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
                                 .icon(R.drawable.ic_baseline_code_24)
                                 .text(R.string.github)
                                 .setOnClickAction {
-                                    requireContext().launchCustomTab(
-                                        "https://github.com/ttrroyy/RawlineMobile"
-
-                                    )
+                                    requireContext().launchCustomTab(UpdateChecker.REPOSITORY_URL)
                                 }
                                 .build())
                         .addItem(

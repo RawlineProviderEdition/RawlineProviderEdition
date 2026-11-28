@@ -28,7 +28,9 @@ class ProviderEditionFollowupTest {
 
     @Test
     fun updatePopupPromptsOncePerReleaseAndTargetsForkRepository() {
-        assertEquals("bloodofhadesx/RawlineMobile", UpdateChecker.REPOSITORY)
+        assertEquals("RawlineProviderEdition/RawlineProviderEdition", UpdateChecker.REPOSITORY)
+        assertEquals("https://github.com/RawlineProviderEdition/RawlineProviderEdition", UpdateChecker.REPOSITORY_URL)
+        assertEquals("https://github.com/RawlineProviderEdition/RawlineProviderEdition/releases", UpdateChecker.RELEASES_PAGE)
 
         // First discovery of versionCode 102 should auto-prompt.
         assertTrue(
