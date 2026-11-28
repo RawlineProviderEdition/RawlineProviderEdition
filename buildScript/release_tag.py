@@ -35,7 +35,7 @@ def validate_release_code(code, version, previous, tag):
         raise ValueError("Increase VERSION_CODE: APK code must exceed " + str(previous["versionCode"]) + " from " + tag)
 
 
-def provider_release_plan(version, index, commit_sha, published_releases):
+def provider_release_plan(version, index, commit_sha, published_releases, min_version_code=0):
     """
     Computes a distinct Provider Edition tag (`provider-v<version>-<shortsha>`) and strictly monotonic
     Android `versionCode` across repeated provider releases on the same upstream version and across
@@ -77,7 +77,8 @@ def provider_release_plan(version, index, commit_sha, published_releases):
             max_code = prev_code
 
     base_code = index * 1000
-    next_code = max(base_code + 1, max_code + 1)
+    floor_code = int(min_version_code or 0)
+    next_code = max(base_code + 1, max_code + 1, floor_code)
     build = next_code - base_code
     if not 1 <= build <= 999:
         raise ValueError(
@@ -122,7 +123,8 @@ if __name__ == "__main__":
         releases = []
         if os.environ.get("GH_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
             releases = fetch_github_releases(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
-        plan = provider_release_plan(version, index, commit_sha, releases)
+        min_code = int((os.environ.get("MIN_PROVIDER_VERSION_CODE") or "0").strip() or "0")
+        plan = provider_release_plan(version, index, commit_sha, releases, min_version_code=min_code)
         if plan["already_released"] and os.environ.get("PUBLISH") == "true":
             raise SystemExit(f"Commit {commit_sha[:10]} is already published as {plan['tag']}; refusing duplicate release")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

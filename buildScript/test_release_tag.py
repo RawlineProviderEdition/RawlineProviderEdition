@@ -54,6 +54,11 @@ class ReleaseCodeTest(unittest.TestCase):
         self.assertEqual(next_up["tag"], "provider-v1.1.7-9999999")
         self.assertEqual(next_up["version_code"], 113001)
 
+        # Optional min_version_code preserves monotonic upgrades after a fresh repo recreation.
+        floored = provider_release_plan("1.1.7", 113, "8888888abcdef000", [], min_version_code=113004)
+        self.assertEqual(floored["version_code"], 113004)
+        self.assertEqual(floored["build"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

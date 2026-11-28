@@ -105,6 +105,7 @@ jobs:
         env:
           PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
           GH_TOKEN: ${{ github.token }}
+          MIN_PROVIDER_VERSION_CODE: ${{ vars.MIN_PROVIDER_VERSION_CODE }}
         run: |
           set -euo pipefail
           python3 buildScript/release_tag.py
