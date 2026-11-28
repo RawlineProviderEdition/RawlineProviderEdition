@@ -135,11 +135,15 @@ class ProviderRoutingActivity : ThemedActivity() {
             add(Preference(requireContext()).apply {
                 isIconSpaceReserved = false
                 key = "providerProfile"; title = getString(R.string.provider_routing_profile)
+                if (managedLocked) widgetLayoutResource = R.layout.qmobile_preference_arrow
                 val selected=choices.indexOfFirst { app.rawline.mobile.route.ProviderRouteProfiles.key(document,options.routingProvider) in it.keys }.coerceAtLeast(0)
                 summary = selectedChoice?.label
                     ?: document.string("Name").ifBlank { "Default" }
                 setOnPreferenceClickListener {
-                    if (managedLocked) return@setOnPreferenceClickListener true
+                    if (managedLocked) {
+                        startActivity(Intent(requireContext(), ProviderRoutingActivity::class.java).putExtra("groupId", group!!.id).putExtra("details", true))
+                        return@setOnPreferenceClickListener true
+                    }
                     val adapter=object:android.widget.BaseAdapter() {
                         override fun getCount()=choices.size
                         override fun getItem(position:Int)=choices[position]
@@ -169,7 +173,7 @@ class ProviderRoutingActivity : ThemedActivity() {
                         }.show()
                     true
                 }
-                isEnabled = !managedLocked && choices.isNotEmpty()
+                isEnabled = managedLocked || choices.isNotEmpty()
             })
             category(R.string.provider_profile_settings)
             add(Preference(requireContext()).apply {

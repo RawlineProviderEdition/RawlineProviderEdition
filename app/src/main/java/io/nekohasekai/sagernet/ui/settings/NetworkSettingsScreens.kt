@@ -18,6 +18,7 @@ import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.database.preference.EditTextPreferenceModifiers
 import app.rawline.mobile.group.RemoteRouteUpdater
 import app.rawline.mobile.ktx.needReload
+import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.AppManagerActivity
 import app.rawline.mobile.ui.GroupSettingsActivity
@@ -459,17 +460,28 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
         if (routeLoad?.isActive == true) return
         routeLoad = lifecycleScope.launch {
             try {
-                val (name, managed) = withContext(Dispatchers.IO) {
+                val (name, managed, providerRouteName) = withContext(Dispatchers.IO) {
                     val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
                         .firstOrNull { it > 0L }
                         ?.let { ProfileManager.getProfile(it)?.groupId }
                         ?: DataStore.currentGroupId()
                     val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
-                    RouteManager.current().name to SubscriptionAccessPolicy.isManaged(activeGroup)
+                    val isManaged = SubscriptionAccessPolicy.isManaged(activeGroup)
+                    val providerName = if (isManaged && activeGroup != null) {
+                        JsonInput.parseObjectOrNull(activeGroup.subOptions.providerRouting)
+                            ?.string("Name")
+                            ?.trim()
+                            .orEmpty()
+                            .ifBlank { activeGroup.subOptions.routingProvider.trim() }
+                    } else {
+                        ""
+                    }
+                    Triple(RouteManager.current().name, isManaged, providerName)
                 }
                 if (managed) {
                     val label = getString(R.string.managed_by_provider)
-                    findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = label
+                    findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary =
+                        if (providerRouteName.isNotBlank()) "$providerRouteName · $label" else label
                     findPreference<SwitchPreference>(Key.PROXY_APPS)?.apply {
                         isEnabled = false
                         summaryProvider = null

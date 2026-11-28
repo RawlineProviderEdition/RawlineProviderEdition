@@ -1,8 +1,11 @@
 package app.rawline.mobile.policy
 
+import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SettingsRegistry
+import app.rawline.mobile.database.SubscriptionOptions
 import app.rawline.mobile.group.DeviceDetails
 import app.rawline.mobile.group.ProviderApps
+import app.rawline.mobile.group.ProviderRouteStore
 import app.rawline.mobile.group.RequestIdentity
 import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.config.GeneratorSettings
@@ -11,10 +14,13 @@ import app.rawline.mobile.outbound.link.OutboundNameSanitizer
 import app.rawline.mobile.outbound.types.Socks
 import app.rawline.mobile.route.IncyAutoroutingFetcher
 import app.rawline.mobile.route.ProviderRouting
+import app.rawline.mobile.route.RouteProfile
+import app.rawline.mobile.ui.route.RouteQuickSwitch
 import app.rawline.mobile.update.UpdateChecker
 import app.rawline.mobile.update.UpdateDiscoveryPolicy
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.IOException
 import java.net.InetAddress
 import java.util.Base64
 
@@ -310,5 +316,163 @@ class ProviderEditionFollowupTest {
             name = "🇯🇵 Tokyo?serverDescription=dGVzdA=="
         }
         assertEquals("🇯🇵 Tokyo", legacy.displayName())
+    }
+
+    @Test
+    fun exactUserAutoroutingHeaderAndJsonSucceedEndToEndWithoutWarnings() {
+        val exactHeader = "incy://autorouting/onadd/https://plainraw.com/json/e7192f46b437"
+        val exactJson = """{"DirectSites":["geosite:private","geosite:category-ru"],"DomesticDNSType":"DoH","DomesticDNSIP":"77.88.8.8","isDefault":true,"DnsHosts":{},"LastUpdated":"","RouteOrder":"block-proxy-direct","ProxyIp":[],"RemoteDNSDomain":"https://cloudflare-dns.com/dns-query","BlockSites":[],"RemoteDNSType":"DoU","GlobalProxy":"true","ProxySites":[],"BlockIp":[],"Geoipurl":"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat","DomesticDNSDomain":"https://common.dot.dns.yandex.net/dns-query","UseChunkFiles":"true","id":"4F24A1C2-6488-48EF-9F21-B519F53CDDF7","Name":"OxyNet Routing [RU]","DomainStrategy":"IPIfNonMatch","RemoteDNSIP":"1.1.1.1","Geositeurl":"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat","FakeDNS":"true","DirectIp":["geoip:private","geoip:ru","geoip:by"]}"""
+        val vless = "vless://11111111-1111-1111-1111-111111111111@example.org:443#Node"
+
+        val payload = ProviderRouting.subscription(
+            body = vless,
+            header = "",
+            autoroutingHeader = exactHeader,
+        )
+        assertTrue("Expected zero warnings, got ${payload.warnings}", payload.warnings.isEmpty())
+        assertEquals(listOf(exactHeader), payload.autoroutingLinks)
+
+        // Mixed DNS (stub ULA + public IPv4) succeeds without rejecting the host.
+        val (commands, warnings) = IncyAutoroutingFetcher.resolveDirectives(
+            links = payload.autoroutingLinks,
+            transport = { url ->
+                assertEquals("https://plainraw.com/json/e7192f46b437", url)
+                IncyAutoroutingFetcher.HttpResponse(code = 200, body = exactJson.toByteArray(Charsets.UTF_8))
+            },
+            resolveHost = {
+                listOf(
+                    InetAddress.getByName("fc00::1"),
+                    InetAddress.getByName("104.21.48.10"),
+                )
+            },
+            skipDnsCheck = false,
+        )
+        assertTrue("Expected zero fetch warnings, got $warnings", warnings.isEmpty())
+        assertEquals(1, commands.size)
+        assertTrue(commands.single().activate)
+        assertEquals("Incy", commands.single().provider)
+
+        // Merge into a managed subscription and resolve runtime policy + DNS settings.
+        val options = SubscriptionOptions(managedByProvider = true)
+        val merged = ProviderRouteStore.mergeRouting(
+            options = options,
+            managed = true,
+            commands = commands,
+            nowSeconds = 1_700_000_000L,
+            ownerGid = 42L,
+        )
+        assertTrue(merged)
+        assertEquals(ManagedPolicyState.VALID.wire, options.policyState)
+        assertEquals("Incy", options.routingProvider)
+
+        val group = ProxyGroup(
+            id = 42L,
+            name = "OxyNet",
+            url = "https://panel.example/sub/token",
+            providerManaged = true,
+            subOptions = options,
+        )
+        val resolution = ManagedRuntimePolicy.resolveRouting(
+            group = group,
+            groupRoute = RouteProfile.defaultProfile(),
+            globalRoute = RouteProfile.defaultProfile(),
+        )
+        assertTrue("Expected Provider routing, got $resolution", resolution is ManagedRuntimePolicy.RoutingResolution.Provider)
+        val allowed = resolution as ManagedRuntimePolicy.RoutingResolution.Provider
+        assertEquals("OxyNet Routing [RU]", allowed.profile.name)
+        val directSites = allowed.profile.rules.first { it.name == "DirectSites" }
+        assertTrue(directSites.rule_set.containsAll(listOf("geosite:private", "geosite:category-ru")))
+        val directIp = allowed.profile.rules.first { it.name == "DirectIp" }
+        assertTrue(directIp.rule_set.containsAll(listOf("geoip:private", "geoip:ru", "geoip:by")))
+
+        val settings = ProviderRouting.settings(allowed.document, GeneratorSettings())
+        assertEquals("1.1.1.1", settings.remoteDns)
+        assertEquals("https://common.dot.dns.yandex.net/dns-query", settings.directDns)
+        assertTrue(settings.fakeDns)
+    }
+
+    @Test
+    fun autoroutingLenientHeaderVariantsAndExceptionRedactionWork() {
+        val vless = "vless://11111111-1111-1111-1111-111111111111@example.org:443#Node"
+        val expected = "incy://autorouting/onadd/https://plainraw.com/json/e7192f46b437"
+
+        // Accidental "autorouting:" prefix inside header value.
+        val prefixed = ProviderRouting.subscription(body = vless, autoroutingHeader = "autorouting: $expected")
+        assertTrue(prefixed.warnings.isEmpty())
+        assertEquals(listOf(expected), prefixed.autoroutingLinks)
+
+        // Percent-encoded header value.
+        val pct = ProviderRouting.subscription(
+            body = vless,
+            autoroutingHeader = "incy%3A%2F%2Fautorouting%2Fonadd%2Fhttps%3A%2F%2Fplainraw.com%2Fjson%2Fe7192f46b437",
+        )
+        assertTrue(pct.warnings.isEmpty())
+        assertEquals(listOf(expected), pct.autoroutingLinks)
+
+        // Base64-encoded header value.
+        val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(expected.toByteArray(Charsets.UTF_8))
+        val fromB64 = ProviderRouting.subscription(body = vless, autoroutingHeader = b64)
+        assertTrue(fromB64.warnings.isEmpty())
+        assertEquals(listOf(expected), fromB64.autoroutingLinks)
+
+        // Deduplicated when header and body carry the same directive.
+        val dup = ProviderRouting.subscription(body = "$expected\n$vless", autoroutingHeader = expected)
+        assertTrue(dup.warnings.isEmpty())
+        assertEquals(listOf(expected), dup.autoroutingLinks)
+
+        // Transport exception containing secret URL path must be redacted in failure reason.
+        val fail = IncyAutoroutingFetcher.fetchValidatedDocument(
+            initialUrl = "https://plainraw.com/json/e7192f46b437",
+            transport = { throw IOException("Reset on https://plainraw.com/json/e7192f46b437?key=secret") },
+            resolveHost = { listOf(InetAddress.getByName("104.21.48.10")) },
+            skipDnsCheck = false,
+        )
+        assertTrue(fail is IncyAutoroutingFetcher.FetchResult.Failure)
+        val reason = (fail as IncyAutoroutingFetcher.FetchResult.Failure).reason
+        assertTrue("Expected exception class in reason: $reason", reason.contains("IOException"))
+        assertFalse("Must never leak secret token path: $reason", reason.contains("e7192f46b437"))
+        assertFalse("Must never leak query secret: $reason", reason.contains("secret"))
+    }
+
+    @Test
+    fun managedRoutingTargetOpensReadOnlyDetailsDirectlyWhenDocumentPresent() {
+        val managedWithDoc = ProxyGroup(
+            id = 7L,
+            name = "OxyNet",
+            url = "https://panel.example/sub/token",
+            providerManaged = true,
+            subOptions = SubscriptionOptions(
+                managedByProvider = true,
+                providerRouting = """{"Name":"OxyNet Routing [RU]"}""",
+            ),
+        )
+        assertEquals(7L to true, RouteQuickSwitch.managedRoutingTarget(managedWithDoc))
+
+        val managedEmpty = ProxyGroup(
+            id = 8L,
+            name = "OxyNet",
+            url = "https://panel.example/sub/token",
+            providerManaged = true,
+            subOptions = SubscriptionOptions(managedByProvider = true, providerRouting = ""),
+        )
+        assertEquals(8L to false, RouteQuickSwitch.managedRoutingTarget(managedEmpty))
+
+        val managedOff = ProxyGroup(
+            id = 9L,
+            name = "OxyNet",
+            url = "https://panel.example/sub/token",
+            providerManaged = true,
+            subOptions = SubscriptionOptions(managedByProvider = true, providerRouting = "off"),
+        )
+        assertEquals(9L to false, RouteQuickSwitch.managedRoutingTarget(managedOff))
+
+        val unmanaged = ProxyGroup(
+            id = 10L,
+            name = "Regular",
+            url = "https://example.org/sub",
+            providerManaged = false,
+        )
+        assertNull(RouteQuickSwitch.managedRoutingTarget(unmanaged))
+        assertNull(RouteQuickSwitch.managedRoutingTarget(null))
     }
 }

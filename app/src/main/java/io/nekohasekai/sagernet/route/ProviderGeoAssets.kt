@@ -180,7 +180,8 @@ object ProviderGeoAssets {
         if (!force && cachedValid && System.currentTimeMillis() - source.lastModified() < 7 * 86400000L) return source
         val address = url(document,kind)
         val viaProxy = serviceConnected()
-        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address, skipDnsCheck = viaProxy)
+        val skipDns = viaProxy || hasActiveVpnTransport()
+        var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address, skipDnsCheck = skipDns)
         source.parentFile!!.mkdirs()
         val temp = File(source.parentFile, "${source.name}.${android.os.Process.myPid()}.${System.nanoTime()}.download")
         status(gid, Status(file = kind))
@@ -199,7 +200,7 @@ object ProviderGeoAssets {
                         val location = response.header("Location")?.trim().orEmpty()
                         check(location.isNotEmpty()) { "Geo redirect missing Location header" }
                         val resolved = currentUri.resolve(location).toASCIIString()
-                        currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved, skipDnsCheck = viaProxy)
+                        currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(resolved, skipDnsCheck = skipDns)
                         hops++
                         redirected = true
                         return@use

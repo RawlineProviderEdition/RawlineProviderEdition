@@ -29,6 +29,7 @@ import app.rawline.mobile.database.SubUserInfo
 import app.rawline.mobile.database.SubscriptionOptions
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
+import app.rawline.mobile.ktx.hasActiveVpnTransport
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
 import app.rawline.mobile.ktx.serviceConnected
 import app.rawline.mobile.outbound.Outbound
@@ -316,7 +317,8 @@ internal object SubscriptionRefresh {
         notifyErrors: Boolean,
     ): Fetched? {
         val gid = group.id
-        val fetched = SubscriptionFetch.fetch(url, group.name, RequestIdentity.resolve(group), managed = group.isManaged)
+        val identity = RequestIdentity.resolve(group)
+        val fetched = SubscriptionFetch.fetch(url, group.name, identity, managed = group.isManaged)
         if (fetched.error != null) {
             if (surface == Surface.Report) {
                 // The group is stored before the download: a failed one is fixed through its own TLS, HTTP and User Agent settings.
@@ -358,9 +360,16 @@ internal object SubscriptionRefresh {
         val allCommands = ArrayList<ProviderRouting.Command>(payload.commands)
         val allWarnings = ArrayList<String>(payload.warnings)
         if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
+            val viaProxy = serviceConnected()
+            val skipDns = viaProxy || hasActiveVpnTransport()
             val (autoCommands, autoWarnings) = IncyAutoroutingFetcher.resolveDirectives(
                 links = payload.autoroutingLinks,
-                skipDnsCheck = serviceConnected(),
+                transport = IncyAutoroutingFetcher.defaultTransport(
+                    identity = identity,
+                    viaProxy = viaProxy,
+                    skipDnsCheck = skipDns,
+                ),
+                skipDnsCheck = skipDns,
             )
             allCommands.addAll(autoCommands)
             allWarnings.addAll(autoWarnings)
@@ -513,9 +522,15 @@ internal object SubscriptionRefresh {
             for (outbound in result.outbounds) sink.add(outbound)
             val commands = ArrayList(payload.commands)
             if (payload.autoroutingLinks.isNotEmpty() && !ignoreRouting) {
+                val viaProxy = serviceConnected()
+                val skipDns = viaProxy || hasActiveVpnTransport()
                 val (autoCommands, _) = IncyAutoroutingFetcher.resolveDirectives(
                     links = payload.autoroutingLinks,
-                    skipDnsCheck = serviceConnected(),
+                    transport = IncyAutoroutingFetcher.defaultTransport(
+                        viaProxy = viaProxy,
+                        skipDnsCheck = skipDns,
+                    ),
+                    skipDnsCheck = skipDns,
                 )
                 commands.addAll(autoCommands)
             }

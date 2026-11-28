@@ -574,8 +574,20 @@ class MobileHomeFragment : ToolbarFragment() {
         else -> info.name
     }
     private fun openProviderRouting() {
-        val gid=GroupRepo.currentId()
-        if(gid>0) startActivity(Intent(requireContext(),ProviderRoutingActivity::class.java).putExtra("groupId",gid))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (gid, details) = withContext(Dispatchers.IO) {
+                val id = GroupRepo.currentId()
+                val group = id.takeIf { it > 0L }?.let { GroupRepo.get(it) }
+                app.rawline.mobile.ui.route.RouteQuickSwitch.managedRoutingTarget(group) ?: (id to false)
+            }
+            if (isAdded && gid > 0L) {
+                startActivity(
+                    Intent(requireContext(), ProviderRoutingActivity::class.java)
+                        .putExtra("groupId", gid)
+                        .putExtra("details", details)
+                )
+            }
+        }
     }
     /** What decides the routing of the subscription in use, and where to change it, above the profiles. */
     private fun routeSourceNotice(source: app.rawline.mobile.route.RouteSource.Info, close: () -> Unit)=LinearLayout(requireContext()).apply {
@@ -588,8 +600,24 @@ class MobileHomeFragment : ToolbarFragment() {
     /** The routing profiles as the subscriptions' sheet shows them: switch, add, manage; hold one to move it, in the same order as the routing settings. */
     private fun routePicker() {
         viewLifecycleOwner.lifecycleScope.launch {
-            val (routes,source)=withContext(Dispatchers.IO) { RouteManager.usable() to runCatching { app.rawline.mobile.route.RouteSource.of(GroupRepo.get(GroupRepo.currentId())) }.getOrNull() }
+            val (routes,source,managedTarget)=withContext(Dispatchers.IO) {
+                val currentGroup = GroupRepo.get(GroupRepo.currentId())
+                Triple(
+                    RouteManager.usable(),
+                    runCatching { app.rawline.mobile.route.RouteSource.of(currentGroup) }.getOrNull(),
+                    app.rawline.mobile.ui.route.RouteQuickSwitch.managedRoutingTarget(currentGroup),
+                )
+            }
             if(!isAdded) return@launch
+            if (managedTarget != null) {
+                val (gid, details) = managedTarget
+                startActivity(
+                    Intent(requireContext(), ProviderRoutingActivity::class.java)
+                        .putExtra("groupId", gid)
+                        .putExtra("details", details)
+                )
+                return@launch
+            }
             val sheet=MobileSheetDialog(requireContext())
             val locked=source?.providerLocked==true
             val body=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(16)) }
@@ -1812,8 +1840,9 @@ class MobileHomeFragment : ToolbarFragment() {
             body.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         if(group.isSubscription) entry(getString(R.string.qmobile_refresh),R.drawable.ic_mobile_refresh) { SubscriptionClient.refreshGroup(group.id,false) }
-        if(group.subOptions.routingProvider.isNotBlank()) entry(getString(R.string.provider_routing_title),R.drawable.ic_mobile_route) {
-            startActivity(Intent(requireContext(),ProviderRoutingActivity::class.java).putExtra("groupId",group.id))
+        if(group.subOptions.routingProvider.isNotBlank() || group.isManaged) entry(getString(R.string.provider_routing_title),R.drawable.ic_mobile_route) {
+            val openDetails = app.rawline.mobile.ui.route.RouteQuickSwitch.managedRoutingTarget(group)?.second == true
+            startActivity(Intent(requireContext(),ProviderRoutingActivity::class.java).putExtra("groupId",group.id).putExtra("details",openDetails))
         }
         entry(getString(R.string.qmobile_ping),R.drawable.ic_mobile_test) { viewLifecycleOwner.lifecycleScope.launch { val ids=withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id).map { it.id }.toLongArray() };testMenu(ids,group.displayName(),group.id,true) } }
         entry(getString(R.string.qmobile_search),R.drawable.ic_baseline_manage_search_24) { searchGroup(group) }

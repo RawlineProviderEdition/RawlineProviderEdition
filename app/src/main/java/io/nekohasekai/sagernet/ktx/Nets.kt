@@ -5,8 +5,11 @@ package app.rawline.mobile.ktx
 import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.Key
 import app.rawline.mobile.R
+import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
+import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.database.SubTlsVersion
+import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import moe.matsuri.nb4a.utils.NGUtil
 import okhttp3.ConnectionSpec
 import okhttp3.Credentials
@@ -49,8 +52,11 @@ fun appUserAgent(): String = USER_AGENT
  */
 fun useAppHttpProxy(builder: OkHttpClient.Builder) {
     builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(appProxyHost(), DataStore.inboundHttpPort)))
-    if (!DataStore.effectiveInboundAuth) return
-    val credential = Credentials.basic(DataStore.listenerUser, DataStore.listenerPass)
+    val managedRunning = isRunningGroupManaged()
+    if (!managedRunning && !DataStore.effectiveInboundAuth) return
+    val user = if (managedRunning) DataStore.managedListenerUser else DataStore.listenerUser
+    val pass = if (managedRunning) DataStore.managedListenerPass() else DataStore.listenerPass
+    val credential = Credentials.basic(user, pass)
     builder.proxyAuthenticator(object : okhttp3.Authenticator {
         override fun authenticate(route: Route?, response: Response): Request? {
             if (response.request.header("Proxy-Authorization") != null) return null
@@ -62,6 +68,13 @@ fun useAppHttpProxy(builder: OkHttpClient.Builder) {
         chain.proceed(if (request.isHttps) request else request.newBuilder().header("Proxy-Authorization", credential).build())
     }
 }
+
+private fun isRunningGroupManaged(): Boolean = runCatching {
+    val profileId = DataStore.currentProfile.takeIf { it > 0L } ?: return@runCatching false
+    val groupId = SagerDatabase.proxyDao.getById(profileId)?.groupId ?: return@runCatching false
+    val group = SagerDatabase.groupDao.getById(groupId)
+    SubscriptionAccessPolicy.isManaged(group)
+}.getOrDefault(false)
 
 /** The mixed inbound as the app reaches it: TUN mode always listens on loopback (ConfigGenerator.buildInboundSection). */
 fun appProxyHost(): String =
@@ -152,8 +165,12 @@ class HttpGetResponse(@JvmField val data: ByteArray, private val headers: Header
                       @JvmField val finalUrl: String = "") {
     val ok: Boolean get() = error.isEmpty()
 
-    /** GetHeader: case-insensitive, "" when absent. */
-    fun header(name: String): String = headers?.get(name) ?: ""
+    /** GetHeader: case-insensitive, preferring the last non-blank value when duplicate headers exist, "" when absent. */
+    fun header(name: String): String =
+        headers?.values(name)?.lastOrNull { it.isNotBlank() } ?: headers?.get(name) ?: ""
+
+    /** All values for [name] (case-insensitive). */
+    fun headerValues(name: String): List<String> = headers?.values(name).orEmpty()
 }
 
 private const val MAX_REDIRECTS = 20
@@ -272,6 +289,25 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
 fun serviceConnected(): Boolean = DataStore.baseService?.data?.state?.connected ?: DataStore.serviceState.connected
 
 /**
+ * True when either this app's VPN service is connected OR another VPN app owns an active Android VPN transport
+ * (whose FakeDNS resolver can legitimately return synthetic ULA/CGNAT addresses such as `fc00::/18`).
+ */
+fun hasActiveVpnTransport(): Boolean {
+    if (serviceConnected()) return true
+    return runCatching {
+        val cm = SagerNet.connectivity
+        val active = cm.activeNetwork
+        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
+            return@runCatching true
+        }
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { network ->
+            cm.getNetworkCapabilities(network)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+    }.getOrDefault(false)
+}
+
+/**
  * A client for app requests that stream their body: [httpGet]'s setup (net_insecure, app_tls_version, the mixed inbound
  * as an HTTP proxy when [viaProxy] and it exists) with OkHttp following redirects itself. Blocking calls.
  */
@@ -328,7 +364,10 @@ private object SocksAuthenticator : Authenticator() {
     override fun getPasswordAuthentication(): PasswordAuthentication? {
         if (requestingProtocol?.startsWith("SOCKS", ignoreCase = true) != true) return null
         if (requestingHost != LOCALHOST && requestingSite?.isLoopbackAddress != true) return null
-        return PasswordAuthentication(DataStore.listenerUser, DataStore.listenerPass.toCharArray())
+        val managedRunning = isRunningGroupManaged()
+        val user = if (managedRunning) DataStore.managedListenerUser else DataStore.listenerUser
+        val pass = if (managedRunning) DataStore.managedListenerPass() else DataStore.listenerPass
+        return PasswordAuthentication(user, pass.toCharArray())
     }
 }
 

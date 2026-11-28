@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import android.content.Intent
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilder
@@ -8,11 +9,13 @@ import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
+import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.RouteManager
 import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.RouteProfile
 import app.rawline.mobile.ui.MainActivity
+import app.rawline.mobile.ui.ProviderRoutingActivity
 import app.rawline.mobile.ui.settings.WarpSettingsFragment
 import app.rawline.mobile.ui.warp.WarpClient
 import kotlinx.coroutines.Dispatchers
@@ -22,19 +25,41 @@ import kotlinx.coroutines.withContext
 /** The routing-profile quick switch (the desktop Routing menu's profile list and its "Enable Warp" toggle). */
 object RouteQuickSwitch {
 
+    /**
+     * Pure target resolution for managed groups: returns `(groupId, openDetails)` so clicking
+     * "Current routing profile" opens read-only provider routing rules directly when a routing
+     * document is stored (or the provider routing overview otherwise), and `null` for unmanaged groups.
+     */
+    internal fun managedRoutingTarget(group: ProxyGroup?): Pair<Long, Boolean>? {
+        if (group == null || group.id <= 0L || !SubscriptionAccessPolicy.isManaged(group)) return null
+        val raw = group.subOptions.providerRouting.trim()
+        val hasDocument = raw.isNotEmpty() && !raw.equals("off", ignoreCase = true)
+        return group.id to hasDocument
+    }
+
     /** A single-choice list of the route profiles; picking another one makes it current. */
     fun show(fragment: Fragment, onSwitched: ((RouteProfile) -> Unit)? = null) {
         fragment.lifecycleScope.launch {
-            val activeManaged = withContext(Dispatchers.IO) {
+            val managedTarget = withContext(Dispatchers.IO) {
                 val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
                     .firstOrNull { it > 0L }
                     ?.let { ProfileManager.getProfile(it)?.groupId }
                     ?: DataStore.currentGroupId()
                 val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
-                SubscriptionAccessPolicy.isManaged(activeGroup)
+                managedRoutingTarget(activeGroup)
             }
-            if (activeManaged) {
-                fragment.snackbar(R.string.managed_by_provider).show()
+            if (managedTarget != null) {
+                val context = fragment.context
+                if (context != null) {
+                    val (gid, openDetails) = managedTarget
+                    context.startActivity(
+                        Intent(context, ProviderRoutingActivity::class.java)
+                            .putExtra("groupId", gid)
+                            .putExtra("details", openDetails)
+                    )
+                } else {
+                    fragment.snackbar(R.string.managed_by_provider).show()
+                }
                 return@launch
             }
             val (profiles, currentId, warp) = withContext(Dispatchers.IO) {

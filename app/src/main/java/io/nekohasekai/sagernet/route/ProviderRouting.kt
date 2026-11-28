@@ -233,8 +233,29 @@ object ProviderRouting {
         val warnings = mutableListOf<String>()
         val autoroutingLinks = mutableListOf<String>()
 
+        fun normalizeDirectiveText(value: String): String {
+            var s = unwrap(value)
+            if (s.startsWith("autorouting:", ignoreCase = true)) {
+                s = unwrap(s.substring(12))
+            } else if (s.startsWith("routing:", ignoreCase = true)) {
+                s = unwrap(s.substring(8))
+            }
+            if ('%' in s && (
+                    s.startsWith("incy%3a%2f%2f", ignoreCase = true) ||
+                    s.startsWith("happ%3a%2f%2f", ignoreCase = true) ||
+                    s.startsWith("https%3a%2f%2f", ignoreCase = true)
+                )
+            ) {
+                runCatching { java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8").trim() }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { s = unwrap(it) }
+            }
+            return s
+        }
+
         fun importRoute(value: String, allowBareHttps: Boolean = false) {
-            val trimmed = unwrap(value)
+            val trimmed = normalizeDirectiveText(value)
             if (trimmed.isEmpty() || trimmed.lowercase() in BOOLEAN_ONLY_VALUES) return
             if (IncyAutoroutingFetcher.isAutoroutingLink(trimmed)) {
                 autoroutingLinks.add(trimmed)
@@ -246,12 +267,13 @@ object ProviderRouting {
             }
             // Handle base64-wrapped remote autorouting directives / HTTPS routing URLs.
             decodeLenientBase64(trimmed)?.trim()?.let { decoded ->
-                if (IncyAutoroutingFetcher.isAutoroutingLink(decoded)) {
-                    autoroutingLinks.add(decoded)
+                val normalizedDecoded = normalizeDirectiveText(decoded)
+                if (IncyAutoroutingFetcher.isAutoroutingLink(normalizedDecoded)) {
+                    autoroutingLinks.add(normalizedDecoded)
                     return
                 }
-                if (allowBareHttps && decoded.startsWith("https://", ignoreCase = true)) {
-                    autoroutingLinks.add("incy://autorouting/onadd/$decoded")
+                if (allowBareHttps && normalizedDecoded.startsWith("https://", ignoreCase = true)) {
+                    autoroutingLinks.add("incy://autorouting/onadd/$normalizedDecoded")
                     return
                 }
             }
@@ -260,19 +282,36 @@ object ProviderRouting {
                 .onFailure { warnings.add(it.message ?: "Повреждённый профиль маршрутизации") }
         }
 
-        if (header.isNotBlank() && !ignoreRouting) {
-            importRoute(header, allowBareHttps = true)
-        }
-        if (autoroutingHeader.isNotBlank() && !ignoreRouting) {
-            val trimmedAuto = unwrap(autoroutingHeader)
+        fun importAutorouting(value: String, warnOnInvalid: Boolean) {
+            val trimmedAuto = normalizeDirectiveText(value)
             when {
                 trimmedAuto.isEmpty() || trimmedAuto.lowercase() in BOOLEAN_ONLY_VALUES -> Unit
                 IncyAutoroutingFetcher.isAutoroutingLink(trimmedAuto) -> autoroutingLinks.add(trimmedAuto)
                 trimmedAuto.startsWith("https://", ignoreCase = true) ->
                     autoroutingLinks.add("incy://autorouting/onadd/$trimmedAuto")
-                isLink(trimmedAuto) -> importRoute(trimmedAuto)
-                else -> warnings.add("Invalid autorouting header value")
+                isLink(trimmedAuto) || trimmedAuto.startsWith("{") || trimmedAuto.startsWith("[") ->
+                    importRoute(trimmedAuto, allowBareHttps = true)
+                else -> {
+                    val decoded = decodeLenientBase64(trimmedAuto)?.trim()?.let(::normalizeDirectiveText)
+                    when {
+                        decoded != null && IncyAutoroutingFetcher.isAutoroutingLink(decoded) -> autoroutingLinks.add(decoded)
+                        decoded != null && decoded.startsWith("https://", ignoreCase = true) ->
+                            autoroutingLinks.add("incy://autorouting/onadd/$decoded")
+                        decoded != null && (isLink(decoded) || decoded.startsWith("{") || decoded.startsWith("[")) ->
+                            runCatching { parse(decoded, "Incy") }
+                                .onSuccess { commands.add(it) }
+                                .onFailure { if (warnOnInvalid) warnings.add(it.message ?: "Invalid autorouting header value") }
+                        warnOnInvalid -> warnings.add("Invalid autorouting header value")
+                    }
+                }
             }
+        }
+
+        if (header.isNotBlank() && !ignoreRouting) {
+            importRoute(header, allowBareHttps = true)
+        }
+        if (autoroutingHeader.isNotBlank() && !ignoreRouting) {
+            importAutorouting(autoroutingHeader, warnOnInvalid = true)
         }
 
         var commentRouting = ""
@@ -307,18 +346,9 @@ object ProviderRouting {
 
         if (!ignoreRouting) {
             if (commentRouting.isNotBlank()) importRoute(commentRouting, allowBareHttps = true)
-            if (commentAutorouting.isNotBlank()) {
-                val trimmedAuto = unwrap(commentAutorouting)
-                if (IncyAutoroutingFetcher.isAutoroutingLink(trimmedAuto)) {
-                    autoroutingLinks.add(trimmedAuto)
-                } else if (trimmedAuto.startsWith("https://", ignoreCase = true)) {
-                    autoroutingLinks.add("incy://autorouting/onadd/$trimmedAuto")
-                } else if (isLink(trimmedAuto)) {
-                    importRoute(trimmedAuto)
-                }
-            }
+            if (commentAutorouting.isNotBlank()) importAutorouting(commentAutorouting, warnOnInvalid = false)
         }
-        return Payload(cleaned, commands, warnings, autoroutingLinks)
+        return Payload(cleaned, commands, warnings, autoroutingLinks.distinct())
     }
 
     fun truth(json: JsonObject, key: String, default: Boolean): Boolean = when (val value = json[key]) {

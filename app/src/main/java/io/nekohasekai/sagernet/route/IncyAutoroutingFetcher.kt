@@ -1,15 +1,26 @@
 package app.rawline.mobile.route
 
+import app.rawline.mobile.database.SubHttpVersion
+import app.rawline.mobile.database.SubTlsVersion
+import app.rawline.mobile.group.RequestIdentity
 import app.rawline.mobile.ktx.appHttpClient
+import app.rawline.mobile.ktx.hasActiveVpnTransport
 import app.rawline.mobile.ktx.serviceConnected
 import app.rawline.mobile.outbound.json.JsonObject
+import okhttp3.ConnectionSpec
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.TlsVersion
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -109,6 +120,8 @@ object IncyAutoroutingFetcher {
         return Directive(action, uri.toASCIIString())
     }
 
+    private val URL_IN_TEXT = Regex("""[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>]+""")
+
     /** Redacts path, query, and fragment tokens so remote autorouting secrets never appear in logs. */
     fun redactUrlForLog(url: String): String = runCatching {
         val uri = URI(url.trim())
@@ -117,6 +130,14 @@ object IncyAutoroutingFetcher {
         val portSuffix = if (uri.port > 0 && uri.port != 443) ":${uri.port}" else ""
         "$scheme://$host$portSuffix/[redacted]"
     }.getOrDefault("[redacted-url]")
+
+    /** Redacts any embedded URLs inside exception text so tokens/paths never leak in logs or UI messages. */
+    private fun redactExceptionDetail(e: Exception): String {
+        val raw = e.message?.trim().orEmpty()
+        if (raw.isEmpty()) return e.javaClass.simpleName
+        val safe = URL_IN_TEXT.replace(raw) { redactUrlForLog(it.value) }.take(140)
+        return "${e.javaClass.simpleName}: $safe"
+    }
 
     /** Parses a literal IPv4 or IPv6 host string without performing DNS resolution, or returns null for hostnames. */
     private fun parseLiteralIpOrNull(host: String): InetAddress? {
@@ -194,9 +215,9 @@ object IncyAutoroutingFetcher {
     }
 
     /**
-     * Validates HTTPS scheme, host safety, and (unless [skipDnsCheck] is true because the request runs through the
-     * active VPN proxy where local DNS returns FakeIP `fc00::/18` or ISP-poisoned answers) that all resolved IPs
-     * are globally routable public addresses. Literal non-public IPs and localhost are ALWAYS blocked.
+     * Validates HTTPS scheme, host safety, and (unless [skipDnsCheck] is true because the request runs through an
+     * active VPN where local DNS returns FakeIP `fc00::/18` or ISP-poisoned answers) that at least one resolved IP
+     * is a globally routable public address. Literal non-public IPs and localhost are ALWAYS blocked.
      */
     fun validateRemoteHttpsUrl(
         url: String,
@@ -212,10 +233,8 @@ object IncyAutoroutingFetcher {
             throw IllegalArgumentException("Failed to resolve host for ${redactUrlForLog(url)}")
         }
         require(addresses.isNotEmpty()) { "Host did not resolve to any address for ${redactUrlForLog(url)}" }
-        for (addr in addresses) {
-            require(isPublicAddress(addr)) {
-                "Blocked non-public destination for ${redactUrlForLog(url)}"
-            }
+        require(addresses.any { isPublicAddress(it) }) {
+            "Blocked non-public destination for ${redactUrlForLog(url)}"
         }
         return uri
     }
@@ -244,7 +263,7 @@ object IncyAutoroutingFetcher {
             val response = try {
                 transport.get(currentUrl)
             } catch (e: Exception) {
-                return FetchResult.Failure("Failed to fetch ${redactUrlForLog(currentUrl)}: ${e.javaClass.simpleName}")
+                return FetchResult.Failure("Failed to fetch ${redactUrlForLog(currentUrl)}: ${redactExceptionDetail(e)}")
             }
 
             if (response.code in listOf(301, 302, 303, 307, 308)) {
@@ -337,45 +356,98 @@ object IncyAutoroutingFetcher {
         return commands to warnings
     }
 
-    /** Production OkHttp transport with disabled auto-redirects, strict timeouts, and streaming size enforcement. */
-    fun defaultTransport(maxBytes: Int = MAX_RESPONSE_BYTES): HttpTransport = HttpTransport { url ->
-        val client = appHttpClient(serviceConnected(), CONNECT_TIMEOUT_SECONDS)
-            .newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .build()
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json, text/plain, */*")
-            .build()
-        client.newCall(request).execute().use { response ->
-            val location = response.header("Location")
-            if (response.code in listOf(301, 302, 303, 307, 308)) {
-                return@use HttpResponse(code = response.code, location = location)
-            }
-            val body = response.body ?: return@use HttpResponse(code = response.code, location = location)
-            val contentLength = body.contentLength()
-            if (contentLength > maxBytes) {
-                return@use HttpResponse(code = response.code, location = location, truncated = true)
-            }
-            val out = ByteArrayOutputStream()
-            body.byteStream().use { input ->
-                val buffer = ByteArray(16 * 1024)
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > maxBytes) {
-                        return@use HttpResponse(code = response.code, location = location, truncated = true)
+    /**
+     * Production OkHttp transport with disabled auto-redirects, strict timeouts, streaming size enforcement,
+     * public-IP DNS filtering when direct, RequestIdentity TLS/HTTP/User-Agent parity, and HTTP/1.1 retry on I/O errors.
+     */
+    fun defaultTransport(
+        maxBytes: Int = MAX_RESPONSE_BYTES,
+        identity: RequestIdentity? = null,
+        viaProxy: Boolean? = null,
+        skipDnsCheck: Boolean? = null,
+    ): HttpTransport = HttpTransport { url ->
+        val useProxy = viaProxy ?: serviceConnected()
+        val skipDns = skipDnsCheck ?: (useProxy || hasActiveVpnTransport())
+        val timeout = maxOf(CONNECT_TIMEOUT_SECONDS, identity?.timeoutSeconds?.coerceIn(5, 300)?.toLong() ?: CONNECT_TIMEOUT_SECONDS)
+        val userAgent = identity?.userAgent?.takeIf { it.isNotBlank() } ?: RequestIdentity.defaultUserAgent()
+        val forceHttp11 = identity?.httpVersion == SubHttpVersion.HTTP11
+
+        fun buildClient(http11Only: Boolean): OkHttpClient {
+            val builder = appHttpClient(useProxy, timeout)
+                .newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(timeout, TimeUnit.SECONDS)
+                .readTimeout(maxOf(READ_TIMEOUT_SECONDS, timeout), TimeUnit.SECONDS)
+                .callTimeout(maxOf(CALL_TIMEOUT_SECONDS, timeout * 2), TimeUnit.SECONDS)
+            if (!useProxy && !skipDns) {
+                builder.dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        val public = Dns.SYSTEM.lookup(hostname).filter(::isPublicAddress)
+                        if (public.isEmpty()) throw UnknownHostException("No public IP for $hostname")
+                        return public
                     }
-                    out.write(buffer, 0, read)
-                }
+                })
             }
-            HttpResponse(code = response.code, location = location, body = out.toByteArray(), truncated = false)
+            when (identity?.tlsVersion) {
+                SubTlsVersion.TLS12 -> builder.connectionSpecs(
+                    listOf(
+                        ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).tlsVersions(TlsVersion.TLS_1_2).build(),
+                        ConnectionSpec.CLEARTEXT,
+                    )
+                )
+                SubTlsVersion.TLS13 -> builder.connectionSpecs(
+                    listOf(
+                        ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS).tlsVersions(TlsVersion.TLS_1_3).build(),
+                        ConnectionSpec.CLEARTEXT,
+                    )
+                )
+                else -> Unit
+            }
+            if (http11Only) builder.protocols(listOf(Protocol.HTTP_1_1))
+            return builder.build()
+        }
+
+        fun executeOnce(http11Only: Boolean): HttpResponse {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json, text/plain, */*")
+                .build()
+            return buildClient(http11Only).newCall(request).execute().use { response ->
+                val location = response.header("Location")
+                if (response.code in listOf(301, 302, 303, 307, 308)) {
+                    return@use HttpResponse(code = response.code, location = location)
+                }
+                val body = response.body ?: return@use HttpResponse(code = response.code, location = location)
+                val contentLength = body.contentLength()
+                if (contentLength > maxBytes) {
+                    return@use HttpResponse(code = response.code, location = location, truncated = true)
+                }
+                val out = ByteArrayOutputStream()
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            return@use HttpResponse(code = response.code, location = location, truncated = true)
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                }
+                HttpResponse(code = response.code, location = location, body = out.toByteArray(), truncated = false)
+            }
+        }
+
+        try {
+            executeOnce(forceHttp11)
+        } catch (firstError: IOException) {
+            if (forceHttp11) throw firstError
+            // Retry once over HTTP/1.1 when HTTP/2 is disrupted by middleboxes/Cloudflare DPI.
+            executeOnce(http11Only = true)
         }
     }
 }
