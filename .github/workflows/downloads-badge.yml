@@ -1,6 +1,6 @@
 name: Downloads badge
 
-# shields.io counts only the newest 100 releases; this sums every release and serves the badge JSON from Pages.
+# Sums downloads across all RawlineProviderEdition releases and publishes the badge JSON to Pages.
 on:
   schedule:
     - cron: "17 */6 * * *"

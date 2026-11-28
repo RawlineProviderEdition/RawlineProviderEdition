@@ -1,5 +1,6 @@
 name: Upstream Stable Sync
 
+# Tracks upstream stable releases into RawlineProviderEdition/RawlineProviderEdition.
 on:
   schedule:
     - cron: '0 */6 * * *'
