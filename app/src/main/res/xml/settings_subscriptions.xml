@@ -29,8 +29,6 @@
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/sub_settings_request">
         <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:key="sub_request_timeout_seconds" app:title="@string/sub_settings_timeout" />
-        <EditTextPreference app:icon="@drawable/ic_baseline_http_24"
-            app:key="user_agent2" app:title="@string/grp_settings_user_agent" />
         <SwitchPreference
             app:defaultValue="true"
             app:key="sub_respect_server_interval"

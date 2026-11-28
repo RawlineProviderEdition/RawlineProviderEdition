@@ -32,7 +32,6 @@
         <EditTextPreference app:dialogMessage="@string/grp_filter_include_tip" app:icon="@drawable/ic_baseline_filter_list_24" app:key="groupSubNameInclude" app:title="@string/grp_filter_include" />
         <EditTextPreference app:dialogMessage="@string/grp_filter_exclude_tip" app:icon="@drawable/ic_baseline_block_24" app:key="groupSubNameExclude" app:title="@string/grp_filter_exclude" />
         <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:key="groupSubRequestTimeout" app:title="@string/sub_settings_timeout" />
-        <EditTextPreference app:dialogMessage="@string/grp_user_agent_tip" app:icon="@drawable/ic_baseline_http_24" app:key="groupSubUserAgent" app:title="@string/grp_user_agent" />
         <moe.matsuri.nb4a.ui.SimpleMenuPreference app:defaultValue="0" app:entryValues="@array/int_array_3" app:icon="@drawable/ic_baseline_fingerprint_24" app:key="groupSubSendHwid" app:title="@string/grp_send_hwid" />
         <EditTextPreference app:icon="@drawable/ic_baseline_fingerprint_24" app:key="groupSubHwid" app:title="@string/grp_hwid" />
         <EditTextPreference app:icon="@drawable/baseline_developer_board_24" app:key="groupSubHwidOs" app:title="@string/grp_os" />

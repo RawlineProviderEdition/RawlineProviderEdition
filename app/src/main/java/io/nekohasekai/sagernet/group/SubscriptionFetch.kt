@@ -101,9 +101,9 @@ object SubscriptionFetch {
         identity: RequestIdentity,
         execute: (String, RequestIdentity) -> Result = ::requestAs,
     ): Result {
-        // Provider Edition locks the subscription User-Agent to Happ/3.0 RawlineMobile/...;
+        // Provider Edition locks the subscription User-Agent to RequestIdentity.DEFAULT_USER_AGENT;
         // never downgrade to a spoofed v2rayNG User-Agent on HTML error/decoy pages, which would
-        // bypass provider User-Agent matchers (e.g. *RawlineMobile*) and import decoy subscriptions.
+        // bypass provider User-Agent matchers and import decoy subscriptions.
         return execute(url, identity)
     }
 

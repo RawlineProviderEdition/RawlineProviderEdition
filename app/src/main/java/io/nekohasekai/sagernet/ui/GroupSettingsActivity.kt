@@ -144,7 +144,6 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
     override val isDialog get() = !settingsMode
 
     /** ResolveIdentity(nullptr), resolved while loading: the Advanced placeholders and the "Keep Default" state. */
-    private var defaultUserAgent = ""
     private var defaultDevice = DeviceDetails("", "", "", "")
     private var globalSendHwid = false
 
@@ -210,7 +209,6 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 } else originalSignature = savedInstanceState?.getString("originalSignature") ?: editSignature()
                 routeProfiles = app.rawline.mobile.database.RouteManager.usable()
                 val identity = RequestIdentity.resolve(null)
-                defaultUserAgent = identity.userAgent
                 defaultDevice = identity.device
                 globalSendHwid = identity.sendHwid
                 for (key in listOf(KEY_FRONT, KEY_LANDING)) {
@@ -589,7 +587,6 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             setupProxyMenu(KEY_FRONT)
             setupProxyMenu(KEY_LANDING)
 
-            findPreference<EditTextPreference>(KEY_USER_AGENT)!!.placeholder(host.defaultUserAgent)
             findPreference<EditTextPreference>(KEY_TIMEOUT)!!.apply {
                 summaryProvider = Preference.SummaryProvider<EditTextPreference> {
                     val seconds = it.text?.toIntOrNull() ?: 0
@@ -767,16 +764,9 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             findPreference<androidx.preference.SwitchPreference>("groupEncryptedSubscription")?.isChecked =
                 !managed && ProviderLinks.isEncrypted(DataStore.subscriptionLink)
             val http = managed || DataStore.subscriptionLink.trim().let { it.startsWith("https://", true) || it.startsWith("http://", true) || ProviderLinks.isProviderLink(it) }
-            for(key in listOf(KEY_TIMEOUT, KEY_USER_AGENT, KEY_SEND_HWID)+HWID_KEYS)
+            for(key in listOf(KEY_TIMEOUT, KEY_SEND_HWID)+HWID_KEYS)
                 findPreference<Preference>(key)?.isVisible = subscription && settings && http
-
-            findPreference<EditTextPreference>(KEY_USER_AGENT)?.apply {
-                isPersistent = false
-                text = ""
-                isEnabled = false
-                summaryProvider = null
-                summary = "${host.defaultUserAgent}\n$lockedLabel"
-            }
+            findPreference<Preference>(KEY_USER_AGENT)?.isVisible = false
             findPreference<SimpleMenuPreference>(KEY_SEND_HWID)?.apply {
                 isPersistent = false
                 value = SendHwid.KEEP_DEFAULT.value.toString()

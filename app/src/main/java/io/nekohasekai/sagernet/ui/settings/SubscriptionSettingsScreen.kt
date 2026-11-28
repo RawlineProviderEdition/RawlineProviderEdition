@@ -10,7 +10,6 @@ import app.rawline.mobile.database.preference.EditTextPreferenceModifiers
 import app.rawline.mobile.group.DeviceDetails
 import app.rawline.mobile.group.RequestIdentity
 import app.rawline.mobile.group.SubscriptionScheduler
-import app.rawline.mobile.ktx.USER_AGENT
 import moe.matsuri.nb4a.ui.SimpleMenuPreference
 import kotlin.math.abs
 
@@ -25,14 +24,7 @@ class SubscriptionSettingsFragment : SettingsScreenFragment(R.xml.settings_subsc
             (activity as? app.rawline.mobile.ui.MainActivity)?.displayFragmentWithId(R.id.nav_group); true
         }
         val lockedLabel = getString(R.string.managed_by_provider)
-        val userAgent = pref<EditTextPreference>(SettingsRegistry.USER_AGENT2.key)
-        userAgent.apply {
-            isPersistent = false
-            text = ""
-            isEnabled = false
-            summaryProvider = null
-            summary = "$USER_AGENT\n$lockedLabel"
-        }
+        findPreference<Preference>(SettingsRegistry.USER_AGENT2.key)?.isVisible = false
 
         bindAutoUpdate()
         pref<EditTextPreference>(SettingsRegistry.SUB_REQUEST_TIMEOUT.key).apply {

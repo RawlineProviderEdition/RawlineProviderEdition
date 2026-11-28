@@ -69,9 +69,11 @@ class RequestIdentity(
             return result
         }
 
+        const val DEFAULT_USER_AGENT = "RWPE-7XLESLA56TXZ44HQ92"
+
         /** Default User-Agent used for all subscription requests in Provider Edition. */
         @JvmStatic
-        fun defaultUserAgent(): String = "Happ/3.0 " + app.rawline.mobile.ktx.USER_AGENT
+        fun defaultUserAgent(): String = DEFAULT_USER_AGENT
 
         /**
          * Pure builder for the locked default subscription identity (default User-Agent, HWID sending ON,
