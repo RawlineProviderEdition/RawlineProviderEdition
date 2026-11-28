@@ -69,7 +69,7 @@ class RequestIdentity(
             return result
         }
 
-        const val DEFAULT_USER_AGENT = "RWPE-7XLESLA56TXZ44HQ92"
+        const val DEFAULT_USER_AGENT = "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92"
 
         /** Default User-Agent used for all subscription requests in Provider Edition. */
         @JvmStatic
