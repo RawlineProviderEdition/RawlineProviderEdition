@@ -295,8 +295,16 @@ internal class ProfileRowHolder(view: View, private val adapter: ProfileListAdap
         // A pinned server leads its group and says so beside its name.
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(if (profile.id in app.rawline.mobile.ui.PinnedServers.ids()) R.drawable.ic_mobile_pin_small else 0, 0, 0, 0)
         name.compoundDrawablePadding = (4 * context.resources.displayMetrics.density).toInt()
-        type.text = TypeLabel.of(profile)
-        type.setTextColor(context.getProtocolColor(profile.type))
+        val serverDesc = profile.displayServerDescription()
+        if (serverDesc.isNotEmpty()) {
+            type.text = serverDesc
+            type.ellipsize = android.text.TextUtils.TruncateAt.END
+            type.setTextColor(context.getColorAttr(android.R.attr.textColorSecondary))
+        } else {
+            type.text = TypeLabel.of(profile)
+            type.ellipsize = null
+            type.setTextColor(context.getProtocolColor(profile.type))
+        }
         bindContent()
         bindState()
     }

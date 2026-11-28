@@ -150,6 +150,7 @@ val vPacketEncoding = listOf("", "packetaddr", "xudp")
  */
 abstract class Outbound(@JvmField var type: String) {
     @JvmField var name: String = ""
+    @JvmField var serverDescription: String = ""
     @JvmField var server: String = ""
     @JvmField var serverPort: Int = 0
     @JvmField var invalid: Boolean = false
@@ -173,6 +174,14 @@ abstract class Outbound(@JvmField var type: String) {
         val clean = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitize(name)
         return if (clean.isEmpty()) displayAddress() else clean
     }
+
+    /** Happ / Incy `?serverDescription=<base64>` text when supplied, else empty. */
+    fun displayServerDescription(): String =
+        app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitizeDescription(serverDescription)
+            .ifEmpty { app.rawline.mobile.outbound.link.OutboundNameSanitizer.extract(name).serverDescription }
+
+    /** Subtitle shown under the server name: provider serverDescription when present, otherwise [displayProtocol]. */
+    fun displaySubtitle(): String = displayServerDescription().ifEmpty { displayProtocol() }
 
     open fun displayType(): String = ""
 
@@ -347,8 +356,11 @@ abstract class Outbound(@JvmField var type: String) {
     /** ExportJsonLink (Outbound.h:153-162): the dedup key of the desktop (Profile.cpp:87-90). */
     @JvmOverloads
     fun exportJsonLink(stripMetadata: Boolean = false): String {
-        val json = exportToJson()
-        if (stripMetadata) json.remove("tag")
+        val json = exportToStorageJson()
+        if (stripMetadata) {
+            json.remove("tag")
+            json.remove("server_description")
+        }
         return "rawline://add/" + Base64Strict.encode(json.toCompact(), urlSafe = true, padding = false)
     }
 
@@ -365,7 +377,22 @@ abstract class Outbound(@JvmField var type: String) {
         } else {
             serverPort = url.port(0)
         }
-        url.fragment?.let { name = it }
+        url.fragment?.let { raw ->
+            val extracted = app.rawline.mobile.outbound.link.OutboundNameSanitizer.extract(raw)
+            name = extracted.name
+            if (extracted.serverDescription.isNotEmpty()) {
+                serverDescription = extracted.serverDescription
+            }
+        }
+        if (serverDescription.isEmpty()) {
+            val queryDesc = url.query.items
+                .firstOrNull { it.first.equals("serverDescription", ignoreCase = true) }
+                ?.second
+                .orEmpty()
+            if (queryDesc.isNotEmpty()) {
+                serverDescription = app.rawline.mobile.outbound.link.OutboundNameSanitizer.decodeServerDescription(queryDesc)
+            }
+        }
         server = url.host
         dial.parseFromLink(url)
         return true
@@ -379,7 +406,11 @@ abstract class Outbound(@JvmField var type: String) {
 
     /** outbound::ParseFromClash (Outbound.cpp:104-110): name, ACE host and port of the entry. */
     protected fun baseParseFromClash(proxy: ClashProxy) {
-        name = proxy.string("name")
+        val extracted = app.rawline.mobile.outbound.link.OutboundNameSanitizer.extract(proxy.string("name"))
+        name = extracted.name
+        if (extracted.serverDescription.isNotEmpty()) {
+            serverDescription = extracted.serverDescription
+        }
         server = Hosts.toAceHost(proxy.string("server"))
         serverPort = proxy.int("port")
     }
@@ -388,6 +419,9 @@ abstract class Outbound(@JvmField var type: String) {
     open fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
         if (obj.contains("tag")) name = obj.string("tag")
+        if (obj.contains("server_description")) {
+            serverDescription = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitizeDescription(obj.string("server_description"))
+        }
         if (obj.contains("server")) server = Hosts.toAceHost(obj.string("server"))
         if (obj.contains("server_port")) serverPort = obj.int("server_port")
         dial.parseFromJson(obj)
@@ -402,10 +436,20 @@ abstract class Outbound(@JvmField var type: String) {
 
     open fun exportToJson(): JsonObject = baseExportToJson()
 
+    /** Storage JSON including optional `server_description` even for subclasses that do not call [baseExportToJson]. */
+    fun exportToStorageJson(): JsonObject {
+        val obj = exportToJson()
+        if (serverDescription.isNotEmpty() && !obj.contains("server_description")) {
+            obj["server_description"] = serverDescription
+        }
+        return obj
+    }
+
     /** outbound::ExportToJson (Outbound.cpp:117-126). */
     protected fun baseExportToJson(): JsonObject {
         val obj = JsonObject()
         if (name.isNotEmpty()) obj["tag"] = name
+        if (serverDescription.isNotEmpty()) obj["server_description"] = serverDescription
         if (server.isNotEmpty()) obj["server"] = server
         if (serverPort > 0) obj["server_port"] = serverPort
         obj.merge(dial.exportToJson())

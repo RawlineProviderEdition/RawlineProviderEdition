@@ -140,6 +140,9 @@ class XrayVless : Outbound("xrayvless") {
         if (obj.isEmpty() || obj.string("protocol") != "vless") return false
         val source = normalizeForParse(obj) ?: obj
         if (source.contains("tag")) name = source.string("tag")
+        if (source.contains("server_description")) {
+            serverDescription = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitizeDescription(source.string("server_description"))
+        }
         val settings = source.obj("settings")
         if (settings.isNotEmpty()) {
             if (settings.contains("address")) server = settings.string("address")
@@ -183,6 +186,7 @@ class XrayVless : Outbound("xrayvless") {
     override fun exportToJson(): JsonObject {
         val obj = JsonObject()
         if (name.isNotEmpty()) obj["tag"] = name
+        if (serverDescription.isNotEmpty()) obj["server_description"] = serverDescription
         obj["protocol"] = "vless"
         obj["settings"] = settingsJson()
         val streamObj = streamSetting.exportToJson()

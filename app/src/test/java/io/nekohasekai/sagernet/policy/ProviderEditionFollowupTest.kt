@@ -302,20 +302,70 @@ class ProviderEditionFollowupTest {
             OutboundNameSanitizer.sanitize("🇺🇸 USA #1 (Fast)"),
         )
 
-        // End-to-end ProfileImport check on a real VLESS link with ?serverDescription=<base64>.
+        // End-to-end ProfileImport check on a real VLESS link with ?serverDescription=<base64> in fragment.
         val vless = "vless://11111111-1111-1111-1111-111111111111@example.org:443?encryption=none&type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20Germany%3FserverDescription%3DSGVsbG8gd29ybGQ%3D"
         val imported = ProfileImport.parse(vless)
         assertEquals(1, imported.outbounds.size)
-        assertEquals("🇩🇪 Germany", imported.outbounds.single().name)
-        assertEquals("🇩🇪 Germany", imported.outbounds.single().displayName())
+        val parsedVless = imported.outbounds.single()
+        assertEquals("🇩🇪 Germany", parsedVless.name)
+        assertEquals("🇩🇪 Germany", parsedVless.displayName())
+        assertEquals("Hello world", parsedVless.displayServerDescription())
+        assertEquals("Hello world", parsedVless.displaySubtitle())
 
-        // Already-saved legacy outbound with dirty name renders clean in displayName().
+        // XrayVless (XHTTP + TLS) with ?serverDescription=<base64> shows decoded description instead of "VLESS (Xray) / XHTTP / TLS".
+        val ruDescB64 = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("Быстрый маршрут • YouTube".toByteArray(Charsets.UTF_8))
+        val xrayLink = "vless://11111111-1111-1111-1111-111111111111@example.org:443?encryption=none&security=tls&type=xhttp#🇫🇮 Finland?serverDescription=$ruDescB64"
+        val xrayImported = ProfileImport.parse(xrayLink).outbounds.single()
+        assertEquals("VLESS (Xray) / XHTTP / TLS", xrayImported.displayProtocol())
+        assertEquals("🇫🇮 Finland", xrayImported.displayName())
+        assertEquals("Быстрый маршрут • YouTube", xrayImported.displayServerDescription())
+        assertEquals("Быстрый маршрут • YouTube", xrayImported.displaySubtitle())
+
+        // ProxyEntity storage round-trip preserves serverDescription for XrayVless, and dedupKey strips it.
+        val storedXray = app.rawline.mobile.database.ProxyEntity().putOutbound(xrayImported)
+        val reloadedXray = app.rawline.mobile.database.ProxyEntity(
+            type = storedXray.type,
+            name = storedXray.name,
+            outboundJson = storedXray.outboundJson,
+        )
+        assertEquals("Быстрый маршрут • YouTube", reloadedXray.displayServerDescription())
+        assertEquals("Быстрый маршрут • YouTube", reloadedXray.displaySubtitle())
+        assertEquals("VLESS (Xray) / XHTTP / TLS", reloadedXray.displayProtocol())
+
+        val plainXrayLink = "vless://11111111-1111-1111-1111-111111111111@example.org:443?encryption=none&security=tls&type=xhttp#🇫🇮 Finland"
+        val plainXray = ProfileImport.parse(plainXrayLink).outbounds.single()
+        assertEquals("", plainXray.displayServerDescription())
+        assertEquals("VLESS (Xray) / XHTTP / TLS", plainXray.displaySubtitle())
+        assertEquals(plainXray.exportJsonLink(stripMetadata = true), xrayImported.exportJsonLink(stripMetadata = true))
+
+        // Query-string placement (?type=xhttp&serverDescription=<base64>#Name) is also accepted.
+        val queryDescLink = "vless://11111111-1111-1111-1111-111111111111@example.org:443?encryption=none&security=tls&type=xhttp&serverDescription=U3RyZWFtaW5nIE5vZGU%3D#🇳🇱 NL-1"
+        val queryImported = ProfileImport.parse(queryDescLink).outbounds.single()
+        assertEquals("🇳🇱 NL-1", queryImported.displayName())
+        assertEquals("Streaming Node", queryImported.displayServerDescription())
+        assertEquals("Streaming Node", queryImported.displaySubtitle())
+
+        // Invalid Base64 / non-UTF-8 falls back cleanly to protocol label without mojibake.
+        val badB64Link = "vless://11111111-1111-1111-1111-111111111111@example.org:443?encryption=none&security=tls&type=xhttp#🇺🇸 US?serverDescription=!!!not-base64!!!"
+        val badImported = ProfileImport.parse(badB64Link).outbounds.single()
+        assertEquals("🇺🇸 US", badImported.displayName())
+        assertEquals("", badImported.displayServerDescription())
+        assertEquals("VLESS (Xray) / XHTTP / TLS", badImported.displaySubtitle())
+
+        // Control chars / newlines inside decoded description are collapsed to single spaces.
+        val multilineB64 = java.util.Base64.getEncoder().encodeToString("Line 1\n\tLine 2".toByteArray(Charsets.UTF_8))
+        assertEquals("Line 1 Line 2", OutboundNameSanitizer.decodeServerDescription(multilineB64))
+
+        // Already-saved legacy outbound with dirty name renders clean name and decoded description.
         val legacy = Socks().apply {
             server = "198.51.100.1"
             serverPort = 1080
             name = "🇯🇵 Tokyo?serverDescription=dGVzdA=="
         }
         assertEquals("🇯🇵 Tokyo", legacy.displayName())
+        assertEquals("test", legacy.displayServerDescription())
+        assertEquals("test", legacy.displaySubtitle())
     }
 
     @Test

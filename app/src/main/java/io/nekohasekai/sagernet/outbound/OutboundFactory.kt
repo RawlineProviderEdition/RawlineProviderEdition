@@ -305,6 +305,24 @@ object OutboundFactory {
         val scheme = PROTOCOLS.first { it.type == profileType }.schemes.firstOrNull { line.startsWith(it, ignoreCase = true) }
         val link = if (scheme != null && profileType in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "sstp")) scheme + line.substring(scheme.length) else line
         if (!outbound.parseFromLink(link)) return null
+        val extractedFromName = app.rawline.mobile.outbound.link.OutboundNameSanitizer.extract(outbound.name)
+        outbound.name = extractedFromName.name
+        if (outbound.serverDescription.isEmpty() && extractedFromName.serverDescription.isNotEmpty()) {
+            outbound.serverDescription = extractedFromName.serverDescription
+        }
+        if (outbound.serverDescription.isEmpty() && link.contains("serverdescription", ignoreCase = true)) {
+            val parsed = app.rawline.mobile.outbound.link.LinkParser.parse(link)
+            val fromQuery = parsed.query.items
+                .firstOrNull { it.first.equals("serverDescription", ignoreCase = true) }
+                ?.second
+                .orEmpty()
+            val decoded = if (fromQuery.isNotEmpty()) {
+                app.rawline.mobile.outbound.link.OutboundNameSanitizer.decodeServerDescription(fromQuery)
+            } else {
+                parsed.fragment?.let { app.rawline.mobile.outbound.link.OutboundNameSanitizer.extract(it).serverDescription }.orEmpty()
+            }
+            if (decoded.isNotEmpty()) outbound.serverDescription = decoded
+        }
         return outbound
     }
 }

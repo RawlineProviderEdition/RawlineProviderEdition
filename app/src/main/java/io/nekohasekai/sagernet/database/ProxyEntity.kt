@@ -99,7 +99,7 @@ data class ProxyEntity(
     fun putOutbound(o: Outbound): ProxyEntity {
         type = o.type
         name = o.name
-        outboundJson = o.exportToJson().toCompact()
+        outboundJson = o.exportToStorageJson().toCompact()
         cachedOutbound = o
         cachedType = type
         cachedJson = outboundJson
@@ -107,13 +107,24 @@ data class ProxyEntity(
     }
 
     /**
-     * The lowercase display name, type and address on separate lines, what the profile search matches. An outbound
-     * that is not parsed yet is parsed for this without being kept.
+     * The lowercase display name, description, type and address on separate lines, what the profile search matches.
+     * An outbound that is not parsed yet is parsed for this without being kept.
      */
     fun searchText(): String {
         val o = cachedOrNull() ?: parseOutbound(type, outboundJson)
         val displayType = o.displayType().ifEmpty { type }
-        return (o.displayName().ifEmpty { displayType } + "\n" + displayType + "\n" + o.displayAddress()).lowercase()
+        val desc = o.displayServerDescription()
+        return buildString {
+            append(o.displayName().ifEmpty { displayType })
+            if (desc.isNotEmpty()) {
+                append('\n')
+                append(desc)
+            }
+            append('\n')
+            append(displayType)
+            append('\n')
+            append(o.displayAddress())
+        }.lowercase()
     }
 
     fun displayName(): String = outbound.displayName().ifEmpty { displayType() }
@@ -123,6 +134,10 @@ data class ProxyEntity(
     fun displayType(): String = outbound.displayType().ifEmpty { type }
 
     fun displayProtocol(): String = outbound.displayProtocol().ifEmpty { type }
+
+    fun displayServerDescription(): String = outbound.displayServerDescription()
+
+    fun displaySubtitle(): String = outbound.displaySubtitle().ifEmpty { type }
 
     /** The share link of the profile, "" for the types that have none. */
     fun exportLink(): String = outbound.exportToLink().takeIf { it.contains("://") } ?: ""
@@ -292,7 +307,14 @@ data class ProxyEntity(
             val outbound = OutboundFactory.newByType(type)
             if (outbound.invalid) return outbound
             val obj = if (json.isBlank()) JsonObject() else JsonInput.parseObjectOrNull(json) ?: return InvalidOutbound(type)
-            if (obj.isNotEmpty()) outbound.parseFromJson(obj)
+            if (obj.isNotEmpty()) {
+                outbound.parseFromJson(obj)
+                if (outbound.serverDescription.isEmpty() && obj.contains("server_description")) {
+                    outbound.serverDescription = app.rawline.mobile.outbound.link.OutboundNameSanitizer.sanitizeDescription(
+                        obj.string("server_description")
+                    )
+                }
+            }
             return outbound
         }
     }

@@ -857,7 +857,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 if(previousStructure != keys) groups.forEach { (group,profiles) ->
                     if(group.id==focusedGroup) {
                         val window=windows.getValue(group.id)
-                        profiles.subList(window.start,window.end).forEach { it.displayName();it.displayProtocol() }
+                        profiles.subList(window.start,window.end).forEach { it.displayName();it.displaySubtitle() }
                     }
                 }
                 Triple(groups,keys,windows)
@@ -1501,7 +1501,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     row.addView(badge,LinearLayout.LayoutParams(dp(28),dp(28)).apply { marginStart=dp(10) })
                     val labels = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(6), dp(6)) }
                     labels.addView(text(shownFlag?.let { displayName.removeRange(it.range).replace("  "," ").trim() } ?: displayName, 15f).apply { setTypeface(typeface,Typeface.BOLD); includeFontPadding=false; setPadding(0,0,0,dp(3)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    labels.addView(text(profile.displayProtocol(), 12f, muted).apply { includeFontPadding=false; setPadding(0,0,0,0); maxLines=1 })
+                    labels.addView(text(profile.displaySubtitle(), 12f, muted).apply { includeFontPadding=false; setPadding(0,0,0,0); maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END })
                     row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
                     val pinnedServer=profile.id in pinnedProfileIds
                     if(pinnedServer) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_pin); imageTintList=android.content.res.ColorStateList.valueOf(muted); contentDescription=getString(R.string.qmobile_pinned) },LinearLayout.LayoutParams(dp(16),dp(16)))
@@ -1981,7 +1981,9 @@ class MobileHomeFragment : ToolbarFragment() {
         fun show() {
             val query=field.text.toString().trim()
             val found=if(query.isEmpty()) profiles else profiles.filter {
-                it.displayName().contains(query,true) || (searchAddress && it.outbound.displayAddress().contains(query,true))
+                it.displayName().contains(query,true) ||
+                    it.displayServerDescription().contains(query,true) ||
+                    (searchAddress && it.outbound.displayAddress().contains(query,true))
             }
             results.removeAllViews()
             if(found.isEmpty()) { results.addView(text(getString(R.string.qmobile_search_nothing),15f,muted).apply { setPadding(dp(4),dp(16),dp(4),dp(8)) }); return }
@@ -2000,8 +2002,9 @@ class MobileHomeFragment : ToolbarFragment() {
                 }
                 row.addView(text(profile.displayName(),15f).apply { setTypeface(typeface,Typeface.BOLD); maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,0,0,0) })
                 // The row pads itself: text() padding on top of it made each server twice as tall.
-                if (showAddress) {
-                    row.addView(text(profile.outbound.displayAddress(),12f,muted).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(2),0,0) })
+                val searchSub = profile.displayServerDescription().ifEmpty { if (showAddress) profile.outbound.displayAddress() else "" }
+                if (searchSub.isNotEmpty()) {
+                    row.addView(text(searchSub,12f,muted).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(2),0,0) })
                 }
                 results.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
             }

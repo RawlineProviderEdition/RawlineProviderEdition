@@ -189,7 +189,7 @@ internal object SubscriptionRefresh {
                     incoming is OlcRtc && previous is OlcRtc -> incoming.deviceId = previous.deviceId
                     else -> continue
                 }
-                SagerDatabase.proxyDao.updateOutbound(id, entity.type, entity.name, incoming.exportToJson().toCompact())
+                SagerDatabase.proxyDao.updateOutbound(id, entity.type, entity.name, incoming.exportToStorageJson().toCompact())
             }
 
             val stale = ArrayList<Long>()
@@ -607,7 +607,7 @@ internal object SubscriptionRefresh {
 
     /** The stored JSON of a type this build cannot parse is kept as is (re-exporting would drop its fields). */
     private fun contentKey(profile: ProxyEntity): String = SubscriptionReconcile.contentKey(
-        if (profile.outbound.invalid) profile.outboundJson else profile.outbound.exportToJson().toCompact()
+        if (profile.outbound.invalid) profile.outboundJson else profile.outbound.exportToStorageJson().toCompact()
     )
 
     private fun identityKey(profile: ProxyEntity): String =
@@ -642,7 +642,7 @@ internal object SubscriptionRefresh {
             }
             val entry = NewEntry(outbound.displayTypeAndName())
             if (index != null) {
-                entry.content = SubscriptionReconcile.contentKey(outbound.exportToJson().toCompact())
+                entry.content = SubscriptionReconcile.contentKey(outbound.exportToStorageJson().toCompact())
                 index.noteArrival(entry.content)
                 entry.contentKnown = index.knows(entry.content)
                 val oldId = index.claim(entry.content)
@@ -683,7 +683,7 @@ internal object SubscriptionRefresh {
                 }
                 flush()
                 for (part in updates.chunked(INSERT_CHUNK)) {
-                    val json = part.map { pending[it].exportToJson().toCompact() }
+                    val json = part.map { pending[it].exportToStorageJson().toCompact() }
                     // The old row keeps its id, test results and traffic.
                     SagerDatabase.instance.runInTransaction {
                         part.forEachIndexed { i, k ->

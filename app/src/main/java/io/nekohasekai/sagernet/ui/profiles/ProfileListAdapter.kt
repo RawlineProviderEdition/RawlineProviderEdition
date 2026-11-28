@@ -438,7 +438,7 @@ internal class ProfileListAdapter(private val fragment: ProfileListFragment) :
                                     known.jsonLength == json.length && known.jsonHash == json.hashCode()
                                 ) continue
                                 val text = if (searchAddress) row.searchText()
-                                else "${row.displayName()} ${row.displayType()}".lowercase()
+                                else "${row.displayName()} ${row.displayServerDescription()} ${row.displayType()}".lowercase()
                                 searchIndex[row.id] = SearchKey(row.type, json.length, json.hashCode(), text)
                             }
                         }
