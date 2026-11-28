@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
         ProxyGroup::class, ProxyEntity::class, RouteProfileEntity::class, RouteRuleEntity::class,
         SettingEntry::class, MarkerEntity::class,
     ],
-    version = 19,
+    version = 20,
     autoMigrations = [
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 12, to = 13),
@@ -182,11 +182,22 @@ abstract class SagerDatabase : RoomDatabase() {
 
         /**
          * 18 -> 19: groups gain durable `provider_managed INTEGER NOT NULL DEFAULT 0`, atomically backfilled from
-         * legacy `sub_options_json` (with conservative managed classification on malformed legacy JSON).
+         * legacy `sub_options_json` (with conservative managed classification on malformed legacy JSON), and profiles
+         * gain upstream 1.1.7's `service_checks` column.
          */
         val MIGRATION_18_19: Migration = object : Migration(18, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                ManagedDatabaseMigration.migrate18To19(db)
+                ManagedDatabaseMigration.migrate19To20(db)
+            }
+        }
+
+        /**
+         * 19 -> 20: reconciles existing Provider Edition v19 installs (missing `profiles.service_checks`) and
+         * upstream 1.1.7 v19 installs (missing `groups.provider_managed`).
+         */
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ManagedDatabaseMigration.migrate19To20(db)
             }
         }
 
@@ -226,7 +237,7 @@ abstract class SagerDatabase : RoomDatabase() {
                             .name(config.name).callback(safe).noBackupDirectory(config.useNoBackupDirectory).build()
                     )
                 }
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                 .addCallback(callback)
                 // both processes use the file: WAL lets readers in either one run while the other writes
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)

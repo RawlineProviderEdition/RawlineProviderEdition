@@ -37,6 +37,8 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
     /** Told when the subscription and server take two lines or go back to one: the view grows by a line for them. */
     var linesChanged: ((Int) -> Unit)? = null
     private var serverLines = 1
+    private val serverHitArea = RectF()
+    fun hitsServer(x: Float, y: Float) = connected && serverHitArea.contains(x, y)
     override var connected = false
         set(value) { if (field != value) { field = value; invalidateSelf() } }
     override var focused = false
@@ -175,14 +177,19 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
 
         // Caption under the waves, with the workers of WDTT, qWDTT and CSQTT beside the time.
         paint.style = Paint.Style.FILL; paint.textAlign = Paint.Align.CENTER; paint.typeface = font
-        // A smaller button keeps its lines inside it, at the same proportions whatever the state: the caption and the
-        // time take 51 dp under the disc, the subscription and server line 19 more.
+        val wide = (if (textRoom > 0f) minOf(textRoom, bounds.width().toFloat()) else bounds.width().toFloat()) * .94f
+        // Measure wrapping at the design size. Measuring at the fitted size lets the extra line change
+        // its own width and repeatedly resize the dock and the list above it.
+        paint.textSize = 12f * density
+        val lines = if (groupText.isNotEmpty() && serverText.isNotEmpty() &&
+            paint.measureText(groupText + "  ·  " + serverText) > wide) 2 else 1
+        if (lines != serverLines) {
+            serverLines = lines
+            linesChanged?.invoke(lines)
+        }
         val withServer = serverText.isNotEmpty() || groupText.isNotEmpty()
-        // The subscription above the server takes a second line (about 17 dp): counted here, or the room the button grew
-        // by for it scaled the text back up and the second line ran past the bottom.
         val fit = ((bounds.bottom - cy - rest) / ((if (withServer) 70f + (serverLines - 1) * 17f else 51f) * density)).coerceIn(.6f, 1f)
         val top = cy + rest + 22f * density * fit
-        val wide = (if (textRoom > 0f) minOf(textRoom, bounds.width().toFloat()) else bounds.width().toFloat()) * .94f
         fun line(text: String, size: Float, y: Float) {
             paint.textSize = size * density * fit
             val measured = paint.measureText(text)
@@ -200,7 +207,14 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
             line(workersText, 13f, top + 22f * density * fit)
         }
         // The subscription and the server in use, under the time, or under the caption while idle.
-        if (withServer) serverLine(canvas, cx, top + (if (connected || workersText.isNotEmpty()) 44f else 22f) * density * fit, 12f * density * fit, wide, ink)
+        serverHitArea.setEmpty()
+        if (withServer) {
+            val baseline = top + (if (connected || workersText.isNotEmpty()) 44f else 22f) * density * fit
+            val size = 12f * density * fit
+            serverLine(canvas, cx, baseline, size, wide, ink)
+            serverHitArea.set(cx - wide / 2, baseline - size * 1.2f, cx + wide / 2,
+                minOf(bounds.bottom.toFloat(), baseline + size * (if (serverLines == 2) 1.9f else .7f)))
+        }
         // The wave moves at the screen's own rate, as the list scrolling beside it does (at 60 a second it looked
         // jerky next to a 120 Hz scroll); a window over it or a screen change pauses it.
         if (animated) {
@@ -218,10 +232,7 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
         val separator = if (groupText.isNotEmpty() && serverText.isNotEmpty()) "  ·  " else ""
         var group = groupText
         var server = serverText
-        // Too long for one line: the subscription above the server, each centred, rather than both cut.
-        val lines = if (group.isNotEmpty() && server.isNotEmpty() && text.measureText(group + separator + server) > wide) 2 else 1
-        if (lines != serverLines) { serverLines = lines; linesChanged?.invoke(lines) }
-        if (lines == 2) {
+        if (serverLines == 2) {
             val cut = { value: String -> android.text.TextUtils.ellipsize(value, text, wide, android.text.TextUtils.TruncateAt.END).toString() }
             val first = cut(group); val second = cut(server)
             text.color = MobilePalette.muted; canvas.drawText(first, cx - text.measureText(first) / 2, y, text)

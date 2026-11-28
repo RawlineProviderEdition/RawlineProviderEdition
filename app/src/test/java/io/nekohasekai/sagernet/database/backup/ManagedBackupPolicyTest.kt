@@ -129,4 +129,15 @@ class ManagedBackupPolicyTest {
         )
         assertEquals(setOf(3L, 4L), managedIds)
     }
+
+    @Test fun restoreMergesPinnedProfilesPreservingManagedAndRemappingCollisions() {
+        val merged = ManagedBackupPolicy.mergePinnedProfiles(
+            existingPinned = "100,999",
+            liveManagedProfileIds = setOf(100L),
+            stagedPinned = "100,101,102",
+            remappedProfileIds = mapOf(100L to 103L),
+            insertedStagedProfileIds = setOf(103L, 102L),
+        )
+        assertEquals("100,103,102", merged)
+    }
 }

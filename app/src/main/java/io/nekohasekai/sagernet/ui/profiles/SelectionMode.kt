@@ -12,8 +12,11 @@ import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.ktx.confirmAction
 import app.rawline.mobile.ktx.nameList
+import app.rawline.mobile.ktx.showAllowingStateLoss
 import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.ui.ConfigurationFragment
+import app.rawline.mobile.ui.PinnedServers
+import app.rawline.mobile.widget.QRCodeDialog
 
 /**
  * Multi-selection in the current tab (the desktop's selected rows): long press starts it, taps toggle, the toolbar
@@ -124,12 +127,24 @@ class SelectionMode(private val host: ConfigurationFragment) {
             R.id.action_selection_test_url -> test(TestSpec.KIND_URL, ids)
             R.id.action_selection_test_ip -> test(TestSpec.KIND_IP, ids)
             R.id.action_selection_test_speed -> test(TestSpec.KIND_SPEED, ids)
+            R.id.action_selection_test_service -> {
+                ProfileTests.startServiceProfiles(host, ids, groupId)
+                finish()
+            }
             R.id.action_selection_all -> selectAll()
             R.id.action_selection_delete -> delete(ids)
             R.id.action_selection_clear_results -> clearResults(ids)
             R.id.action_selection_move -> moveToGroup(ids)
+            R.id.action_selection_pin -> {
+                val group = groupId
+                PinnedServers.toggle(ids)
+                finish()
+                host.launchIo { GroupRepo.postReload(group) }
+            }
             R.id.action_selection_copy_links -> copyLinks(ids, rawline = false)
             R.id.action_selection_copy_rawline -> copyLinks(ids, rawline = true)
+            R.id.action_selection_qr_links -> showQr(ids, rawline = false)
+            R.id.action_selection_qr_rawline -> showQr(ids, rawline = true)
             else -> return false
         }
         return true
@@ -138,6 +153,12 @@ class SelectionMode(private val host: ConfigurationFragment) {
     private fun test(kind: Int, ids: List<Long>) {
         ProfileTests.startProfiles(host, kind, ids, groupId)
         finish()
+    }
+
+    fun pinActionTitle(): Int {
+        val selected = ids()
+        return if (selected.isNotEmpty() && PinnedServers.ids().containsAll(selected)) R.string.qmobile_unpin
+        else R.string.qmobile_pin
     }
 
     /** on_menu_delete_triggered: asks unless skip_delete_confirmation; the running profile is stopped. */
@@ -228,27 +249,62 @@ class SelectionMode(private val host: ConfigurationFragment) {
         }
         finish()
         host.launchIo {
-            val position = ids.withIndex().associate { it.value to it.index }
-            val groupsById = GroupRepo.all().associateBy { it.id }
-            val allowed = app.rawline.mobile.policy.SubscriptionAccessPolicy.filterExportableProfiles(
-                ProfileManager.getProfiles(ids),
-                groupsById::get,
-            )
-            val links = allowed.sortedBy { position[it.id] }.mapNotNull { profile ->
-                val link = if (rawline) profile.exportJsonLink() else profile.exportLink().ifEmpty { profile.exportJsonLink() }
-                link.takeIf { it.isNotEmpty() }
-            }
+            val links = exportLinks(ids, rawline).map { it.first }
             if (links.isEmpty()) {
                 host.onUi { snackbar(R.string.managed_action_blocked).show() }
                 return@launchIo
             }
+            host.onUi { copyLinksToClipboard(links) }
+        }
+    }
+
+    private fun showQr(ids: List<Long>, rawline: Boolean) {
+        val sourceGroup = host.groups().firstOrNull { it.id == groupId }
+        if (!app.rawline.mobile.policy.SubscriptionAccessPolicy.canExportServerConfig(sourceGroup)) {
+            host.snackbar(R.string.managed_action_blocked).show()
+            finish()
+            return
+        }
+        finish()
+        host.launchIo {
+            val exported = exportLinks(ids, rawline)
+            if (exported.isEmpty()) {
+                host.onUi { snackbar(R.string.managed_action_blocked).show() }
+                return@launchIo
+            }
+            val links = exported.map { it.first }
+            val payload = links.joinToString("\n")
+            val fits = QRCodeDialog.fits(payload)
             host.onUi {
-                val copied = SagerNet.trySetPrimaryClip(links.joinToString("\n"))
-                snackbar(
-                    if (copied) resources.getQuantityString(R.plurals.profiles_copied, links.size, links.size)
-                    else getString(R.string.action_export_err)
-                ).show()
+                if (fits) {
+                    val names = requireContext().nameList(exported.map { it.second }, limit = 3)
+                    QRCodeDialog(payload, names).showAllowingStateLoss(parentFragmentManager)
+                } else {
+                    snackbar(R.string.qr_too_large)
+                        .setAction(R.string.profiles_copy_links) { copyLinksToClipboard(links) }.show()
+                }
             }
         }
+    }
+
+    private fun exportLinks(ids: List<Long>, rawline: Boolean): List<Pair<String, String>> {
+        val position = ids.withIndex().associate { it.value to it.index }
+        val groupsById = GroupRepo.all().associateBy { it.id }
+        val allowed = app.rawline.mobile.policy.SubscriptionAccessPolicy.filterExportableProfiles(
+            ProfileManager.getProfiles(ids),
+            groupsById::get,
+        )
+        return allowed.sortedBy { position[it.id] }.mapNotNull { profile ->
+            val link = if (rawline) profile.exportJsonLink() else profile.exportLink().ifEmpty { profile.exportJsonLink() }
+            link.takeIf { it.isNotEmpty() }?.let { it to profile.displayName() }
+        }
+    }
+
+    private fun ConfigurationFragment.copyLinksToClipboard(links: List<String>) {
+        val copied = SagerNet.trySetPrimaryClip(links.joinToString("\n"))
+        snackbar(
+            if (copied) resources.getQuantityString(R.plurals.profiles_copied, links.size, links.size)
+            else getString(R.string.action_export_err)
+        ).show()
     }
 }

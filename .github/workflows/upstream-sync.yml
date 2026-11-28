@@ -132,6 +132,11 @@ jobs:
         if: steps.resolve.outputs.up_to_date == 'true'
         run: |
           echo "::notice::Maintained branch '${UPSTREAM_BASE_BRANCH}' already contains upstream ${TARGET_LABEL} (${TARGET_SHA}). No action needed."
+          EXISTING_PR=$(gh pr list --state open --base "${UPSTREAM_BASE_BRANCH}" --head "upstream-sync/conflict" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr close "$EXISTING_PR" --comment "Closed automatically: \`${UPSTREAM_BASE_BRANCH}\` now contains \`${TARGET_LABEL}\` (\`${TARGET_SHA}\`)."
+            git push origin --delete "upstream-sync/conflict" || true
+          fi
         env:
           TARGET_LABEL: ${{ steps.resolve.outputs.target_label }}
           TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
@@ -186,6 +191,16 @@ jobs:
         run: |
           set -euo pipefail
           CONFLICT_BRANCH="upstream-sync/conflict"
+          TITLE="[Upstream Sync Conflict] ${TARGET_LABEL} (${TARGET_SHORT}) into ${UPSTREAM_BASE_BRANCH}"
+          EXISTING_PR=$(gh pr list --state open --base "${UPSTREAM_BASE_BRANCH}" --head "${CONFLICT_BRANCH}" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            EXISTING_BODY=$(gh pr view "$EXISTING_PR" --json body --jq '.body // ""')
+            if printf '%s' "$EXISTING_BODY" | grep -Fq "${TARGET_SHA}" && printf '%s' "$EXISTING_BODY" | grep -Fq "${BASE_SHA}"; then
+              echo "::warning::Conflict PR #${EXISTING_PR} already open for ${TARGET_LABEL} (${TARGET_SHORT}) against ${BASE_SHA}; awaiting manual resolution."
+              exit 0
+            fi
+          fi
+
           git checkout -B "$CONFLICT_BRANCH" "$BASE_SHA"
           cat > .upstream-sync-conflict.md <<EOF
           # Upstream Stable Sync Conflict Report
@@ -214,8 +229,6 @@ jobs:
           git commit -m "chore(upstream): conflict report for ${TARGET_LABEL} (${TARGET_SHORT})"
           git push origin "HEAD:refs/heads/${CONFLICT_BRANCH}" --force-with-lease
 
-          TITLE="[Upstream Sync Conflict] ${TARGET_LABEL} (${TARGET_SHORT}) into ${UPSTREAM_BASE_BRANCH}"
-          EXISTING_PR=$(gh pr list --state open --base "${UPSTREAM_BASE_BRANCH}" --head "${CONFLICT_BRANCH}" --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING_PR" ]; then
             gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file .upstream-sync-conflict.md
             echo "::warning::Updated existing upstream conflict PR #${EXISTING_PR}"

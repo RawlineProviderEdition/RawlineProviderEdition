@@ -89,4 +89,30 @@ object ManagedDatabaseMigration {
             }
         }
     }
+
+    /** Idempotently adds upstream 1.1.7's `profiles.service_checks` column when absent. */
+    fun ensureServiceChecksColumn(db: SupportSQLiteDatabase) {
+        var hasColumn = false
+        db.query("PRAGMA table_info(`profiles`)").use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) {
+                if (nameIdx >= 0 && c.getString(nameIdx) == "service_checks") {
+                    hasColumn = true
+                    break
+                }
+            }
+        }
+        if (!hasColumn) {
+            db.execSQL("ALTER TABLE `profiles` ADD COLUMN `service_checks` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    /**
+     * Reconciles schema 19 -> 20 after both Provider Edition (added `groups.provider_managed`) and upstream
+     * 1.1.7 (added `profiles.service_checks`) independently used schema version 19.
+     */
+    fun migrate19To20(db: SupportSQLiteDatabase) {
+        migrate18To19(db)
+        ensureServiceChecksColumn(db)
+    }
 }

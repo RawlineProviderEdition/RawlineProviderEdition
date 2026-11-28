@@ -91,6 +91,7 @@ object BackupRestore {
         var routeProfiles: SqlTable? = null
         var routeRules: SqlTable? = null
         var settings: LinkedHashMap<String, String>? = null
+        var pinnedProfiles = ""
 
         /** Null when the backup has no markers table (the desktop then clears its markers). */
         var markers: SqlTable? = null
@@ -259,6 +260,28 @@ object BackupRestore {
 
         staged.groups = groups
         staged.profiles = profiles
+        if (bak.tableColumns(GROUPS).any { it.name == "pinned_json" }) {
+            val pins = LinkedHashSet<Long>()
+            bak.rawQuery("SELECT id, pinned_json FROM groups ORDER BY id", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val own = members[cursor.getLong(0)]?.toHashSet() ?: continue
+                    val saved = cursor.getString(1)?.let { JsonInput.parseValue(it) } as? JsonArray ?: continue
+                    saved.map { JsonValues.toInteger(it) }.filterTo(pins) { it in own }
+                }
+            }
+            staged.pinnedProfiles = pins.joinToString(",")
+        } else if (bak.hasTable(SETTINGS)) {
+            val own = members.values.flatten().toHashSet()
+            bak.rawQuery(
+                "SELECT value FROM settings WHERE key IN (?, ?) ORDER BY key",
+                arrayOf(Key.MOBILE_PINNED_PROFILES, "pinned_profiles"),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    staged.pinnedProfiles = cursor.getString(0).orEmpty().split(',')
+                        .mapNotNull(String::toLongOrNull).filter { it in own }.distinct().joinToString(",")
+                }
+            }
+        }
     }
 
     private fun stageRoutes(bak: SQLiteDatabase, main: SupportSQLiteDatabase, staged: Staged, warnings: MutableList<String>) {
@@ -353,7 +376,9 @@ object BackupRestore {
             val db = SagerDatabase.instance.openHelper.writableDatabase
             db.execSQL("PRAGMA defer_foreign_keys = ON")
             val protectedGroupIds = HashSet<Long>()
+            var restoredPinnedProfiles: String? = null
             if (choice.profiles) {
+                val existingPinned = readSetting(db, Key.MOBILE_PINNED_PROFILES)
                 val liveManagedGroups = SqlTable(listOf("id", "url", "display_order"))
                 db.query("SELECT `id`, `url`, `sub_options_json`, `provider_managed`, `display_order` FROM `$GROUPS` ORDER BY `display_order`, `id`").use { c ->
                     while (c.moveToNext()) {
@@ -377,12 +402,26 @@ object BackupRestore {
                     db.execSQL("DELETE FROM `$GROUPS`")
                     insertRows(db, GROUPS, cleanGroups)
                     insertRows(db, PROFILES, cleanProfiles)
+                    val insertedIds = cleanProfiles.index("id").let { idx ->
+                        if (idx < 0) emptySet()
+                        else cleanProfiles.rows.mapNotNull { (it[idx] as? Number)?.toLong() }.toHashSet()
+                    }
+                    restoredPinnedProfiles = ManagedBackupPolicy.mergePinnedProfiles(
+                        existingPinned = existingPinned,
+                        liveManagedProfileIds = emptySet(),
+                        stagedPinned = staged.pinnedProfiles,
+                        remappedProfileIds = emptyMap(),
+                        insertedStagedProfileIds = insertedIds,
+                    )
                 } else {
                     val liveManagedProfiles = SqlTable(listOf("id", "gid"))
+                    val liveManagedProfileIds = HashSet<Long>()
                     val inClause = protectedGroupIds.joinToString(",")
                     db.query("SELECT `id`, `gid` FROM `$PROFILES` WHERE `gid` IN ($inClause)").use { c ->
                         while (c.moveToNext()) {
-                            liveManagedProfiles.rows.add(arrayOf(c.getLong(0), c.getLong(1)))
+                            val pid = c.getLong(0)
+                            liveManagedProfileIds.add(pid)
+                            liveManagedProfiles.rows.add(arrayOf(pid, c.getLong(1)))
                         }
                     }
                     val merged = ManagedBackupPolicy.mergeForRestore(
@@ -403,6 +442,17 @@ object BackupRestore {
                     db.execSQL("DELETE FROM `$GROUPS` WHERE `id` NOT IN ($inClause)")
                     insertRows(db, GROUPS, merged.stagedGroupsToInsert)
                     insertRows(db, PROFILES, merged.stagedProfilesToInsert)
+                    val insertedIds = merged.stagedProfilesToInsert.index("id").let { idx ->
+                        if (idx < 0) emptySet()
+                        else merged.stagedProfilesToInsert.rows.mapNotNull { (it[idx] as? Number)?.toLong() }.toHashSet()
+                    }
+                    restoredPinnedProfiles = ManagedBackupPolicy.mergePinnedProfiles(
+                        existingPinned = existingPinned,
+                        liveManagedProfileIds = liveManagedProfileIds,
+                        stagedPinned = staged.pinnedProfiles,
+                        remappedProfileIds = merged.remappedProfileIds,
+                        insertedStagedProfileIds = insertedIds,
+                    )
                     val maxGroupId = merged.stagedGroupsToInsert.index("id").let { idx ->
                         merged.stagedGroupsToInsert.rows.maxOfOrNull { (it[idx] as? Number)?.toLong() ?: 0L } ?: 0L
                     }
@@ -433,6 +483,7 @@ object BackupRestore {
                 for ((table, value) in staged.counters) raiseSequence(db, table, value)
             }
             if (choice.settings) applySettings(db, staged, fromAndroid)
+            if (choice.profiles) writeSetting(db, Key.MOBILE_PINNED_PROFILES, restoredPinnedProfiles?.ifEmpty { null })
             // Configs.cpp:32-44 initDB: an empty table gets its Default row, with a fresh id.
             if (choice.profiles) SagerDatabase.groupDao.insertDefaultIfEmpty(SagerDatabase.defaultGroupName())
             if (choice.routes && (db.longQuery("SELECT COUNT(*) FROM `$ROUTE_PROFILES` WHERE `is_raw` = 0") ?: 0L) == 0L) {
@@ -473,7 +524,8 @@ object BackupRestore {
      * keys are stored as they are so they go back to the desktop.
      */
     private fun applySettings(db: SupportSQLiteDatabase, staged: Staged, fromAndroid: Boolean) {
-        val kept = if (fromAndroid) SettingsRegistry.DEVICE_LOCAL_KEYS else SettingsRegistry.DEVICE_LOCAL_KEYS + SettingsRegistry.ANDROID_KEYS
+        val kept = SettingsRegistry.DEVICE_LOCAL_KEYS + Key.MOBILE_PINNED_PROFILES +
+            if (fromAndroid) emptySet() else SettingsRegistry.ANDROID_KEYS
         db.execSQL(
             "DELETE FROM `$SETTINGS` WHERE `key` NOT IN (${kept.joinToString(",") { "?" }})",
             kept.toTypedArray<Any?>()
@@ -481,7 +533,7 @@ object BackupRestore {
         db.compileStatement("INSERT OR REPLACE INTO `$SETTINGS` (`key`, `value`) VALUES (?, ?)").use { replace ->
             db.compileStatement("INSERT OR IGNORE INTO `$SETTINGS` (`key`, `value`) VALUES (?, ?)").use { ignore ->
                 for ((key, value) in staged.settings.orEmpty()) {
-                    if (key in SettingsRegistry.DEVICE_LOCAL_KEYS) continue
+                    if (key == Key.MOBILE_PINNED_PROFILES || key in SettingsRegistry.DEVICE_LOCAL_KEYS) continue
                     val statement = if (!fromAndroid && key in SettingsRegistry.ANDROID_KEYS) ignore else replace
                     statement.clearBindings()
                     statement.bindString(1, key)

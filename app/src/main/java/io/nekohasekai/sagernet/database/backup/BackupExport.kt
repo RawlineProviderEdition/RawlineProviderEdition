@@ -66,6 +66,7 @@ object BackupExport {
 
         /** Group id -> member ids in list order. */
         val members = HashMap<Long, MutableList<Long>>()
+        var pinned = emptySet<Long>()
 
         /** (group id, display_order) in tab order. */
         val tabs = ArrayList<Pair<Long, Long>>()
@@ -167,12 +168,25 @@ object BackupExport {
             filtered.members.forEach { (gid, ids) -> s.members[gid] = ids.toMutableList() }
 
             val profileIds = s.members.values.flatten()
+            val exportedProfileIdSet = profileIds.toHashSet()
             val groupIds = s.tabs.map { it.first }
             // Database.cpp keeps entity_ids in every backup; the counters never go below the ids in use.
             s.counters[PROFILES] = maxOf(sequences[PROFILES] ?: 0L, profileIds.maxOrNull() ?: 0L)
             s.counters[GROUPS] = maxOf(sequences[GROUPS] ?: 0L, groupIds.maxOrNull() ?: 0L)
             s.counters[ROUTE_PROFILES] = maxOf(sequences[ROUTE_PROFILES] ?: 0L, routes.maxOfOrNull { it.first } ?: 0L)
 
+            if (selection.profiles) {
+                live.query(
+                    "SELECT value FROM settings WHERE key = ?", arrayOf(Key.MOBILE_PINNED_PROFILES),
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        s.pinned = cursor.getString(0).orEmpty()
+                            .split(',')
+                            .mapNotNull(String::toLongOrNull)
+                            .filterTo(LinkedHashSet()) { it in exportedProfileIdSet }
+                    }
+                }
+            }
             if (selection.routes) {
                 val routeProfiles = copy(ROUTE_PROFILES, "`id`")
                 val routeRules = copy(ROUTE_RULES, "`route_profile_id`, `rule_order`")
@@ -253,11 +267,18 @@ object BackupExport {
         )
         s.groups?.let { groups ->
             val id = groups.index("id")
-            val columns = groups.columns + "profiles_json"
+            val columns = groups.columns + listOf("profiles_json", "pinned_json")
             val rows = groups.rows.map { row ->
                 val members = JsonArray()
-                s.members[row[id] as Long].orEmpty().forEach { members.add(it) }
-                row + members.toCompact()
+                val pinned = JsonArray()
+                s.members[row[id] as Long].orEmpty().forEach {
+                    members.add(it)
+                    if (it in s.pinned) pinned.add(it)
+                }
+                row.copyOf(row.size + 2).apply {
+                    this[row.size] = members.toCompact()
+                    this[row.size + 1] = pinned.toCompact()
+                }
             }
             insertRows(db, GROUPS, columns, rows)
             insertRows(db, GROUPS_ORDER, listOf("group_id", "display_order"), s.tabs.map { arrayOf(it.first, it.second) })

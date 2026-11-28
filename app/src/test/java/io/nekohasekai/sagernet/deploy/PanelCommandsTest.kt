@@ -15,8 +15,8 @@ class PanelCommandsTest {
     private fun plain(command: String) = command.replace("'\"'\"'", "'")
 
     @Test fun envAnswersEveryInstallerQuestion() {
-        val env = PanelCommands.env(server("protocols" to "wdtt,dnstt", "access" to "nginx", "domain" to "Panel.Example.org", "dnsZone" to "t.example.org", "dnsNs" to "ns.example.org"))
-        assertEquals("WDTT_PROTOCOLS='wdtt,dnstt' WDTT_FRONTEND=nginx WDTT_DOMAIN='panel.example.org' WDTT_CERT_EMAIL='' WDTT_DNS_ZONE='t.example.org' WDTT_DNS_NS='ns.example.org'", env)
+        val env = PanelCommands.env(server("protocols" to "wdtt,mrtt,dnstt", "access" to "nginx", "domain" to "Panel.Example.org", "dnsZone" to "t.example.org", "dnsNs" to "ns.example.org"))
+        assertEquals("WDTT_PROTOCOLS='wdtt,mrtt,dnstt' WDTT_FRONTEND=nginx WDTT_DOMAIN='panel.example.org' WDTT_CERT_EMAIL='' WDTT_DNS_ZONE='t.example.org' WDTT_DNS_NS='ns.example.org'", env)
         val local = PanelCommands.env(server("access" to "local"))
         for (name in listOf("WDTT_PROTOCOLS=''", "WDTT_FRONTEND=local", "WDTT_DNS_ZONE=''", "WDTT_DNS_NS=''")) assertTrue(name, local.contains(name))
         assertFalse(local.contains("WDTT_DOMAIN"))
@@ -147,7 +147,9 @@ class PanelCommandsTest {
     @Test fun choicesAreComplete() {
         assertEquals(listOf("combined", "panel", "node"), PanelCommands.roles.map { it.value })
         assertEquals(listOf("nginx", "caddy", "local"), PanelCommands.access.map { it.value })
-        assertEquals(14, PanelCommands.protocols.size)
+        assertEquals(15, PanelCommands.protocols.size)
+        assertEquals(0, PanelCommands.protocols.single { it.id == "mrtt" }.group)
+        assertFalse("mrtt" in PanelCommands.defaultProtocols)
         assertTrue(PanelCommands.access.first { it.value == "local" }.text.contains("Подписки по ссылке в этом режиме не работают"))
         // Production texts: no long dashes.
         for (text in (PanelCommands.roles + PanelCommands.access).flatMap { listOf(it.title, it.text) }) assertFalse(text, text.contains('—'))

@@ -62,8 +62,9 @@ class ManagedDatabaseMigrationTest {
     }
 
     @Test
-    fun migration18To19ExecutesAlterTableBackfillsLegacyAndCorruptAndPreservesExistingManaged() {
-        val columns = mutableListOf("id", "url", "sub_options_json")
+    fun migration18To19And19To20ExecuteAlterTableBackfillAndReconcileServiceChecks() {
+        val groupColumns = mutableListOf("id", "url", "sub_options_json")
+        val profileColumns = mutableListOf("id", "gid", "name")
         data class Row(val id: Long, val url: String, val subOptionsJson: String, var providerManaged: Long)
         val rows = mutableListOf(
             Row(1L, "", "{}", 0L),
@@ -82,9 +83,13 @@ class ManagedDatabaseMigrationTest {
                     "query" -> {
                         val sql = args[0] as String
                         when {
-                            sql.startsWith("PRAGMA table_info") -> fakeCursor(
+                            sql == "PRAGMA table_info(`groups`)" -> fakeCursor(
                                 arrayOf("cid", "name", "type"),
-                                columns.mapIndexed { i, col -> arrayOf<Any?>(i, col, "TEXT") },
+                                groupColumns.mapIndexed { i, col -> arrayOf<Any?>(i, col, "TEXT") },
+                            )
+                            sql == "PRAGMA table_info(`profiles`)" -> fakeCursor(
+                                arrayOf("cid", "name", "type"),
+                                profileColumns.mapIndexed { i, col -> arrayOf<Any?>(i, col, "TEXT") },
                             )
                             sql.startsWith("SELECT `id`, `url`, `sub_options_json`, `provider_managed`") -> fakeCursor(
                                 arrayOf("id", "url", "sub_options_json", "provider_managed"),
@@ -97,7 +102,10 @@ class ManagedDatabaseMigrationTest {
                         val sql = args[0] as String
                         executedSql.add(sql)
                         if (sql.contains("ADD COLUMN `provider_managed`")) {
-                            columns.add("provider_managed")
+                            groupColumns.add("provider_managed")
+                        }
+                        if (sql.contains("ADD COLUMN `service_checks`")) {
+                            profileColumns.add("service_checks")
                         }
                         null
                     }
@@ -128,15 +136,25 @@ class ManagedDatabaseMigrationTest {
         SagerDatabase.MIGRATION_18_19.migrate(db)
 
         assertTrue("Migration must add provider_managed column", executedSql.any { it.contains("ADD COLUMN `provider_managed` INTEGER NOT NULL DEFAULT 0") })
+        assertTrue("Migration must add service_checks column", executedSql.any { it.contains("ADD COLUMN `service_checks` TEXT NOT NULL DEFAULT ''") })
         assertEquals(0L, rows.first { it.id == 1L }.providerManaged)
         assertEquals(0L, rows.first { it.id == 2L }.providerManaged)
         assertEquals(1L, rows.first { it.id == 3L }.providerManaged)
         assertEquals(1L, rows.first { it.id == 4L }.providerManaged)
 
-        // Running migration idempotently when column already exists must NOT fail or downgrade row 3 even if JSON is wiped.
+        // Running 19 -> 20 idempotently when columns already exist must NOT fail or downgrade row 3 even if JSON is wiped.
+        val countBefore = executedSql.size
         rows.first { it.id == 3L }.let { r -> rows[rows.indexOf(r)] = r.copy(subOptionsJson = "{}") }
-        SagerDatabase.MIGRATION_18_19.migrate(db)
+        SagerDatabase.MIGRATION_19_20.migrate(db)
+        assertEquals(countBefore, executedSql.size)
         assertEquals(1L, rows.first { it.id == 3L }.providerManaged)
+
+        // Existing Provider Edition v19 DB (has provider_managed, missing service_checks) adds only service_checks.
+        profileColumns.remove("service_checks")
+        SagerDatabase.MIGRATION_19_20.migrate(db)
+        assertTrue(profileColumns.contains("service_checks"))
+        assertEquals(1, executedSql.count { it.contains("ADD COLUMN `provider_managed`") })
+        assertEquals(2, executedSql.count { it.contains("ADD COLUMN `service_checks`") })
     }
 
     @Test

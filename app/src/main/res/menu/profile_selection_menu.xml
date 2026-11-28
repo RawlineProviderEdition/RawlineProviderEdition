@@ -5,6 +5,10 @@
         android:id="@+id/group_selection_toolbar"
         android:visible="false">
         <item
+            android:id="@+id/action_selection_pin"
+            android:title="@string/qmobile_pin"
+            app:showAsAction="never" />
+        <item
             android:id="@+id/action_selection_test"
             android:icon="@drawable/ic_baseline_speed_24"
             android:title="@string/profiles_test"
@@ -16,6 +20,9 @@
                 <item
                     android:id="@+id/action_selection_test_ip"
                     android:title="@string/profiles_test_ip" />
+                <item
+                    android:id="@+id/action_selection_test_service"
+                    android:title="@string/service_check" />
                 <item
                     android:id="@+id/action_selection_test_speed" android:visible="false"
                     android:title="@string/profiles_test_speed" />
@@ -48,6 +55,19 @@
                     android:title="@string/profiles_copy_share_links" />
                 <item
                     android:id="@+id/action_selection_copy_rawline"
+                    android:title="@string/profiles_copy_rawline_links" />
+            </menu>
+        </item>
+        <item
+            android:id="@+id/action_selection_qr"
+            android:title="@string/share_qr_nfc"
+            app:showAsAction="never">
+            <menu>
+                <item
+                    android:id="@+id/action_selection_qr_links"
+                    android:title="@string/profiles_copy_share_links" />
+                <item
+                    android:id="@+id/action_selection_qr_rawline"
                     android:title="@string/profiles_copy_rawline_links" />
             </menu>
         </item>

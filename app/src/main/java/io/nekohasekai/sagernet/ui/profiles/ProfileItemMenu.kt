@@ -9,6 +9,8 @@ import app.rawline.mobile.SagerNet
 import app.rawline.mobile.bg.test.TestSpec
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
+import app.rawline.mobile.database.GroupSort
+import app.rawline.mobile.database.GroupSortAction
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.database.ProxyGroup
@@ -23,9 +25,11 @@ import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.ktx.startFilesForResult
 import app.rawline.mobile.ui.ConfigurationFragment
 import app.rawline.mobile.ui.MainActivity
+import app.rawline.mobile.ui.PinnedServers
 import app.rawline.mobile.ui.profile.ProfileConfigExport
 import app.rawline.mobile.ui.profile.ProfileSettingsActivity
 import app.rawline.mobile.ui.profile.profileSettingsIntent
+import app.rawline.mobile.ui.test.ServiceCheckDialog
 import app.rawline.mobile.widget.QRCodeDialog
 
 /** The actions of one profile row: edit, share, the ⋮ menu (tests, resolve, clearing results / traffic, move up/down on TV, delete). */
@@ -65,10 +69,21 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
         val popup = PopupMenu(anchor.context, anchor)
         popup.menuInflater.inflate(R.menu.double_column_item_menu, popup.menu)
         val menu = popup.menu
-        val pinned = profile.id in app.rawline.mobile.ui.PinnedServers.ids()
+        if (profile.serviceChecks.isNotEmpty()) {
+            menu.add(R.string.service_check_results).setOnMenuItemClickListener {
+                host.launchIo {
+                    val stored = ProfileManager.getProfile(profile.id) ?: return@launchIo
+                    if (stored.serviceChecks.isNotEmpty()) host.onUi {
+                        ServiceCheckDialog.show(requireContext(), stored.displayName(), stored.serviceChecks)
+                    }
+                }
+                true
+            }
+        }
+        val pinned = profile.id in PinnedServers.ids()
         menu.add(if (pinned) R.string.qmobile_unpin else R.string.qmobile_pin).setOnMenuItemClickListener {
-            app.rawline.mobile.ui.PinnedServers.toggle(profile.id)
-            host.launchIo { app.rawline.mobile.database.GroupRepo.postReload(profile.groupId) }
+            PinnedServers.toggle(profile.id)
+            host.launchIo { GroupRepo.postReload(profile.groupId) }
             true
         }
         menu.add(R.string.connection_test_clear_results).setOnMenuItemClickListener {
@@ -96,13 +111,16 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
         // TV only, where a D-pad cannot drag; a filtered list says nothing about the stored order
         val index = adapter.memberIds.indexOf(profile.id)
         val movable = SagerNet.isTv && !adapter.isFiltered && index >= 0
+        fun canMove(step: Int) = index >= 0 && adapter.memberIds.getOrNull(index + step)?.let {
+            PinnedServers.sameSection(profile.id, it)
+        } == true
         menu.findItem(R.id.action_move_up).apply {
             isVisible = movable
-            isEnabled = index > 0
+            isEnabled = canMove(-1)
         }
         menu.findItem(R.id.action_move_down).apply {
             isVisible = movable
-            isEnabled = index in 0 until adapter.memberIds.size - 1
+            isEnabled = canMove(1)
         }
         menu.findItem(R.id.action_delete).isEnabled = !host.isStartedProfile(profile.id)
         val address = profile.outbound.getAddress()
@@ -117,6 +135,7 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
                 R.id.action_test_url -> test(profile, TestSpec.KIND_URL)
                 R.id.action_test_ip -> test(profile, TestSpec.KIND_IP)
                 R.id.action_test_speed -> test(profile, TestSpec.KIND_SPEED)
+                R.id.action_test_service -> ProfileTests.startServiceProfiles(host, listOf(profile.id), profile.groupId)
                 R.id.action_resolve_domain -> resolve(profile)
                 R.id.action_clear_test_results -> clearTestResults(profile)
                 R.id.action_clear_traffic_statistics -> clearTraffic(profile, adapter)
@@ -173,12 +192,14 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
     private fun move(profile: ProxyEntity, step: Int) {
         val groupId = profile.groupId
         host.launchIo {
-            val ids = ProfileManager.memberIds(groupId)
+            val ids = PinnedServers.first(ProfileManager.memberIds(groupId)) { it }.toMutableList()
             val from = ids.indexOf(profile.id)
             val to = from + step
             if (from < 0 || to !in ids.indices) return@launchIo
-            // EmplaceProfile lands a downward move on its target; moving up is the upper neighbour moving down
-            if (step > 0) ProfileManager.emplace(groupId, from, to) else ProfileManager.emplace(groupId, to, from)
+            if (!PinnedServers.sameSection(profile.id, ids[to])) return@launchIo
+            java.util.Collections.swap(ids, from, to)
+            GroupSort.setSort(groupId, GroupSortAction())
+            ProfileManager.setOrder(groupId, ids)
         }
     }
 
@@ -204,6 +225,8 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
         }
         val popup = PopupMenu(anchor.context, anchor)
         popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
+        popup.menu.findItem(R.id.action_wireguard_export).isVisible =
+            (profile.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.exportWireGuardConf() != null
         // a chain has no link of its own, only the config it starts (bf89f273)
         if (profile.isChain()) {
             popup.menu.removeItem(R.id.action_group_qr)
@@ -221,6 +244,7 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
                     R.id.action_universal_clipboard -> copy(profile.exportJsonLink())
                     R.id.action_config_export_clipboard -> exportConfiguration(profile, toFile = false)
                     R.id.action_config_export_file -> exportConfiguration(profile, toFile = true)
+                    R.id.action_wireguard_export -> (host.requireActivity() as app.rawline.mobile.ui.MainActivity).exportWireGuard(profile.id)
                     else -> return@setOnMenuItemClickListener false
                 }
             } catch (e: Exception) {

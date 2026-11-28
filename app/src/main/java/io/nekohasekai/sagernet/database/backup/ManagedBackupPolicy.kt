@@ -281,4 +281,32 @@ internal object ManagedBackupPolicy {
             }
         }
     }
+
+    /**
+     * Merges pinned profile IDs across restore: keeps pinned IDs belonging to preserved live managed profiles,
+     * remaps staged pinned IDs when colliding IDs moved, and drops IDs that were stripped from the backup.
+     */
+    fun mergePinnedProfiles(
+        existingPinned: String?,
+        liveManagedProfileIds: Set<Long>,
+        stagedPinned: String?,
+        remappedProfileIds: Map<Long, Long>,
+        insertedStagedProfileIds: Set<Long>,
+    ): String {
+        val merged = LinkedHashSet<Long>()
+        if (liveManagedProfileIds.isNotEmpty() && !existingPinned.isNullOrBlank()) {
+            for (token in existingPinned.split(',')) {
+                val id = token.trim().toLongOrNull() ?: continue
+                if (id in liveManagedProfileIds) merged.add(id)
+            }
+        }
+        if (!stagedPinned.isNullOrBlank()) {
+            for (token in stagedPinned.split(',')) {
+                val old = token.trim().toLongOrNull() ?: continue
+                val target = remappedProfileIds[old] ?: old
+                if (target in insertedStagedProfileIds) merged.add(target)
+            }
+        }
+        return merged.joinToString(",")
+    }
 }

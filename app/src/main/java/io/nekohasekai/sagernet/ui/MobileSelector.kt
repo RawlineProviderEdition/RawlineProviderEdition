@@ -16,13 +16,9 @@ object MobileSelector {
     fun showAt(anchor: android.view.View, labels: List<CharSequence>, selected: Int, enabled: (Int) -> Boolean = { true }, onSelect: (Int) -> Unit) {
         val context = anchor.context
         fun dp(n: Int) = (n * context.resources.displayMetrics.density).toInt()
-        val list = ListView(context).apply {
+        val list = ListView(MobilePalette.scrollContext(context)).apply {
             divider = null
-            isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
-            scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_INSET
-            setPadding(0,dp(10),dp(8),dp(10))
-            clipToPadding = true
+            MobilePalette.showScrollIndicator(this)
             adapter = object : ArrayAdapter<CharSequence>(context, android.R.layout.simple_list_item_1, labels) {
                 override fun isEnabled(position: Int) = enabled(position)
                 override fun areAllItemsEnabled() = false
@@ -43,12 +39,15 @@ object MobileSelector {
                 setColor(MobilePalette.solid); cornerRadius = dp(MobilePalette.cardDp).toFloat()
                 setStroke(1, MobilePalette.outline)
         }
-        list.background = background
-        list.clipToOutline = true
         // A rounded pill inside the rounded list, as the menus light their rows; the stock selector is a square.
         list.selector = androidx.core.content.ContextCompat.getDrawable(anchor.context, app.rawline.mobile.R.drawable.bg_popup_item)
         list.setDrawSelectorOnTop(false)
-        val popup = PopupWindow(list, minOf((anchor.width - dp(24)).coerceAtLeast(dp(120)), dp(300)), minOf(labels.size,4) * dp(48) + dp(20), true).apply {
+        val popup = PopupWindow(
+            MobilePalette.insetPopupScroller(list),
+            minOf((anchor.width - dp(24)).coerceAtLeast(dp(120)), dp(300)),
+            minOf(labels.size, 4) * dp(48) + dp(2 * MobilePalette.popupScrollVerticalInsetDp),
+            true,
+        ).apply {
             setBackgroundDrawable(background)
             elevation = dp(8).toFloat()
             isOutsideTouchable = true
@@ -83,7 +82,9 @@ object MobileSelector {
                 MobileFeedback.apply(this);setOnClickListener { dialog.dismiss();onSelect(index) }
             },LinearLayout.LayoutParams(-1,dp(48)))
         }
-        body.addView(ScrollView(context).apply { isVerticalScrollBarEnabled=false;addView(choices) },LinearLayout.LayoutParams(-1, minOf(labels.size*dp(48),(context.resources.displayMetrics.heightPixels*.55).toInt())))
+        body.addView(ScrollView(MobilePalette.scrollContext(context)).apply {
+            addView(choices)
+        }, LinearLayout.LayoutParams(-1, minOf(labels.size * dp(48), (context.resources.displayMetrics.heightPixels * .55).toInt())))
         dialog.setContentView(body);dialog.show()
     }
 }

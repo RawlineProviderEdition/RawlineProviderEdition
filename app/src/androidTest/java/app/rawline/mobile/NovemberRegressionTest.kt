@@ -3,8 +3,11 @@ package app.rawline.mobile
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +16,10 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rawline.mobile.bg.proto.CoreConfigs
+import app.rawline.mobile.bg.proto.SpeedTestSnapshot
+import app.rawline.mobile.aidl.ITestSessionCallback
+import app.rawline.mobile.bg.test.TestEngine
+import app.rawline.mobile.bg.test.TestSpec
 import app.rawline.mobile.bg.carrier.CarrierKind
 import app.rawline.mobile.bg.carrier.CarrierProcess
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
@@ -21,18 +28,25 @@ import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SagerDatabase
+import app.rawline.mobile.database.backup.BackupExport
+import app.rawline.mobile.database.backup.BackupRestore
+import app.rawline.mobile.database.backup.RwlBackup
 import app.rawline.mobile.outbound.config.ProfileProvider
 import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.types.DnsTunnel
 import app.rawline.mobile.outbound.types.WireGuard
 import app.rawline.mobile.outbound.types.Socks
+import app.rawline.mobile.outbound.types.AutoSelector
+import app.rawline.mobile.route.RouteProfile
 import app.rawline.mobile.ui.MainActivity
+import app.rawline.mobile.ui.PinnedServers
 import app.rawline.mobile.utils.Theme
 import app.rawline.mobile.ui.MobileFeedback
 import app.rawline.mobile.ui.MobileReorder
 import app.rawline.mobile.ui.MobileSubscriptionSwipe
 import app.rawline.mobile.ui.MobileHomeLayout
+import app.rawline.mobile.ui.MobileOrbArtwork
 import app.rawline.mobile.bg.carrier.CarrierUiRequests
 import android.view.MotionEvent
 import android.os.SystemClock
@@ -41,6 +55,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -48,6 +65,148 @@ import java.net.ServerSocket
 @RunWith(AndroidJUnit4::class)
 class NovemberRegressionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun pinningSelectedProfilesPreservesOtherPinsAndGroupOrder() {
+        val previous = DataStore.mobilePinnedProfiles
+        try {
+            DataStore.mobilePinnedProfiles = "10,30"
+            val profiles = listOf(40L, 30L, 20L, 10L)
+            PinnedServers.toggle(listOf(10L, 20L))
+            assertEquals(listOf(30L, 20L, 10L, 40L), PinnedServers.first(profiles) { it })
+            assertTrue(PinnedServers.sameSection(10L, 30L))
+            assertFalse(PinnedServers.sameSection(10L, 40L))
+
+            PinnedServers.toggle(listOf(10L, 20L))
+            assertEquals(setOf(30L), PinnedServers.ids())
+            assertEquals(listOf(30L, 40L, 20L, 10L), PinnedServers.first(profiles) { it })
+        } finally {
+            DataStore.mobilePinnedProfiles = previous
+        }
+    }
+
+    @Test fun profilesOnlyBackupCarriesPinsWithoutSettings() {
+        val group = ProxyGroup(name = "Pinned backup regression")
+        group.id = SagerDatabase.groupDao.insert(group)
+        val previousPins = DataStore.mobilePinnedProfiles
+        val snapshot = File.createTempFile("pins", ".db", instrumentation.targetContext.cacheDir)
+        try {
+            val profile = ProxyEntity(groupId = group.id).putOutbound(Socks().apply {
+                name = "Pinned server"
+                server = "192.0.2.1"
+                serverPort = 1080
+            })
+            profile.id = SagerDatabase.proxyDao.addProxy(profile)
+            DataStore.mobilePinnedProfiles = profile.id.toString()
+            val output = ByteArrayOutputStream()
+            BackupExport.write(BackupExport.Selection(profiles = true, routes = false, settings = false), output)
+            val backup = RwlBackup.read(output.toByteArray().inputStream(), snapshot)
+            assertFalse(backup.parts.settings)
+            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+                database.rawQuery("SELECT pinned_json FROM groups WHERE id = ?", arrayOf(group.id.toString())).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("[${profile.id}]", it.getString(0))
+                }
+            }
+        } finally {
+            DataStore.mobilePinnedProfiles = previousPins
+            SagerDatabase.groupDao.deleteById(group.id)
+            snapshot.delete()
+        }
+    }
+
+    @Test fun restoredAutoSelectorBuildsWithItsTrackedProfiles() {
+        val members = ProxyGroup(name = "Restored selector members")
+        members.id = SagerDatabase.groupDao.insert(members)
+        val selectors = ProxyGroup(name = "Restored selectors")
+        selectors.id = SagerDatabase.groupDao.insert(selectors)
+        val profiles = SagerDatabase.proxyDao
+        try {
+            val member = ProxyEntity(groupId = members.id).putOutbound(Socks().apply {
+                name = "Restored SOCKS candidate"
+                server = "192.0.2.1"
+                serverPort = 1080
+            })
+            member.id = profiles.addProxy(member)
+            val selector = ProxyEntity(groupId = selectors.id).putOutbound(AutoSelector().apply {
+                name = "Restored selector"
+                gids.add(members.id)
+            })
+            selector.id = profiles.addProxy(selector)
+
+            val snapshot = ByteArrayOutputStream()
+            BackupExport.write(BackupExport.Selection(profiles = true, routes = true, settings = false), snapshot)
+            profiles.deleteByIds(listOf(selector.id, member.id))
+            SagerDatabase.groupDao.deleteById(members.id)
+            assertNull(profiles.getById(selector.id))
+
+            val restored = BackupRestore.load(snapshot.toByteArray().inputStream())
+            BackupRestore.restore(restored, BackupRestore.Choice(profiles = true, routes = true, settings = false))
+            val restoredSelector = requireNotNull(profiles.getById(selector.id))
+            val config = CoreConfigs.buildMain(restoredSelector, deferRuleSets = true, route = RouteProfile.defaultProfile())
+            assertNull("Could not build the restored selector", config.error)
+            assertEquals(listOf(member.id), config.autoSelector?.memberIds)
+        } finally {
+            SagerDatabase.groupDao.deleteById(selectors.id)
+            SagerDatabase.groupDao.deleteById(members.id)
+        }
+    }
+
+    @Test fun cancellingAJustStartedProbeReleasesTheTestSession() = runBlocking {
+        val callback = object : ITestSessionCallback.Stub() {
+            override fun onStarted(session: Int, kind: Int, total: Int) = Unit
+            override fun onUrlResult(profileId: Long, latency: Int, error: String?) = Unit
+            override fun onIpResult(profileId: Long, ip: String?, country: String?, error: String?) = Unit
+            override fun onSpeedProgress(snapshot: SpeedTestSnapshot?) = Unit
+            override fun onSpeedResult(profileId: Long, dl: String?, ul: String?, latency: Int, country: String?, error: String?) = Unit
+            override fun onServiceResult(profileId: Long, error: String?) = Unit
+            override fun onDone(session: Int, cancelled: Boolean) = Unit
+        }
+        val spec = TestSpec(TestSpec.KIND_URL)
+        repeat(32) {
+            withTimeout(5_000) {
+                while (TestEngine.start(spec, callback) < 0) yield()
+                TestEngine.stopAndJoin()
+                while (TestEngine.runningSession() != 0) yield()
+            }
+        }
+    }
+
+    @Test fun dockCaptionWrappingDoesNotOscillateWhenItsHeightChanges() {
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val density = context.resources.displayMetrics.density
+            val width = (320 * density).toInt()
+            val group = "Subscription"
+            val server = "Amsterdam 01"
+            val measure = Paint().apply {
+                textSize = 12f * density
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.geologica)
+            }
+            val combinedWidth = measure.measureText("$group  ·  $server")
+            val changes = mutableListOf<Int>()
+            val artwork = MobileOrbArtwork(context, "Tap to connect").apply {
+                discSize = (160 * density).toInt()
+                groupText = group
+                serverText = server
+                textRoom = (combinedWidth - density) / .94f
+                linesChanged = { changes.add(it) }
+            }
+            val bitmap = Bitmap.createBitmap(width, (200 * density).toInt(), Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                for (height in listOf(176, 192, 176, 192)) {
+                    artwork.setBounds(0, 0, width, (height * density).toInt())
+                    artwork.draw(canvas)
+                }
+                assertEquals(listOf(2), changes)
+                artwork.textRoom = (combinedWidth + density) / .94f
+                artwork.draw(canvas)
+                assertEquals(listOf(2, 1), changes)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
 
     @Test fun autoSelectorFilterFitsTheFullRussianLabelInEveryPalette() {
         val context = instrumentation.targetContext
@@ -269,24 +428,58 @@ class NovemberRegressionTest {
         }
     }
 
-    @Test fun freeTurnLocalhostCaptchaOpensAVisibleSheet() {
+    @Test fun freeTurnLocalhostCaptchaRendersItsPageInTheVisibleSheet() {
         val context = instrumentation.targetContext
-        val activity = instrumentation.startActivitySync(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val id = UUID.randomUUID().toString()
         try {
-            instrumentation.waitForIdleSync()
-            assertTrue(CarrierUiRequests.post(id,"http://localhost:9/",client="freeturn"))
-            val deadline = SystemClock.uptimeMillis()+10_000
-            var shown = false
-            while (!shown && SystemClock.uptimeMillis()<deadline) {
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                shown = root?.findAccessibilityNodeInfosByText("VK · Captcha")?.isNotEmpty() == true
-                if (!shown) Thread.sleep(50)
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 12_000
+                val rendered = java.util.concurrent.CompletableFuture<Unit>()
+                val responder = Thread {
+                    runCatching {
+                        while (!rendered.isDone) server.accept().use connection@ { socket ->
+                            socket.soTimeout = 5_000
+                            val input = socket.getInputStream().bufferedReader()
+                            val request = input.readLine()?.split(' ')?.getOrNull(1) ?: return@connection
+                            while (!input.readLine().isNullOrEmpty()) Unit
+                            val body = when (request) {
+                                "/challenge" -> """
+                                    <!doctype html><h1 id="challenge">FreeTurn manual challenge fixture</h1>
+                                    <script>
+                                    if (document.getElementById('challenge').getBoundingClientRect().width > 0) {
+                                      fetch('/rendered');
+                                    }
+                                    </script>
+                                """.trimIndent().toByteArray()
+                                else -> ByteArray(0)
+                            }
+                            val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                            socket.getOutputStream().apply { write(headers.toByteArray()); write(body); flush() }
+                            if (request == "/rendered") rendered.complete(Unit)
+                        }
+                    }.onFailure { rendered.completeExceptionally(it) }
+                }.apply { isDaemon = true }
+                responder.start()
+
+                instrumentation.waitForIdleSync()
+                assertTrue(CarrierUiRequests.post(id, "http://localhost:${server.localPort}/challenge", client = "freeturn"))
+                rendered.get(15, java.util.concurrent.TimeUnit.SECONDS)
+                val deadline = SystemClock.uptimeMillis() + 10_000
+                var shown = false
+                while (!shown && SystemClock.uptimeMillis() < deadline) {
+                    val root = instrumentation.uiAutomation.rootInActiveWindow
+                    shown = root?.findAccessibilityNodeInfosByText("VK · Captcha")?.isNotEmpty() == true
+                    if (!shown) Thread.sleep(50)
+                }
+                assertTrue("FreeTurn rendered the page without opening the visible sheet", shown)
             }
-            assertTrue("FreeTurn localhost captcha sheet was discarded",shown)
         } finally {
             CarrierUiRequests.clear(id)
-            context.sendBroadcast(Intent(context.packageName+".CAPTCHA_CLOSE").setPackage(context.packageName).putExtra("id",id),context.packageName+".SERVICE")
+            context.sendBroadcast(Intent(context.packageName + ".CAPTCHA_CLOSE").setPackage(context.packageName)
+                .putExtra("id", id), context.packageName + ".SERVICE")
             instrumentation.runOnMainSync { activity.finish() }
         }
     }
@@ -524,8 +717,12 @@ class NovemberRegressionTest {
         profile.id = SagerDatabase.proxyDao.addProxy(profile)
         try {
             val type = CoreConfigs::class.java.declaredClasses.single { it.simpleName == "DatabaseProfiles" }
-            val constructor = type.getDeclaredConstructor(JsonObject::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
-            val profiles = constructor.newInstance(JsonObject(), false) as ProfileProvider
+            val constructor = type.getDeclaredConstructor(
+                JsonObject::class.java,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }
+            val profiles = constructor.newInstance(JsonObject(), false, false) as ProfileProvider
             assertEquals(654321L to 123456L, profiles.groupProxies(profile.id))
             assertEquals(-1L to -1L, profiles.groupProxies(-1L))
         } finally {
