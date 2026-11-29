@@ -382,6 +382,75 @@ class IncyAutoroutingTest {
     }
 
     @Test
+    fun geoAssetValidationStampSkipsRedundantReparseAndInvalidatesOnChange() {
+        val target = File(tempFolder.root, "geosite.dat")
+        var validateCalls = 0
+        var fetchCalls = 0
+        val url = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat"
+
+        // Initial download validates temp once and writes the validation stamp.
+        ProviderGeoAssets.downloadAndInstall(
+            address = url,
+            target = target,
+            force = false,
+            transport = {
+                fetchCalls++
+                IncyAutoroutingFetcher.HttpResponse(code = 200, body = "VALID_GEOSITE_V1".toByteArray())
+            },
+            validateFile = { f ->
+                validateCalls++
+                check(f.readText().startsWith("VALID_GEOSITE"))
+            },
+            resolveHost = PUBLIC_DNS,
+        )
+        assertEquals(1, fetchCalls)
+        assertEquals(1, validateCalls)
+
+        // Subsequent warm connect hits in-memory stamp: zero downloads, zero re-parses.
+        ProviderGeoAssets.downloadAndInstall(
+            address = url,
+            target = target,
+            force = false,
+            transport = { error("Should not download fresh cached geo file") },
+            validateFile = { validateCalls++ },
+            resolveHost = PUBLIC_DNS,
+        )
+        assertEquals(1, validateCalls)
+
+        // Cold process restart (memory cleared) hits on-disk .valid stamp: zero re-parses.
+        ProviderGeoAssets.clearValidationMemoryForTest()
+        ProviderGeoAssets.downloadAndInstall(
+            address = url,
+            target = target,
+            force = false,
+            transport = { error("Should not download fresh cached geo file after restart") },
+            validateFile = { validateCalls++ },
+            resolveHost = PUBLIC_DNS,
+        )
+        assertEquals(1, validateCalls)
+
+        // External corruption/modification invalidates stamp and forces full re-validation + recovery download.
+        target.writeBytes("CORRUPT".toByteArray())
+        ProviderGeoAssets.downloadAndInstall(
+            address = url,
+            target = target,
+            force = false,
+            transport = {
+                fetchCalls++
+                IncyAutoroutingFetcher.HttpResponse(code = 200, body = "VALID_GEOSITE_V2".toByteArray())
+            },
+            validateFile = { f ->
+                validateCalls++
+                check(f.readText().startsWith("VALID_GEOSITE"))
+            },
+            resolveHost = PUBLIC_DNS,
+        )
+        assertEquals(2, fetchCalls)
+        assertEquals(3, validateCalls) // 1 failed validation on CORRUPT + 1 validation on downloaded V2
+        assertEquals("VALID_GEOSITE_V2", target.readText())
+    }
+
+    @Test
     fun refreshUpdatesExistingProfileByIncyIdWithoutDuplicatesEvenWhenNameChanges() {
         val options = SubscriptionOptions(managedByProvider = true, hideUrlAccepted = true)
         val initialDoc = ProviderRouting.parseIncyAutoroutingJson(EXACT_INCY_JSON)

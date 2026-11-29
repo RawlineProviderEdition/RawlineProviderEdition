@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 
 object ProviderGeoAssets {
     private const val MAX_GEO_BYTES = 256L * 1024 * 1024
+    private val validatedStamps = java.util.concurrent.ConcurrentHashMap<String, String>()
     data class Status(val file: String = "", val bytes: Long = 0, val total: Long = 0, val error: String = "", val complete: Boolean = false)
     val states = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Status>>(emptyMap())
     private val expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -124,6 +125,53 @@ object ProviderGeoAssets {
             if (installed.isFile && own.any { it.length() == installed.length() && fileDigest(it).contentEquals(fileDigest(installed)) }) installed.delete()
         }
     }
+    private fun stampFile(target: File): File = File(target.parentFile, "${target.name}.valid")
+
+    private fun fileSignature(target: File): String = "${target.length()}:${target.lastModified()}"
+
+    internal fun clearValidationMemoryForTest() {
+        validatedStamps.clear()
+    }
+
+    internal fun recordValidated(target: File) {
+        val sig = fileSignature(target)
+        validatedStamps[target.absolutePath] = sig
+        runCatching { stampFile(target).writeText(sig) }
+    }
+
+    private fun clearValidated(target: File) {
+        validatedStamps.remove(target.absolutePath)
+        runCatching { stampFile(target).delete() }
+    }
+
+    /**
+     * Checks whether [target] is an already-validated cached geo file whose `(size, lastModified)` signature has not
+     * changed since [validateFile] last succeeded. Falls back to running [validateFile] whenever the stamp is absent
+     * or mismatched (e.g., first check after upgrade or external modification).
+     */
+    internal fun isCachedGeoValid(
+        target: File,
+        maxBytes: Long = MAX_GEO_BYTES,
+        validateFile: (File) -> Unit,
+    ): Boolean {
+        if (!target.isFile || target.length() !in 1..maxBytes) return false
+        val sig = fileSignature(target)
+        val key = target.absolutePath
+        if (validatedStamps[key] == sig) return true
+        val diskStamp = runCatching { stampFile(target).takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
+        if (diskStamp == sig) {
+            validatedStamps[key] = sig
+            return true
+        }
+        return if (runCatching { validateFile(target) }.isSuccess) {
+            recordValidated(target)
+            true
+        } else {
+            clearValidated(target)
+            false
+        }
+    }
+
     /**
      * Pure, JVM-testable atomic download + validation + replacement helper:
      * - Enforces HTTPS-only and manual safe redirect hops (rejecting HTTP downgrades & private/loopback IPs).
@@ -139,7 +187,7 @@ object ProviderGeoAssets {
         resolveHost: (String) -> List<java.net.InetAddress> = { java.net.InetAddress.getAllByName(it).toList() },
         maxBytes: Long = MAX_GEO_BYTES,
     ): File {
-        val cachedValid = target.isFile && target.length() in 1..maxBytes && runCatching { validateFile(target) }.isSuccess
+        val cachedValid = !force && isCachedGeoValid(target, maxBytes, validateFile)
         if (!force && cachedValid && System.currentTimeMillis() - target.lastModified() < 7 * 86400000L) return target
         var currentUri = IncyAutoroutingFetcher.validateRemoteHttpsUrl(address, resolveHost)
         target.parentFile?.mkdirs()
@@ -165,6 +213,7 @@ object ProviderGeoAssets {
             }
             validateFile(temp)
             check(temp.renameTo(target)) { "Cannot save geo file" }
+            recordValidated(target)
             return target
         } catch (error: Exception) {
             if (force || !cachedValid) throw error
@@ -176,7 +225,7 @@ object ProviderGeoAssets {
 
     private fun download(gid: Long, document: JsonObject, kind: String, force: Boolean): File {
         val source = file(document,kind)
-        val cachedValid = source.isFile && source.length() in 1..MAX_GEO_BYTES && runCatching { Mobile.validateGeoFile(source.absolutePath) }.isSuccess
+        val cachedValid = !force && isCachedGeoValid(source, MAX_GEO_BYTES) { Mobile.validateGeoFile(it.absolutePath) }
         if (!force && cachedValid && System.currentTimeMillis() - source.lastModified() < 7 * 86400000L) return source
         val address = url(document,kind)
         val viaProxy = serviceConnected()
@@ -225,6 +274,7 @@ object ProviderGeoAssets {
             }
             Mobile.validateGeoFile(temp.absolutePath)
             check(temp.renameTo(source)) { "Cannot save geo file" }
+            recordValidated(source)
             return source
         } catch (error: Exception) {
             // An older copy beats a failed start: the network that refuses the download may be the reason to reconnect.
@@ -238,6 +288,7 @@ object ProviderGeoAssets {
         val entries = catalog.names().map { it to catalog.urlOf(it)!! }.toMutableList()
         val dir = File(app.filesDir, "provider-geodata")
         if (!localOnly) dir.mkdirs()
+        val resolvedSources = HashMap<String, File>(2)
         for (rule in profile.rules) {
             for (i in rule.rule_set.indices) {
                 val selector = rule.rule_set[i]
@@ -247,7 +298,9 @@ object ProviderGeoAssets {
                     "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$kind.dat"
                 }
                 IncyAutoroutingFetcher.parseAndValidateScheme(url)
-                val source = if (localOnly) file(document, kind) else download(0, document, kind, false)
+                val source = resolvedSources.getOrPut(kind) {
+                    if (localOnly) file(document, kind) else download(0, document, kind, false)
+                }
                 val key = digest("$url/$selector/${source.lastModified()}")
                 val converted = File(dir, "$key.srs")
                 val tag = "provider-$key"
