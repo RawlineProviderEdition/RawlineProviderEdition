@@ -245,7 +245,8 @@ class AppManagerActivity : ThemedActivity() {
     private val proxiedUids = SparseBooleanArray()
     private val extraSelected = LinkedHashSet<String>()
     private var selectionLoaded = false
-    private var managedLocked = false
+    private var managedStateLoaded = false
+    private var managedLocked = true
     private var loader: Job? = null
     private var apps = emptyList<ProxiedApp>()
     private val appsAdapter = AppsAdapter()
@@ -306,14 +307,16 @@ class AppManagerActivity : ThemedActivity() {
             loading.crossFadeFrom(binding.list)
             val adapter = binding.list.adapter as AppsAdapter
             withContext(Dispatchers.IO) { adapter.reload() }
+            managedStateLoaded = true
+            val modeButtons = listOf(binding.appProxyModeDisable, binding.appProxyModeOn, binding.appProxyModeBypass)
             if (managedLocked) {
                 val modeIds = listOf(R.id.appProxyModeDisable, R.id.appProxyModeOn, R.id.appProxyModeBypass)
                 binding.bypassGroup.check(modeIds[mode.coerceIn(0, 2)])
-                listOf(binding.appProxyModeDisable, binding.appProxyModeOn, binding.appProxyModeBypass).forEach {
-                    it.isEnabled = false
-                }
+                modeButtons.forEach { it.isEnabled = false }
                 binding.appModeSummary.setText(R.string.managed_by_provider)
                 supportActionBar?.subtitle = getString(R.string.managed_by_provider)
+            } else {
+                modeButtons.forEach { it.isEnabled = true }
             }
             if (storedSelection == null) storedSelection = selectionText()
             invalidateOptionsMenu()
@@ -391,6 +394,7 @@ class AppManagerActivity : ThemedActivity() {
         binding.appModeCard.strokeWidth = 0
         binding.appModeCard.radius = MobilePalette.cardDp * resources.displayMetrics.density
         listOf(binding.appProxyModeDisable, binding.appProxyModeOn, binding.appProxyModeBypass).forEach {
+            it.isEnabled = false
             it.setTextColor(MobilePalette.text)
             it.buttonTintList = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(MobilePalette.accent(this), MobilePalette.muted))
@@ -431,15 +435,14 @@ class AppManagerActivity : ThemedActivity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.action_apply)?.isVisible = dirty()
-        if (managedLocked) {
-            listOf(
-                R.id.action_invert_selections,
-                R.id.action_clear_selections,
-                R.id.action_add_package,
-                R.id.action_export_clipboard,
-                R.id.action_import_clipboard,
-            ).forEach { menu.findItem(it)?.isVisible = false }
-        }
+        val hideEditActions = !managedStateLoaded || managedLocked
+        listOf(
+            R.id.action_invert_selections,
+            R.id.action_clear_selections,
+            R.id.action_add_package,
+            R.id.action_export_clipboard,
+            R.id.action_import_clipboard,
+        ).forEach { menu.findItem(it)?.isVisible = !hideEditActions }
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -451,6 +454,7 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (!managedStateLoaded) return true
         if (managedLocked) {
             Snackbar.make(binding.list, R.string.managed_by_provider, Snackbar.LENGTH_SHORT).show()
             return true

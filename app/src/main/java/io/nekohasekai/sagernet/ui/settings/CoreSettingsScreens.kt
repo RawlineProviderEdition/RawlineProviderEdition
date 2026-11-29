@@ -269,6 +269,10 @@ class TestingSettingsFragment : SettingsScreenFragment(R.xml.settings_testing) {
  * certificate defaults and the NTP client.
  */
 class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined) {
+    private val coreGate = ManagedPreferenceGate()
+    private var coreLockJob: kotlinx.coroutines.Job? = null
+    private var syncClashUi: (() -> Unit)? = null
+    private var syncApiUi: (() -> Unit)? = null
 
     // After the write, so the sort reads the new value: Type/Security keys depend on skip_cert (desktop 6906912f).
     private val skipCertListener = object : OnPreferenceDataStoreChangeListener {
@@ -351,6 +355,7 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         bindApiDashboard()
         bindNtp()
         pref<Preference>(KEY_DIAGNOSTICS).setOnPreferenceClickListener {
+            if (coreGate.isLocked) return@setOnPreferenceClickListener true
             CoreDiagnosticsDialog.confirm(requireActivity())
             true
         }
@@ -379,40 +384,52 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
     }
 
     private fun applyManagedSecurityLocks() {
-        lifecycleScope.launch {
-            val managed = withContext(Dispatchers.IO) {
-                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
-                    .firstOrNull { it > 0L }
-                    ?.let { ProfileManager.getProfile(it)?.groupId }
-                    ?: DataStore.currentGroupId()
-                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
-                SubscriptionAccessPolicy.isManaged(activeGroup)
-            }
-            if (!isAdded || !managed) return@launch
-            val label = getString(R.string.managed_by_provider)
-            listOf(KEY_CLASH_ENABLED, KEY_API_ENABLED).forEach { key ->
-                findPreference<SwitchPreference>(key)?.apply {
-                    isPersistent = false
-                    isChecked = false
-                    isEnabled = false
-                    summaryProvider = null
-                    summary = label
+        coreGate.disablePending(this, MANAGED_CORE_KEYS)
+        coreLockJob?.cancel()
+        coreLockJob = lifecycleScope.launch {
+            val managed = ManagedSettingsUi.isActiveProfileGroupManaged()
+            if (!isAdded) return@launch
+            if (managed) {
+                coreGate.markManaged()
+                val label = getString(R.string.managed_by_provider)
+                coreGate.lockSwitch(findPreference(KEY_CLASH_ENABLED), false, label)
+                coreGate.lockSwitch(findPreference(KEY_API_ENABLED), false, label)
+                listOf(
+                    KEY_CLASH_PORT,
+                    SettingsRegistry.CORE_BOX_CLASH_LISTEN_ADDR.key,
+                    SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
+                    KEY_API_PORT,
+                    SettingsRegistry.CORE_BOX_API_SECRET.key,
+                    KEY_API_OPEN,
+                    KEY_DIAGNOSTICS,
+                ).forEach { key ->
+                    coreGate.lockPreference(findPreference(key), label)
                 }
-            }
-            listOf(
-                KEY_CLASH_PORT,
-                SettingsRegistry.CORE_BOX_CLASH_LISTEN_ADDR.key,
-                SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
-                KEY_API_PORT,
-                SettingsRegistry.CORE_BOX_API_SECRET.key,
-                "coreApiDashboardOpen",
-                KEY_DIAGNOSTICS,
-            ).forEach { key ->
-                findPreference<Preference>(key)?.apply {
-                    isEnabled = false
-                    summaryProvider = null
-                    summary = label
+            } else {
+                coreGate.markUnmanaged()
+                coreGate.unlock(
+                    findPreference(KEY_CLASH_ENABLED),
+                    enabled = true,
+                    restoredChecked = DataStore.clashApiEnabled,
+                )
+                coreGate.unlock(
+                    findPreference(KEY_API_ENABLED),
+                    enabled = true,
+                    restoredChecked = DataStore.apiDashboardEnabled,
+                )
+                listOf(
+                    KEY_CLASH_PORT,
+                    SettingsRegistry.CORE_BOX_CLASH_LISTEN_ADDR.key,
+                    SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
+                    KEY_API_PORT,
+                    SettingsRegistry.CORE_BOX_API_SECRET.key,
+                    KEY_API_OPEN,
+                    KEY_DIAGNOSTICS,
+                ).forEach { key ->
+                    coreGate.unlock(findPreference(key), enabled = true)
                 }
+                syncClashUi?.invoke()
+                syncApiUi?.invoke()
             }
         }
     }
@@ -425,10 +442,12 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         val secret = pref<EditTextPreference>(SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key)
         fun portValue() = abs(DataStore.coreBoxClashApi).takeIf { it > 0 } ?: -SettingsRegistry.CORE_BOX_CLASH_API.default
         fun sync(on: Boolean) {
-            port.isEnabled = on
-            listen.isEnabled = on
-            secret.isEnabled = on
+            val interactive = on && !coreGate.isLocked
+            port.isEnabled = interactive
+            listen.isEnabled = interactive
+            secret.isEnabled = interactive
         }
+        syncClashUi = { sync(enabled.isChecked) }
 
         enabled.isChecked = DataStore.clashApiEnabled
         port.text = portValue().toString()
@@ -438,6 +457,7 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         sync(enabled.isChecked)
 
         enabled.setOnPreferenceChangeListener { _, newValue ->
+            if (coreGate.isLocked) return@setOnPreferenceChangeListener false
             val on = newValue as Boolean
             DataStore.coreBoxClashApi = if (on) portValue() else -portValue()
             sync(on)
@@ -459,13 +479,6 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         gateText(listen.key, Validation.Rules.host(Empty.Allowed))
         listen.summaryProvider = DefaultSummaryProvider(SettingsRegistry.LOOPBACK_ADDRESS)
         checkText(secret.key, R.string.invalid_value) { true }
-        if (ManagedSettingsUi.activeManagedGroup() != null) {
-            val ctx = requireContext()
-            ManagedSettingsUi.lockToggle(enabled, false, ctx)
-            ManagedSettingsUi.lockPreference(port, ctx)
-            ManagedSettingsUi.lockPreference(listen, ctx)
-            ManagedSettingsUi.lockPreference(secret, ctx)
-        }
     }
 
     /**
@@ -478,15 +491,18 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         val secret = pref<EditTextPreference>(SettingsRegistry.CORE_BOX_API_SECRET.key)
         fun portValue() = abs(DataStore.coreBoxApiPort).takeIf { it > 0 } ?: abs(SettingsRegistry.CORE_BOX_API_PORT.default)
         // The new look has no drawer: the panel opens from here.
-        val open = findPreference<androidx.preference.Preference>("coreApiDashboardOpen")
+        val open = findPreference<androidx.preference.Preference>(KEY_API_OPEN)
         open?.setOnPreferenceClickListener {
+            if (coreGate.isLocked) return@setOnPreferenceClickListener true
             (activity as? MainActivity)?.displayFragment(app.rawline.mobile.ui.DashboardFragment()); true
         }
         fun sync(on: Boolean) {
-            port.isEnabled = on
-            secret.isEnabled = on
-            open?.isEnabled = on
+            val interactive = on && !coreGate.isLocked
+            port.isEnabled = interactive
+            secret.isEnabled = interactive
+            open?.isEnabled = interactive
         }
+        syncApiUi = { sync(enabled.isChecked) }
 
         enabled.isChecked = DataStore.apiDashboardEnabled
         port.text = portValue().toString()
@@ -497,6 +513,7 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         sync(enabled.isChecked)
 
         enabled.setOnPreferenceChangeListener { _, newValue ->
+            if (coreGate.isLocked) return@setOnPreferenceChangeListener false
             val on = newValue as Boolean
             DataStore.coreBoxApiPort = if (on) portValue() else -portValue()
             sync(on)
@@ -522,13 +539,6 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
             secret.text = value.ifEmpty { DataStore.coreBoxApiSecret }
             needReload()
             false
-        }
-        if (ManagedSettingsUi.activeManagedGroup() != null) {
-            val ctx = requireContext()
-            ManagedSettingsUi.lockToggle(enabled, false, ctx)
-            ManagedSettingsUi.lockPreference(port, ctx)
-            ManagedSettingsUi.lockPreference(secret, ctx)
-            ManagedSettingsUi.lockPreference(open, ctx)
         }
     }
 
@@ -566,6 +576,18 @@ class CoreSettingsFragment : PresetSettingsFragment(R.xml.settings_core_combined
         const val KEY_CLASH_PORT = "coreClashApiPort"
         const val KEY_API_ENABLED = "coreApiDashboardEnabled"
         const val KEY_API_PORT = "coreApiDashboardPort"
+        const val KEY_API_OPEN = "coreApiDashboardOpen"
         const val KEY_DIAGNOSTICS = "coreDiagnostics"
+        val MANAGED_CORE_KEYS = listOf(
+            KEY_CLASH_ENABLED,
+            KEY_CLASH_PORT,
+            SettingsRegistry.CORE_BOX_CLASH_LISTEN_ADDR.key,
+            SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
+            KEY_API_ENABLED,
+            KEY_API_PORT,
+            SettingsRegistry.CORE_BOX_API_SECRET.key,
+            KEY_API_OPEN,
+            KEY_DIAGNOSTICS,
+        )
     }
 }

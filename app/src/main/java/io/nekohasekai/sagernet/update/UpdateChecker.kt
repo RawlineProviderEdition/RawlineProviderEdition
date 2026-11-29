@@ -158,6 +158,14 @@ object UpdateChecker {
         }
     }
 
+    @Volatile
+    private var inFlightDirectCall: okhttp3.Call? = null
+
+    /** Cancels an in-flight direct (non-proxied) release check so a newly connected VPN can retry immediately. */
+    fun cancelDirectCheck() {
+        inFlightDirectCall?.cancel()
+    }
+
     private fun fetchReleases(context: Context, client: OkHttpClient): List<Release> {
         val cache = File(context.cacheDir, "update/releases.json")
         val cached = runCatching { JSONObject(cache.readText()) }.getOrNull()
@@ -167,18 +175,25 @@ object UpdateChecker {
             .header("User-Agent", USER_AGENT)
             .apply { cached?.optString("etag")?.takeIf { it.isNotEmpty() }?.let { header("If-None-Match", it) } }
             .build()
-        val body = client.newCall(request).execute().use { response ->
-            when {
-                response.code == 304 && cached != null -> cached.getString("body")
-                response.isSuccessful -> response.body?.string().orEmpty().also { body ->
-                    response.header("ETag")?.let { etag -> saveCache(cache, etag, body) }
-                }
-                else -> {
-                    val message = runCatching { JSONObject(response.body?.string().orEmpty()).optString("message") }
-                        .getOrNull().orEmpty()
-                    throw IOException("GitHub: HTTP ${response.code} $message".trim())
+        val call = client.newCall(request)
+        val isDirect = !DataStore.serviceState.connected
+        if (isDirect) inFlightDirectCall = call
+        val body = try {
+            call.execute().use { response ->
+                when {
+                    response.code == 304 && cached != null -> cached.getString("body")
+                    response.isSuccessful -> response.body?.string().orEmpty().also { body ->
+                        response.header("ETag")?.let { etag -> saveCache(cache, etag, body) }
+                    }
+                    else -> {
+                        val message = runCatching { JSONObject(response.body?.string().orEmpty()).optString("message") }
+                            .getOrNull().orEmpty()
+                        throw IOException("GitHub: HTTP ${response.code} $message".trim())
+                    }
                 }
             }
+        } finally {
+            if (isDirect && inFlightDirectCall === call) inFlightDirectCall = null
         }
         return parseReleases(JSONArray(body))
     }

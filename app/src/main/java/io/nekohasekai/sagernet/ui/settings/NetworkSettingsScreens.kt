@@ -42,6 +42,9 @@ import kotlin.math.abs
  * Android system HTTP proxy switch and its bypass list.
  */
 open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int = R.xml.settings_inbound) : SettingsScreenFragment(preferences) {
+    private val inboundGate = ManagedPreferenceGate()
+    private var inboundLockJob: kotlinx.coroutines.Job? = null
+    private var syncInboundUi: (() -> Unit)? = null
 
     override fun beforeInflate() {
         DataStore.initGlobal()
@@ -89,6 +92,7 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
         // This legacy switch binds the proxy-only listener; VPN sharing has its own explicit switch.
         allowLan.isVisible = DataStore.serviceMode != Key.MODE_VPN && findPreference<Preference>(SettingsRegistry.LAN_SHARING_ENABLED.key)==null
         allowLan.setOnPreferenceChangeListener { _, newValue ->
+            if (inboundGate.isLocked) return@setOnPreferenceChangeListener false
             DataStore.inboundAddress = if (newValue as Boolean) SettingsRegistry.LAN_ADDRESS else SettingsRegistry.LOOPBACK_ADDRESS
             needReload()
             true
@@ -96,38 +100,51 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
 
         var mixedDisabled = DataStore.disableMixedInbound
         fun updateHttpProxyState(authOn: Boolean = auth.isChecked, append: Boolean = appendHttpProxy.isChecked) {
-            appendHttpProxy.isEnabled = !mixedDisabled && !authOn
-            appendHttpProxy.summary = getString(
-                when {
-                    mixedDisabled -> R.string.append_http_proxy_mixed_disabled
-                    authOn -> R.string.append_http_proxy_auth_on
-                    else -> R.string.append_http_proxy_sum
-                }
-            )
-            httpProxyBypass.isEnabled = appendHttpProxy.isEnabled && append
+            val locked = inboundGate.isLocked
+            appendHttpProxy.isEnabled = !locked && !mixedDisabled && !authOn
+            if (!inboundGate.isConfirmedManaged) {
+                appendHttpProxy.summary = getString(
+                    when {
+                        mixedDisabled -> R.string.append_http_proxy_mixed_disabled
+                        authOn -> R.string.append_http_proxy_auth_on
+                        else -> R.string.append_http_proxy_sum
+                    }
+                )
+            }
+            httpProxyBypass.isEnabled = !locked && appendHttpProxy.isEnabled && append
         }
 
         fun updateMixedState(disabled: Boolean) {
             mixedDisabled = disabled
-            val sharing = DataStore.lanSharingEnabled && DataStore.serviceMode == Key.MODE_VPN
+            val locked = inboundGate.isLocked
+            val sharing = !locked && DataStore.lanSharingEnabled && DataStore.serviceMode == Key.MODE_VPN
             if (sharing && !auth.isChecked) auth.isChecked = true
             for (p in listOf(port, httpPort, randomPort, allowLan, auth, user, pass)) p.isEnabled = !disabled
-            randomPort.isEnabled = !disabled && !sharing
-            auth.isEnabled = !disabled && !sharing
-            if (disabled && !sharing) {
-                port.summaryProvider = null
-                port.summary = getString(R.string.mixed_inbound_disabled)
-            } else {
-                port.summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+            randomPort.isEnabled = !locked && !disabled && !sharing
+            allowLan.isEnabled = !locked && !disabled
+            auth.isEnabled = !locked && !disabled && !sharing
+            if (!inboundGate.isConfirmedManaged) {
+                if (disabled && !sharing) {
+                    port.summaryProvider = null
+                    port.summary = getString(R.string.mixed_inbound_disabled)
+                } else {
+                    port.summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                }
             }
-            port.isEnabled = !disabled || sharing
-            httpPort.isEnabled = !disabled || sharing
+            port.isEnabled = !locked && (!disabled || sharing)
+            httpPort.isEnabled = !locked && (!disabled || sharing)
             user.isEnabled = sharing || (!disabled && auth.isChecked)
             pass.isEnabled = sharing || (!disabled && auth.isChecked)
+            if (locked) {
+                findPreference<Preference>(SettingsRegistry.LAN_SHARING_ENABLED.key)?.isEnabled = false
+                findPreference<Preference>(SettingsRegistry.CUSTOM_INBOUND.key)?.isEnabled = false
+            }
             updateHttpProxyState()
         }
+        syncInboundUi = { updateMixedState(DataStore.disableMixedInbound) }
         updateMixedState(mixedDisabled)
         findPreference<SwitchPreference>(SettingsRegistry.LAN_SHARING_ENABLED.key)?.setOnPreferenceChangeListener { _, value ->
+            if (inboundGate.isLocked) return@setOnPreferenceChangeListener false
             DataStore.lanSharingEnabled = value as Boolean
             if(DataStore.serviceMode == Key.MODE_PROXY) DataStore.inboundAddress = if(value) SettingsRegistry.LAN_ADDRESS else SettingsRegistry.LOOPBACK_ADDRESS
             updateMixedState(mixedDisabled)
@@ -148,6 +165,7 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
             true
         }
         auth.setOnPreferenceChangeListener { _, newValue ->
+            if (inboundGate.isLocked) return@setOnPreferenceChangeListener false
             val enabled = newValue as Boolean
             user.isEnabled = DataStore.lanSharingEnabled || enabled
             pass.isEnabled = DataStore.lanSharingEnabled || enabled
@@ -156,6 +174,7 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
             true
         }
         appendHttpProxy.setOnPreferenceChangeListener { _, newValue ->
+            if (inboundGate.isLocked) return@setOnPreferenceChangeListener false
             updateHttpProxyState(append = newValue as Boolean)
             needReload()
             true
@@ -177,49 +196,75 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
         applyManagedInboundLocks()
     }
 
-    protected suspend fun isActiveGroupManaged(): Boolean = withContext(Dispatchers.IO) {
-        val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
-            .firstOrNull { it > 0L }
-            ?.let { ProfileManager.getProfile(it)?.groupId }
-            ?: DataStore.currentGroupId()
-        val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
-        SubscriptionAccessPolicy.isManaged(activeGroup)
-    }
+    protected suspend fun isActiveGroupManaged(): Boolean = ManagedSettingsUi.isActiveProfileGroupManaged()
 
     protected open fun applyManagedInboundLocks() {
-        lifecycleScope.launch {
-            if (!isActiveGroupManaged() || !isAdded) return@launch
-            val label = getString(R.string.managed_by_provider)
-            fun lockSwitch(key: String, checked: Boolean) {
-                findPreference<SwitchPreference>(key)?.apply {
-                    isPersistent = false
-                    isChecked = checked
-                    isEnabled = false
-                    summaryProvider = null
-                    summary = label
-                }
+        inboundGate.disablePending(this, MANAGED_INBOUND_KEYS)
+        inboundLockJob?.cancel()
+        inboundLockJob = lifecycleScope.launch {
+            val managed = isActiveGroupManaged()
+            if (!isAdded) return@launch
+            if (managed) {
+                inboundGate.markManaged()
+                val label = getString(R.string.managed_by_provider)
+                inboundGate.lockSwitch(findPreference(SettingsRegistry.RANDOM_INBOUND_PORT.key), true, label)
+                inboundGate.lockSwitch(findPreference(KEY_ALLOW_LAN), false, label)
+                inboundGate.lockSwitch(findPreference(SettingsRegistry.LAN_SHARING_ENABLED.key), false, label)
+                inboundGate.lockSwitch(findPreference(SettingsRegistry.INBOUND_AUTH.key), true, label)
+                inboundGate.lockSwitch(findPreference(Key.APPEND_HTTP_PROXY), false, label)
+                inboundGate.lockPreference(findPreference(Key.HTTP_PROXY_BYPASS), label)
+                inboundGate.lockPreference(findPreference(SettingsRegistry.CUSTOM_INBOUND.key), label)
+                inboundGate.lockPreference(findPreference(SettingsRegistry.INBOUND_SOCKS_PORT.key), label)
+                inboundGate.lockPreference(findPreference(SettingsRegistry.INBOUND_HTTP_PORT.key), label)
+            } else {
+                inboundGate.markUnmanaged()
+                inboundGate.unlock(
+                    findPreference(SettingsRegistry.RANDOM_INBOUND_PORT.key),
+                    enabled = true,
+                    restoredChecked = DataStore.randomInboundPort,
+                )
+                inboundGate.unlock(
+                    findPreference(KEY_ALLOW_LAN),
+                    enabled = true,
+                    restoredChecked = DataStore.allowLanAccess,
+                )
+                inboundGate.unlock(
+                    findPreference(SettingsRegistry.LAN_SHARING_ENABLED.key),
+                    enabled = true,
+                    restoredChecked = DataStore.lanSharingEnabled,
+                )
+                inboundGate.unlock(
+                    findPreference(SettingsRegistry.INBOUND_AUTH.key),
+                    enabled = true,
+                    restoredChecked = DataStore.inboundAuth,
+                )
+                inboundGate.unlock(
+                    findPreference(Key.APPEND_HTTP_PROXY),
+                    enabled = true,
+                    restoredChecked = DataStore.appendHttpProxy,
+                )
+                inboundGate.unlock(findPreference(Key.HTTP_PROXY_BYPASS), enabled = true)
+                inboundGate.unlock(findPreference(SettingsRegistry.CUSTOM_INBOUND.key), enabled = true)
+                inboundGate.unlock(findPreference(SettingsRegistry.INBOUND_SOCKS_PORT.key), enabled = true)
+                inboundGate.unlock(findPreference(SettingsRegistry.INBOUND_HTTP_PORT.key), enabled = true)
+                syncInboundUi?.invoke()
             }
-            fun lockPref(key: String) {
-                findPreference<Preference>(key)?.apply {
-                    isEnabled = false
-                    summaryProvider = null
-                    summary = label
-                }
-            }
-            lockSwitch(SettingsRegistry.RANDOM_INBOUND_PORT.key, true)
-            lockSwitch(KEY_ALLOW_LAN, false)
-            lockSwitch(SettingsRegistry.LAN_SHARING_ENABLED.key, false)
-            lockSwitch(SettingsRegistry.INBOUND_AUTH.key, true)
-            lockSwitch(Key.APPEND_HTTP_PROXY, false)
-            lockPref(Key.HTTP_PROXY_BYPASS)
-            lockPref(SettingsRegistry.CUSTOM_INBOUND.key)
-            lockPref(SettingsRegistry.INBOUND_SOCKS_PORT.key)
-            lockPref(SettingsRegistry.INBOUND_HTTP_PORT.key)
         }
     }
 
     private companion object {
         const val KEY_ALLOW_LAN = "inboundAllowLan"
+        val MANAGED_INBOUND_KEYS = listOf(
+            SettingsRegistry.RANDOM_INBOUND_PORT.key,
+            KEY_ALLOW_LAN,
+            SettingsRegistry.LAN_SHARING_ENABLED.key,
+            SettingsRegistry.INBOUND_AUTH.key,
+            Key.APPEND_HTTP_PROXY,
+            Key.HTTP_PROXY_BYPASS,
+            SettingsRegistry.CUSTOM_INBOUND.key,
+            SettingsRegistry.INBOUND_SOCKS_PORT.key,
+            SettingsRegistry.INBOUND_HTTP_PORT.key,
+        )
     }
 }
 
@@ -227,6 +272,8 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
 open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_combined) {
     /** Per-app proxy lives on the routing screen here; this screen has the switch only where its layout holds one. */
     private var proxyApps: SwitchPreference? = null
+    private val tunGate = ManagedPreferenceGate()
+    private var tunLockJob: kotlinx.coroutines.Job? = null
 
     override fun bind() {
         super.bind()
@@ -296,6 +343,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         proxyApps = findPreference(Key.PROXY_APPS)
         // Only switching it on opens the app list: that screen turns per-app proxy on, so it could never go off here.
         proxyApps?.setOnPreferenceChangeListener { _, newValue ->
+            if (tunGate.isLocked) return@setOnPreferenceChangeListener false
             if (newValue as Boolean) {
                 DataStore.dirty = true
                 startActivity(Intent(activity, AppManagerActivity::class.java))
@@ -303,6 +351,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
             true
         }
         applyProviderTunLocks()
+        applyManagedTunLocks()
     }
 
     override fun onResume() {
@@ -340,25 +389,40 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
     }
 
     private fun applyManagedTunLocks() {
-        lifecycleScope.launch {
-            if (!isActiveGroupManaged() || !isAdded) return@launch
-            val label = getString(R.string.managed_by_provider)
-            fun lockSwitch(key: String, checked: Boolean) {
-                findPreference<SwitchPreference>(key)?.apply {
-                    isPersistent = false
-                    isChecked = checked
-                    isEnabled = false
-                    summaryProvider = null
-                    summary = label
-                }
-            }
-            lockSwitch(SettingsRegistry.ENABLE_TUN_ROUTING.key, true)
-            lockSwitch(SettingsRegistry.BLOCK_UNOWNED_TUN.key, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            lockSwitch(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key, true)
-            findPreference<SwitchPreference>(Key.PROXY_APPS)?.apply {
-                isEnabled = false
-                summaryProvider = null
-                summary = label
+        tunGate.disablePending(this, MANAGED_TUN_KEYS)
+        tunLockJob?.cancel()
+        tunLockJob = lifecycleScope.launch {
+            val managed = isActiveGroupManaged()
+            if (!isAdded) return@launch
+            if (managed) {
+                tunGate.markManaged()
+                val label = getString(R.string.managed_by_provider)
+                tunGate.lockSwitch(findPreference(SettingsRegistry.ENABLE_TUN_ROUTING.key), true, label)
+                tunGate.lockSwitch(
+                    findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN.key),
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                    label,
+                )
+                tunGate.lockSwitch(findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key), true, label)
+                tunGate.lockPreference(findPreference<SwitchPreference>(Key.PROXY_APPS), label)
+            } else {
+                tunGate.markUnmanaged()
+                tunGate.unlock(
+                    findPreference(SettingsRegistry.ENABLE_TUN_ROUTING.key),
+                    enabled = true,
+                    restoredChecked = DataStore.enableTunRouting,
+                )
+                tunGate.unlock(
+                    findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN.key),
+                    enabled = true,
+                    restoredChecked = DataStore.blockUnownedTun,
+                )
+                tunGate.unlock(
+                    findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key),
+                    enabled = true,
+                    restoredChecked = DataStore.blockUnownedTunStrict,
+                )
+                tunGate.unlock(findPreference<SwitchPreference>(Key.PROXY_APPS), enabled = true)
             }
         }
     }
@@ -370,6 +434,12 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         const val KEY_BYPASS_PRIVATE_RANGES = "tunBypassPrivateRanges"
         const val KEY_RESTORE_RANGES = "tunRestoreRanges"
         const val KEY_RESTORE_ADDRESSES = "tunRestoreAddresses"
+        val MANAGED_TUN_KEYS = listOf(
+            SettingsRegistry.ENABLE_TUN_ROUTING.key,
+            SettingsRegistry.BLOCK_UNOWNED_TUN.key,
+            SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key,
+            Key.PROXY_APPS,
+        )
     }
 }
 
@@ -380,6 +450,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
 class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
     private var routeNameReady = false
     private var routeLoad: kotlinx.coroutines.Job? = null
+    private val routingGate = ManagedPreferenceGate()
 
     override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -391,10 +462,12 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
 
     override fun bind() {
         pref<SwitchPreference>(Key.PROXY_APPS).setOnPreferenceChangeListener { _, newValue ->
+            if (routingGate.isLocked) return@setOnPreferenceChangeListener false
             if (newValue as Boolean) startActivity(Intent(activity, AppManagerActivity::class.java))
             DataStore.dirty = true
             true
         }
+        routingGate.disablePending(this, listOf(Key.PROXY_APPS))
         pref<Preference>("routingApplications").setOnPreferenceClickListener {
             startActivity(Intent(activity, AppManagerActivity::class.java))
             true
@@ -453,6 +526,7 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
         super.onResume()
         // Setting it writes the store, and any write asks for a service reload: only when it really changed.
         pref<SwitchPreference>(Key.PROXY_APPS).apply { if (isChecked != DataStore.proxyApps) isChecked = DataStore.proxyApps }
+        routingGate.disablePending(this, listOf(Key.PROXY_APPS))
         showCurrentRoute()
     }
 
@@ -478,18 +552,17 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
                     }
                     Triple(RouteManager.current().name, isManaged, providerName)
                 }
+                if (!isAdded) return@launch
                 if (managed) {
+                    routingGate.markManaged()
                     val label = getString(R.string.managed_by_provider)
                     findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary =
                         if (providerRouteName.isNotBlank()) "$providerRouteName · $label" else label
-                    findPreference<SwitchPreference>(Key.PROXY_APPS)?.apply {
-                        isEnabled = false
-                        summaryProvider = null
-                        summary = label
-                    }
+                    routingGate.lockPreference(findPreference<SwitchPreference>(Key.PROXY_APPS), label)
                 } else {
+                    routingGate.markUnmanaged()
                     findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = name
-                    findPreference<SwitchPreference>(Key.PROXY_APPS)?.isEnabled = true
+                    routingGate.unlock(findPreference<SwitchPreference>(Key.PROXY_APPS), enabled = true)
                 }
             } finally {
                 routeNameReady = true

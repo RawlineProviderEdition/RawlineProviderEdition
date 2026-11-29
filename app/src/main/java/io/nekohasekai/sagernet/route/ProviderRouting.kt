@@ -449,8 +449,18 @@ object ProviderRouting {
         return if (stored.string("provider") in listOf("Happ", "Incy")) stored.string("provider") to stored.obj("profile") else null
     }
 
+    private fun normalizeSettingsKeys(raw: JsonObject): JsonObject {
+        val out = JsonObject()
+        for ((k, v) in raw) {
+            val canonical = CANONICAL_KEYS[k.lowercase()] ?: k
+            if (canonical in LIST_KEYS) continue
+            out[canonical] = v
+        }
+        return out
+    }
+
     fun settings(json: JsonObject, base: GeneratorSettings): GeneratorSettings {
-        val doc = normalizeDocument(json)
+        val doc = normalizeSettingsKeys(json)
         fun dns(prefix: String, fallback: String): String {
             val type = doc.string("${prefix}DNSType").trim()
             val domain = doc.string("${prefix}DNSDomain").trim()

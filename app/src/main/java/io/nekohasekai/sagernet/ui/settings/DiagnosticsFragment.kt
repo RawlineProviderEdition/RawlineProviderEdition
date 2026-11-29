@@ -44,7 +44,9 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
 
     private var binding: LayoutDiagnosticsBinding? = null
     private var ticker: Job? = null
+    private var managedLoadJob: Job? = null
     private var statusColors: ColorStateList? = null
+    private var managedStateLoaded = false
     private var managedDiagnosticsBlocked = false
     private var managedForceRedact = false
     private val listener: () -> Unit = { refresh() }
@@ -87,9 +89,10 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
 
         binding.diagnosticsIncludeLogs.setOnCheckedChangeListener { _, _ -> refresh() }
         binding.diagnosticsHideSensitive.setOnCheckedChangeListener { _, checked ->
-            if (!managedForceRedact) DataStore.logExportRedact = checked
+            if (managedStateLoaded && !managedForceRedact) DataStore.logExportRedact = checked
         }
         binding.diagnosticsStart.setOnClickListener {
+            if (!managedStateLoaded) return@setOnClickListener
             if (managedDiagnosticsBlocked) {
                 setStatus(getString(R.string.managed_diagnostics_disabled), true)
                 return@setOnClickListener
@@ -107,17 +110,21 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
         binding.diagnosticsSave.setOnClickListener {
             savedArchive()?.let { startFilesForResult(saveArchive, it.name) }
         }
+        managedStateLoaded = false
+        refresh()
     }
 
     override fun onStart() {
         super.onStart()
         DiagnosticsCapture.addListener(listener)
-        refreshManagedState()
+        managedStateLoaded = false
         refresh()
+        refreshManagedState()
     }
 
     private fun refreshManagedState() {
-        viewLifecycleOwner.lifecycleScope.launch {
+        managedLoadJob?.cancel()
+        managedLoadJob = viewLifecycleOwner.lifecycleScope.launch {
             val (blocked, forceRedact) = withContext(Dispatchers.IO) {
                 val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
                     .firstOrNull { it > 0L }
@@ -129,17 +136,22 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
             }
             managedDiagnosticsBlocked = blocked
             managedForceRedact = forceRedact
+            managedStateLoaded = true
             refresh()
         }
     }
 
     override fun onStop() {
         DiagnosticsCapture.removeListener(listener)
+        managedLoadJob?.cancel()
+        managedLoadJob = null
         stopTicker()
         super.onStop()
     }
 
     override fun onDestroyView() {
+        managedLoadJob?.cancel()
+        managedLoadJob = null
         stopTicker()
         binding = null
         super.onDestroyView()
@@ -150,15 +162,16 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
     private fun refresh() {
         val b = binding ?: return
         val busy = DiagnosticsCapture.capturing
-        val blocked = managedDiagnosticsBlocked
-        b.diagnosticsContention.isEnabled = !busy && !blocked
-        b.diagnosticsTrace.isEnabled = !busy && !blocked
-        b.diagnosticsIncludeLogs.isEnabled = !busy && !blocked
-        if (managedForceRedact && !b.diagnosticsHideSensitive.isChecked) {
+        val controlsBlocked = !managedStateLoaded || managedDiagnosticsBlocked
+        val redactLocked = !managedStateLoaded || managedForceRedact
+        b.diagnosticsContention.isEnabled = !busy && !controlsBlocked
+        b.diagnosticsTrace.isEnabled = !busy && !controlsBlocked
+        b.diagnosticsIncludeLogs.isEnabled = !busy && !controlsBlocked
+        if (managedStateLoaded && managedForceRedact && !b.diagnosticsHideSensitive.isChecked) {
             b.diagnosticsHideSensitive.isChecked = true
         }
-        b.diagnosticsHideSensitive.isEnabled = !busy && !blocked && !managedForceRedact && b.diagnosticsIncludeLogs.isChecked
-        b.diagnosticsStart.isEnabled = !busy && !blocked
+        b.diagnosticsHideSensitive.isEnabled = !busy && !controlsBlocked && !redactLocked && b.diagnosticsIncludeLogs.isChecked
+        b.diagnosticsStart.isEnabled = !busy && !controlsBlocked
         b.diagnosticsProgress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         b.diagnosticsStop.isVisible = busy
         b.diagnosticsStop.isEnabled = !DiagnosticsCapture.stopping
@@ -170,7 +183,7 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
         val error = DiagnosticsCapture.lastError
         when {
             busy -> showProgress()
-            blocked -> setStatus(getString(R.string.managed_diagnostics_disabled), true)
+            managedStateLoaded && managedDiagnosticsBlocked -> setStatus(getString(R.string.managed_diagnostics_disabled), true)
             error != null -> setStatus(error, true)
             last != null -> setStatus(
                 getString(R.string.diagnostics_saved, last.name, Formatter.formatFileSize(requireContext(), last.length())),

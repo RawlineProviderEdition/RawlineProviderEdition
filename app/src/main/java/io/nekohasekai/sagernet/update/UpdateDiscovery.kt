@@ -26,6 +26,7 @@ object UpdateDiscovery : OnPreferenceDataStoreChangeListener {
     private var snapshot: UpdateOfferCache.Snapshot? = null
     private var initialized = false
     private var lastOpenedCheck = 0L
+    private var lastAttemptViaProxy = false
     private var lastPromptedCode = 0L
     private var lastPromptedVersion = ""
 
@@ -96,6 +97,34 @@ object UpdateDiscovery : OnPreferenceDataStoreChangeListener {
         }
     }
 
+    /**
+     * Called when the VPN transitions to Connected (including when MainActivity finishes binding an already-running
+     * tunnel). Cancels any hanging direct pre-VPN check and immediately retries through the tunnel if the previous
+     * check failed or never succeeded yet.
+     */
+    fun onVpnConnected() {
+        if (!BuildConfig.IN_APP_UPDATER) return
+        UpdateChecker.cancelDirectCheck()
+        scope.launch {
+            mutex.withLock {
+                loadCache()
+                publishOffer()
+                if (!DataStore.updateCheckAuto) return@withLock
+                val cached = snapshot
+                val now = System.currentTimeMillis()
+                if (UpdateDiscoveryPolicy.shouldRecheckOnConnect(
+                        now = now,
+                        lastAttempt = cached?.lastAttempt ?: 0L,
+                        lastSucceeded = cached?.lastSucceeded ?: false,
+                        lastAttemptViaProxy = lastAttemptViaProxy,
+                    )
+                ) {
+                    performCheck()
+                }
+            }
+        }
+    }
+
     /** The background worker's check: the version the updates menu would offer, or null. */
     suspend fun backgroundCheck(): UpdateChecker.Offer? = mutex.withLock {
         loadCache()
@@ -117,7 +146,9 @@ object UpdateDiscovery : OnPreferenceDataStoreChangeListener {
 
     private fun performCheck(): UpdateChecker.Result {
         val channel = DataStore.allowBetaUpdate
+        val attemptedViaProxy = DataStore.serviceState.connected
         val result = UpdateChecker.check(app)
+        lastAttemptViaProxy = attemptedViaProxy
         // A channel can change while a request is in flight. Its result must not become the new channel's cache.
         if (channel != DataStore.allowBetaUpdate) { snapshot = null; initialized = false; _available.value = null; return result }
         snapshot = UpdateOfferCache.Snapshot(

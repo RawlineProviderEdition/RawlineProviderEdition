@@ -33,4 +33,45 @@ class UpdateDiscoveryPolicyTest {
         assertFalse(accepts(0, "1.9.0-beta.1"))
         assertFalse(accepts(0, "unknown"))
     }
+
+    @Test fun vpnConnectImmediatelyRetriesFailedDirectChecksAndDebouncesProxiedFailures() {
+        val now = 5_000_000L
+        assertTrue(UpdateDiscoveryPolicy.shouldRecheckOnConnect(now, 0L, false, false))
+        // Direct check failed 1 second ago before VPN connected -> retry immediately via VPN.
+        assertTrue(UpdateDiscoveryPolicy.shouldRecheckOnConnect(now + 1_000L, now, false, lastAttemptViaProxy = false))
+        // Proxied check failed -> debounce rapid reconnects for 15s, then retry on new tunnel.
+        assertFalse(
+            UpdateDiscoveryPolicy.shouldRecheckOnConnect(
+                now + UpdateDiscoveryPolicy.CONNECT_RECHECK_DEBOUNCE_MS - 1,
+                now,
+                false,
+                lastAttemptViaProxy = true,
+            )
+        )
+        assertTrue(
+            UpdateDiscoveryPolicy.shouldRecheckOnConnect(
+                now + UpdateDiscoveryPolicy.CONNECT_RECHECK_DEBOUNCE_MS,
+                now,
+                false,
+                lastAttemptViaProxy = true,
+            )
+        )
+        // Successful check respects the normal 15-minute interval.
+        assertFalse(
+            UpdateDiscoveryPolicy.shouldRecheckOnConnect(
+                now + UpdateDiscoveryPolicy.CHECK_INTERVAL_MS - 1,
+                now,
+                true,
+                lastAttemptViaProxy = false,
+            )
+        )
+        assertTrue(
+            UpdateDiscoveryPolicy.shouldRecheckOnConnect(
+                now + UpdateDiscoveryPolicy.CHECK_INTERVAL_MS,
+                now,
+                true,
+                lastAttemptViaProxy = true,
+            )
+        )
+    }
 }

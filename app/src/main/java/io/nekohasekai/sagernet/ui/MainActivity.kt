@@ -575,6 +575,9 @@ class MainActivity : ThemedActivity(),
             animate = animateControls,
         )
         finishModeSwitch(state)
+        if (state == BaseService.State.Connected) {
+            app.rawline.mobile.update.UpdateDiscovery.onVpnConnected()
+        }
         if (state == BaseService.State.Connecting) errorBar?.dismiss()
         if (msg == null) return
         if (msg == DataStore.serviceError) showServiceError(msg) else snackbar(getString(R.string.vpn_error, msg)).show()

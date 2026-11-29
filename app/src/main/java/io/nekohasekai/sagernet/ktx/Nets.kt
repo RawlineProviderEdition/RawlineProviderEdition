@@ -108,7 +108,7 @@ fun newHttpClient(
         .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
     if (viaProxy && DataStore.serviceState.connected) {
         builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(LOCALHOST, DataStore.inboundSocksPort)))
-        if (DataStore.effectiveInboundAuth) SocksAuthenticator.install()
+        if (DataStore.effectiveInboundAuth || isRunningGroupManaged()) SocksAuthenticator.install()
     }
     if (restrictTls13) {
         builder.connectionSpecs(

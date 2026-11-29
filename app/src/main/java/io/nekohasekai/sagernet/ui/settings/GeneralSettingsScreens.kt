@@ -46,9 +46,12 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
     private lateinit var autoConnect: SwitchPreference
     private lateinit var alwaysOn: Preference
     private lateinit var battery: Preference
+    private val managedGate = ManagedPreferenceGate()
+    private var managedLockJob: kotlinx.coroutines.Job? = null
 
     override fun bind() {
         pref<Preference>(Key.SERVICE_MODE).setOnPreferenceChangeListener { _, _ ->
+            if (managedGate.isLocked) return@setOnPreferenceChangeListener false
             if (DataStore.serviceState.started) SagerNet.stopService()
             true
         }
@@ -115,28 +118,24 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         )
         val superseded = alwaysOnState == AlwaysOnVpn.State.ON || alwaysOnState == AlwaysOnVpn.State.LOCKDOWN
         autoConnect.setSummary(if (superseded) R.string.auto_connect_superseded else R.string.auto_connect_summary)
-        lifecycleScope.launch {
-            val managed = withContext(Dispatchers.IO) {
-                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
-                    .firstOrNull { it > 0L }
-                    ?.let { ProfileManager.getProfile(it)?.groupId }
-                    ?: DataStore.currentGroupId()
-                val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
-                SubscriptionAccessPolicy.isManaged(activeGroup)
-            }
-            if (!isAdded || !managed) return@launch
-            val label = getString(R.string.managed_by_provider)
-            findPreference<Preference>(Key.SERVICE_MODE)?.apply {
-                isEnabled = false
-                summaryProvider = null
-                summary = label
-            }
-            findPreference<SwitchPreference>(Key.ALLOW_BYPASS)?.apply {
-                isPersistent = false
-                isChecked = false
-                isEnabled = false
-                summaryProvider = null
-                summary = label
+        managedGate.disablePending(this, MANAGED_GENERAL_KEYS)
+        managedLockJob?.cancel()
+        managedLockJob = lifecycleScope.launch {
+            val managed = ManagedSettingsUi.isActiveProfileGroupManaged()
+            if (!isAdded) return@launch
+            if (managed) {
+                managedGate.markManaged()
+                val label = getString(R.string.managed_by_provider)
+                managedGate.lockPreference(findPreference(Key.SERVICE_MODE), label)
+                managedGate.lockSwitch(findPreference(Key.ALLOW_BYPASS), false, label)
+            } else {
+                managedGate.markUnmanaged()
+                managedGate.unlock(findPreference(Key.SERVICE_MODE), enabled = true)
+                managedGate.unlock(
+                    findPreference(Key.ALLOW_BYPASS),
+                    enabled = true,
+                    restoredChecked = DataStore.allowBypass,
+                )
             }
         }
     }
@@ -146,6 +145,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         const val KEY_BATTERY_OPTIMIZATION = "batteryOptimization"
         const val KEY_BACKGROUND_RESTRICTIONS = "backgroundRestrictions"
         const val KEY_UPDATES = "cag_updates"
+        val MANAGED_GENERAL_KEYS = listOf(Key.SERVICE_MODE, Key.ALLOW_BYPASS)
     }
 }
 

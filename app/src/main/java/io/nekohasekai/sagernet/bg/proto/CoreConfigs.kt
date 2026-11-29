@@ -122,6 +122,8 @@ object CoreConfigs {
         // Front proxy dials the VLESS node directly (would expose VLESS host:port), so it stays locked in managed mode.
         val landing = rawLanding
         val front = if (managed) -1L else rawFront
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        var resolvedProvider: Pair<String, app.rawline.mobile.outbound.json.JsonObject>? = null
         val route = if (diagnostic && !managed) {
             groupRoute.copy()
         } else {
@@ -130,7 +132,10 @@ object CoreConfigs {
                 groupRoute = groupRoute,
                 globalRoute = RouteManager.current(),
             )) {
-                is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Provider -> routingResolution.profile
+                is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Provider -> {
+                    resolvedProvider = routingResolution.provider to routingResolution.document
+                    routingResolution.profile
+                }
                 is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.GroupOverride -> routingResolution.profile
                 is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.ProviderOff -> routingResolution.profile
                 is app.rawline.mobile.policy.ManagedRuntimePolicy.RoutingResolution.Global -> routingResolution.profile
@@ -139,6 +144,7 @@ object CoreConfigs {
                 }
             }
         }
+        val tRoute = android.os.SystemClock.elapsedRealtime()
         // Provider routing below still wins over the routing profile's own DNS, which wins over Settings > DNS.
         val dns = route.activeDns()
         var settings = SettingsMapper.generatorSettings(dns).copy(deferRuleSets = deferRuleSets)
@@ -162,6 +168,7 @@ object CoreConfigs {
             }
             app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.UseUserSettings -> Unit
         }
+        val tApps = android.os.SystemClock.elapsedRealtime()
         if (managed) {
             settings = settings.copy(
                 mixedUsername = DataStore.managedListenerUser,
@@ -171,7 +178,7 @@ object CoreConfigs {
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
         var routing = SettingsMapper.routingInput(route)
         val fullJson = profile.outbound.isXrayFullConfig()
-        val providerRouting=app.rawline.mobile.route.ProviderRouting.stored(route)
+        val providerRouting = resolvedProvider ?: app.rawline.mobile.route.ProviderRouting.stored(route)
         if (!diagnostic) app.rawline.mobile.route.ProviderGeoAssets.dropInstalledCopies()
         val profiles = DatabaseProfiles(providerRouting?.second ?: app.rawline.mobile.outbound.json.JsonObject(), diagnostic = diagnostic)
         providerRouting?.let { (_, document) ->
@@ -185,6 +192,7 @@ object CoreConfigs {
                 routing = RoutingInput(route, catalog, routing.selectors, routing.memberCheck)
             }
         }
+        val tGeo = android.os.SystemClock.elapsedRealtime()
         var context = SettingsMapper.buildContext(dns)
         if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles)) {
             settings = app.rawline.mobile.outbound.config.TransportIpPolicy.settings(settings)
@@ -197,6 +205,10 @@ object CoreConfigs {
         context = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceBuildContext(context)
         moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null))
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
+        val tGen = android.os.SystemClock.elapsedRealtime()
+        moe.matsuri.nb4a.utils.CoreLog.write(
+            "[Debug] Profile ${profile.id} prep timings: route=${tRoute - t0}ms apps=${tApps - tRoute}ms geo=${tGeo - tApps}ms gen=${tGen - tGeo}ms"
+        )
         if (!generated.ok) error(generated.error ?: "config generation failed")
         return generated
     }
