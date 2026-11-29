@@ -16,12 +16,15 @@ object AppPackageMatcher {
     fun isExactPackage(entry: String): Boolean = EXACT_PACKAGE.matches(entry.trim())
 
     @JvmStatic
-    fun isWildcard(entry: String): Boolean = WILDCARD_PATTERN.matches(entry.trim())
+    fun isWildcard(entry: String): Boolean {
+        val trimmed = entry.trim()
+        return trimmed.endsWith(".*") && WILDCARD_PATTERN.matches(trimmed)
+    }
 
     @JvmStatic
     fun isValidEntry(entry: String): Boolean {
         val trimmed = entry.trim()
-        return EXACT_PACKAGE.matches(trimmed) || WILDCARD_PATTERN.matches(trimmed)
+        return EXACT_PACKAGE.matches(trimmed) || (trimmed.endsWith(".*") && WILDCARD_PATTERN.matches(trimmed))
     }
 
     /**
@@ -33,7 +36,7 @@ object AppPackageMatcher {
         val pkg = packageName.trim()
         val pat = pattern.trim()
         if (pkg.isEmpty() || pat.isEmpty()) return false
-        return if (isWildcard(pat)) {
+        return if (pat.endsWith(".*") && WILDCARD_PATTERN.matches(pat)) {
             val prefix = pat.removeSuffix("*")
             pkg.startsWith(prefix) && pkg.length > prefix.length
         } else {
@@ -43,8 +46,46 @@ object AppPackageMatcher {
 
     @JvmStatic
     fun matchesAny(packageName: String, patterns: Collection<String>): Boolean {
-        if (packageName.isBlank() || patterns.isEmpty()) return false
-        return patterns.any { matches(packageName, it) }
+        val pkg = packageName.trim()
+        if (pkg.isEmpty() || patterns.isEmpty()) return false
+        if (pkg in patterns) return true
+        return patterns.any { matches(pkg, it) }
+    }
+
+    /**
+     * Pre-indexed matcher for repeated lookups against a fixed pattern set:
+     * exact package names resolve in O(1) via HashSet and valid `prefix.*` wildcards
+     * resolve via plain prefix checks with zero regex evaluation per lookup.
+     */
+    class Compiled internal constructor(
+        private val exact: Set<String>,
+        private val wildcardPrefixes: List<String>,
+    ) {
+        fun matches(packageName: String): Boolean {
+            val pkg = packageName.trim()
+            if (pkg.isEmpty()) return false
+            if (pkg in exact) return true
+            for (prefix in wildcardPrefixes) {
+                if (pkg.startsWith(prefix) && pkg.length > prefix.length) return true
+            }
+            return false
+        }
+    }
+
+    @JvmStatic
+    fun compile(patterns: Iterable<String>): Compiled {
+        val exact = HashSet<String>()
+        val wildcards = LinkedHashSet<String>()
+        for (raw in patterns) {
+            val pat = raw.trim()
+            if (pat.isEmpty()) continue
+            if (pat.endsWith(".*") && WILDCARD_PATTERN.matches(pat)) {
+                wildcards.add(pat.removeSuffix("*"))
+            } else {
+                exact.add(pat)
+            }
+        }
+        return Compiled(exact, if (wildcards.isEmpty()) emptyList() else wildcards.toList())
     }
 
     /**

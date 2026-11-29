@@ -4,10 +4,13 @@ import app.rawline.mobile.outbound.json.*
 
 /** Enforce app selection inside the core as well as Android's routing policy. */
 object VpnAppGuard {
-    fun allowedUids(packages: Map<Int,List<String>>, selected: Set<String>, bypass: Boolean): List<Int> =
-        packages.filter { (uid,names) -> uid>=0 && names.isNotEmpty() &&
-            if(bypass) names.none { AppPackageMatcher.matchesAny(it, selected) } else names.any { AppPackageMatcher.matchesAny(it, selected) }
+    fun allowedUids(packages: Map<Int, List<String>>, selected: Set<String>, bypass: Boolean): List<Int> {
+        val matcher = AppPackageMatcher.compile(selected)
+        return packages.filter { (uid, names) ->
+            uid >= 0 && names.isNotEmpty() &&
+                if (bypass) names.none { matcher.matches(it) } else names.any { matcher.matches(it) }
         }.keys.sorted()
+    }
 
     fun apply(config: JsonObject, allowedUids: List<Int>) {
         val tunTags=config.array("inbounds").filterIsInstance<JsonObject>()

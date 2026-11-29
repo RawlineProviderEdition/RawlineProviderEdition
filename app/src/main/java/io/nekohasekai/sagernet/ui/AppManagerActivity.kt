@@ -63,7 +63,7 @@ class AppManagerActivity : ThemedActivity() {
         private const val SWITCH = "switch"
 
         private fun cachedApps(cache: PackageCache.Snapshot = PackageCache.snapshot()) =
-            cache.installedPackages.toMutableMap().apply {
+            cache.installedApps.toMutableMap().apply {
                 remove(BuildConfig.APPLICATION_ID)
             }
     }
@@ -171,9 +171,9 @@ class AppManagerActivity : ThemedActivity() {
                 selectionLoaded = true
             }
             val cached = cachedApps(cache)
-            val list = cached.mapNotNull { (packageName, packageInfo) ->
+            val list = cached.map { (packageName, appInfo) ->
                 coroutineContext[Job]!!.ensureActive()
-                packageInfo.applicationInfo?.let { ProxiedApp(cache, it, packageName) }
+                ProxiedApp(cache, appInfo, packageName)
             }.toMutableList()
             val installedKeys = cache.packageMap.keys
             for (packageName in extraSelected) {
@@ -256,7 +256,7 @@ class AppManagerActivity : ThemedActivity() {
         extraSelected.clear()
         val apps = cachedApps(cache)
         for (line in str.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
-            val uid = apps[line]?.applicationInfo?.uid
+            val uid = apps[line]?.uid
             if (uid != null) proxiedUids[uid] = true else extraSelected.add(line)
         }
     }
@@ -538,7 +538,7 @@ class AppManagerActivity : ThemedActivity() {
     private fun addPackages(names: List<String>) {
         val listed = cachedApps()
         for (name in names) {
-            val uid = listed[name]?.applicationInfo?.uid
+            val uid = listed[name]?.uid
             if (uid != null) proxiedUids[uid] = true else extraSelected.add(name)
         }
         selectionChanged()
@@ -557,19 +557,14 @@ class AppManagerActivity : ThemedActivity() {
                 proxiedUids.clear()
                 for (app in cachedApps()) {
                     val needProxy =
-                        needProxyAppsList.contains(app.key) || (app.value.applicationInfo?.uid
-                            ?: 0) == 1000
+                        needProxyAppsList.contains(app.key) || app.value.uid == 1000
                     if (needProxy) {
                         if (!bypass) {
-                            app.value.applicationInfo?.apply {
-                                proxiedUids[uid] = true
-                            }
+                            proxiedUids[app.value.uid] = true
                         }
                     } else {
                         if (bypass) {
-                            app.value.applicationInfo?.apply {
-                                proxiedUids[uid] = true
-                            }
+                            proxiedUids[app.value.uid] = true
                         }
                     }
                 }

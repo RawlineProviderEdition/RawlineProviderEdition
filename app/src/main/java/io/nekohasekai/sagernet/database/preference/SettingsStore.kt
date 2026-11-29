@@ -24,12 +24,34 @@ class SettingsStore(
 
     private val database get() = databaseProvider()
     private val dao get() = database.settingsDao()
+    private val readSnapshot = ThreadLocal<MutableMap<String, String>?>()
+
+    /**
+     * Executes [block] against a single-query snapshot of the `settings` table on the current thread so
+     * bulk readers (such as config generation) perform one SQLite SELECT instead of 100+ individual lookups.
+     * Any write/removal inside [block] updates the snapshot and persists immediately to SQLite.
+     */
+    fun <T> withReadSnapshot(block: () -> T): T {
+        if (readSnapshot.get() != null) return block()
+        val snapshot = dao.all().associateTo(HashMap()) { it.key to it.value }
+        readSnapshot.set(snapshot)
+        return try {
+            block()
+        } finally {
+            readSnapshot.remove()
+        }
+    }
+
+    private fun readRaw(key: String): String? {
+        val snapshot = readSnapshot.get()
+        return if (snapshot != null) snapshot[key] else dao[key]
+    }
 
     // ------------------------------------------------------------------------------------------------ raw access
 
-    fun contains(key: String): Boolean = dao[key] != null
+    fun contains(key: String): Boolean = readRaw(key) != null
 
-    fun getRaw(key: String): String? = dao[key]
+    fun getRaw(key: String): String? = readRaw(key)
 
     /** Every stored row, sorted by key. */
     fun all(): Map<String, String> = dao.all().associateTo(LinkedHashMap()) { it.key to it.value }
@@ -40,30 +62,36 @@ class SettingsStore(
         database.runInTransaction {
             dao.putAll(values.map { (key, value) -> SettingEntry(key, value) })
         }
+        readSnapshot.get()?.putAll(values)
     }
 
-    fun reset() = dao.reset()
+    fun reset() {
+        dao.reset()
+        readSnapshot.get()?.clear()
+    }
 
     fun remove(key: String) {
         dao.delete(key)
+        readSnapshot.get()?.remove(key)
         fireChangeListener(key)
     }
 
     private fun write(key: String, value: String) {
         // A screen re-persists its switches on open; an unchanged value must not read as a settings change.
-        if (dao[key] == value) return
+        if (readRaw(key) == value) return
         dao.put(SettingEntry(key, value))
+        readSnapshot.get()?.put(key, value)
         fireChangeListener(key)
     }
 
     // ------------------------------------------------------------------------------------------------ typed reads
 
-    fun getBoolean(key: String): Boolean? = dao[key]?.let(::decodeBoolean)
-    fun getFloat(key: String): Float? = dao[key]?.trim()?.toFloatOrNull()
-    fun getInt(key: String): Int? = dao[key]?.let(::decodeInt)
-    fun getLong(key: String): Long? = dao[key]?.let(::decodeLong)
-    fun getString(key: String): String? = dao[key]
-    fun getStringList(key: String): List<String>? = dao[key]?.let(::decodeList)
+    fun getBoolean(key: String): Boolean? = readRaw(key)?.let(::decodeBoolean)
+    fun getFloat(key: String): Float? = readRaw(key)?.trim()?.toFloatOrNull()
+    fun getInt(key: String): Int? = readRaw(key)?.let(::decodeInt)
+    fun getLong(key: String): Long? = readRaw(key)?.let(::decodeLong)
+    fun getString(key: String): String? = readRaw(key)
+    fun getStringList(key: String): List<String>? = readRaw(key)?.let(::decodeList)
     fun getStringSet(key: String): MutableSet<String>? = getStringList(key)?.toMutableSet()
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean =

@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import app.rawline.mobile.bg.PerAppReconnectPolicy
 import app.rawline.mobile.ktx.Logs
@@ -43,7 +41,6 @@ object PackageCache {
      */
     class Snapshot(
         internal val generation: Long,
-        val installedPackages: Map<String, PackageInfo>,
         val installedApps: Map<String, ApplicationInfo>,
         val packageMap: Map<String, Int>,
         val uidMap: Map<Int, List<String>>,
@@ -71,7 +68,6 @@ object PackageCache {
     private val loaded = Mutex(true)
     private val registerd = AtomicBoolean(false)
 
-    val installedPackages: Map<String, PackageInfo> get() = snapshot().installedPackages
     val installedApps: Map<String, ApplicationInfo> get() = snapshot().installedApps
     val packageMap: Map<String, Int> get() = snapshot().packageMap
     val uidMap: Map<Int, List<String>> get() = snapshot().uidMap
@@ -132,7 +128,7 @@ object PackageCache {
                                 emptySet()
                             } else {
                                 pendingAddedPackages
-                                    .filter { it in fresh.packageMap || it in fresh.installedPackages }
+                                    .filter { it in fresh.packageMap }
                                     .toCollection(LinkedHashSet())
                                     .also { pendingAddedPackages.clear() }
                             }
@@ -169,20 +165,24 @@ object PackageCache {
     @SuppressLint("InlinedApi")
     fun reload(): Snapshot {
         val generation = generations.incrementAndGet()
-        val rawPackageInfo = app.packageManager.getInstalledPackages(
-            PackageManager.MATCH_UNINSTALLED_PACKAGES
-        )
-
-        // Every app, INTERNET or not: Gemini, for one, requests none and goes online through the Google app.
-        val installedPackages = rawPackageInfo.associateBy { it.packageName }
-
-        val installed = app.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        // Query ApplicationInfo once with flags = 0 (no GET_META_DATA and no separate PackageInfo IPC):
+        // GET_META_DATA deserializes every APK's manifest meta-data Bundle over Binder IPC (a multi-second stall
+        // on cold start), and every consumer only needs packageName, uid, flags, label, and icon.
+        val installed = app.packageManager.getInstalledApplications(0)
+        val installedApps = HashMap<String, ApplicationInfo>(installed.size * 2)
+        val packageMap = HashMap<String, Int>(installed.size * 2)
+        val uidMap = HashMap<Int, MutableList<String>>(installed.size)
+        for (info in installed) {
+            val pkg = info.packageName
+            installedApps[pkg] = info
+            packageMap[pkg] = info.uid
+            uidMap.getOrPut(info.uid) { ArrayList(2) }.add(pkg)
+        }
         val fresh = Snapshot(
             generation,
-            installedPackages,
-            installed.associateBy { it.packageName },
-            installed.associate { it.packageName to it.uid },
-            installed.groupBy({ it.uid }, { it.packageName }),
+            installedApps,
+            packageMap,
+            uidMap,
         )
         // Reloads run unserialized (after package broadcasts and for the app lists, both on IO), so one that queried
         // earlier must not replace a listing published by a later one.
@@ -195,7 +195,7 @@ object PackageCache {
     fun snapshot(): Snapshot = current ?: run {
         awaitLoadSync()
         // A failed first load must not hang or crash the core's owner lookups (Go callback threads).
-        current ?: Snapshot(0, emptyMap(), emptyMap(), emptyMap(), emptyMap())
+        current ?: Snapshot(0, emptyMap(), emptyMap(), emptyMap())
     }
 
     operator fun get(uid: Int) = snapshot().uidMap[uid]

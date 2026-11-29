@@ -114,7 +114,7 @@ object CoreConfigs {
         groupRoute: RouteProfile,
         diagnostic: Boolean = false,
         diagnosticInbound: String = "",
-    ): GeneratedConfig {
+    ): GeneratedConfig = DataStore.configurationStore.withReadSnapshot {
         val group = SagerDatabase.groupDao.getById(profile.groupId)
         val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
         val (rawLanding, rawFront, groupName) = groupProxies(profile.groupId)
@@ -153,6 +153,8 @@ object CoreConfigs {
             "mixed-in", "http-in" -> settings.copy(vpnMode = false, mixedInboundEnabled = true)
             else -> settings
         }
+        val tSettings = android.os.SystemClock.elapsedRealtime()
+        var tPkg = tSettings
         // Provider per-app policy replaces user app mode; managed mode fails closed if invalid/missing when required.
         when (val appResolution = app.rawline.mobile.policy.ManagedRuntimePolicy.resolveAppPolicy(group)) {
             is app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.Blocked -> {
@@ -160,10 +162,18 @@ object CoreConfigs {
             }
             is app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.Apply -> {
                 val apps = appResolution.apps
+                val allowedUids = if (apps.off) {
+                    emptyList()
+                } else {
+                    val uidMap = app.rawline.mobile.utils.PackageCache.snapshot().uidMap
+                    tPkg = android.os.SystemClock.elapsedRealtime()
+                    app.rawline.mobile.outbound.config.VpnAppGuard.allowedUids(
+                        uidMap, apps.packages.toSet(), apps.bypass,
+                    )
+                }
                 settings = settings.copy(
                     perAppEnabled = !apps.off, perAppBypass = apps.bypass, perAppPackages = apps.packages,
-                    perAppAllowedUids = if (apps.off) emptyList() else app.rawline.mobile.outbound.config.VpnAppGuard.allowedUids(
-                        app.rawline.mobile.utils.PackageCache.snapshot().uidMap, apps.packages.toSet(), apps.bypass),
+                    perAppAllowedUids = allowedUids,
                 )
             }
             app.rawline.mobile.policy.ManagedRuntimePolicy.AppPolicyResolution.UseUserSettings -> Unit
@@ -207,10 +217,10 @@ object CoreConfigs {
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
         val tGen = android.os.SystemClock.elapsedRealtime()
         moe.matsuri.nb4a.utils.CoreLog.write(
-            "[Debug] Profile ${profile.id} prep timings: route=${tRoute - t0}ms apps=${tApps - tRoute}ms geo=${tGeo - tApps}ms gen=${tGen - tGeo}ms"
+            "[Debug] Profile ${profile.id} prep timings: route=${tRoute - t0}ms settings=${tSettings - tRoute}ms pkg=${tPkg - tSettings}ms guard=${tApps - tPkg}ms geo=${tGeo - tApps}ms gen=${tGen - tGeo}ms"
         )
         if (!generated.ok) error(generated.error ?: "config generation failed")
-        return generated
+        generated
     }
 
     /** One test config for every candidate at once, each under its own group's landing / front proxy. */

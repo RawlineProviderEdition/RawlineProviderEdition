@@ -31,4 +31,36 @@ class VpnAppGuardTest {
         assertEquals("custom-tun",guard.string("inbound"))
         assertEquals("reject",guard.string("action"))
     }
+    @Test fun compiledMatcherMatchesIdenticallyToExactAndWildcardRules() {
+        val patterns = setOf(
+            " ru.sberbankmobile ",
+            "com.yandex.*",
+            "ru.*",
+            "",
+            "   ",
+            ".*",
+            "org.telegram.messenger",
+        )
+        val packages = buildMap<Int, List<String>> {
+            put(10001, listOf("ru.sberbankmobile"))
+            put(10002, listOf("com.yandex.browser"))
+            put(10003, listOf("ru.ozon.app.android"))
+            put(10004, listOf("rust.app"))
+            put(10005, listOf("org.telegram.messenger"))
+            put(10006, listOf("org.telegram.messenger.web"))
+            for (i in 0 until 500) {
+                put(20000 + i, listOf("com.example.app$i"))
+            }
+        }
+        val largePatterns = patterns + (0 until 1000).map { "net.bypass.pkg$it" }
+        val expectedBypass = packages.filter { (uid, names) ->
+            uid >= 0 && names.isNotEmpty() && names.none { AppPackageMatcher.matchesAny(it, largePatterns) }
+        }.keys.sorted()
+        assertEquals(expectedBypass, VpnAppGuard.allowedUids(packages, largePatterns, bypass = true))
+        val expectedProxy = packages.filter { (uid, names) ->
+            uid >= 0 && names.isNotEmpty() && names.any { AppPackageMatcher.matchesAny(it, largePatterns) }
+        }.keys.sorted()
+        assertEquals(expectedProxy, VpnAppGuard.allowedUids(packages, largePatterns, bypass = false))
+        assertEquals(listOf(10001, 10002, 10003, 10005), expectedProxy)
+    }
 }

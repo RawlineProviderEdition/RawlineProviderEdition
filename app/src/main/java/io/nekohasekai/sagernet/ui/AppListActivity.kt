@@ -124,10 +124,10 @@ class AppListActivity : ThemedActivity() {
 
         suspend fun reload() {
             val cache = PackageCache.snapshot()
-            val installed = cache.installedPackages.filterKeys { it != BuildConfig.APPLICATION_ID }
-            val list = installed.mapNotNull { (packageName, packageInfo) ->
+            val installed = cache.installedApps.filterKeys { it != BuildConfig.APPLICATION_ID }
+            val list = installed.map { (packageName, appInfo) ->
                 coroutineContext[Job]!!.ensureActive()
-                packageInfo.applicationInfo?.let { AppItem(packageName, it, it.loadLabel(packageManager).toString()) }
+                AppItem(packageName, appInfo, cache.loadLabel(packageName))
             }.toMutableList()
             if (unknownEntry) {
                 list.add(AppItem(RouteRule.UNKNOWN_PACKAGE, null, getString(R.string.route_rule_unknown_apps), unknown = true))
@@ -135,7 +135,7 @@ class AppListActivity : ThemedActivity() {
             for (packageName in selected) {
                 if (packageName !in installed && !(unknownEntry && packageName == RouteRule.UNKNOWN_PACKAGE)) {
                     val info = cache.installedApps[packageName]
-                    list.add(AppItem(packageName, info, info?.loadLabel(packageManager)?.toString() ?: packageName))
+                    list.add(AppItem(packageName, info, if (info != null) cache.loadLabel(packageName) else packageName))
                 }
             }
             apps = sorted(list)
