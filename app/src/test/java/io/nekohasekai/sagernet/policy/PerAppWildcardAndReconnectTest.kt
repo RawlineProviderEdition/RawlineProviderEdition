@@ -184,11 +184,14 @@ class PerAppWildcardAndReconnectTest {
             bypass = true,
             patterns = listOf("ru.*", "com.bank.exact"),
         )
-        // Bypass mode: reconnect only if newly installed app matches wildcard or exact entry.
+        // Bypass mode: reconnect for any newly installed app (bypassed or non-bypassed) so both
+        // VpnService.Builder exclusions and VpnAppGuard's static allowedUids snapshot stay current.
         assertTrue(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("ru.sberbankmobile"), "app.rawline.mobile"))
         assertTrue(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("com.bank.exact"), "app.rawline.mobile"))
         assertTrue(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("com.game.other", "ru.ozon.app.android"), "app.rawline.mobile"))
-        assertFalse(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("rust.app", "com.ru.app"), "app.rawline.mobile"))
+        assertTrue(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("rust.app", "com.ru.app"), "app.rawline.mobile"))
+        // Self-package install must never trigger reconnect.
+        assertFalse(PerAppReconnectPolicy.shouldReconnect(true, bypassPolicy, listOf("app.rawline.mobile"), "app.rawline.mobile"))
 
         // Stopped VPN or disabled per-app proxy must never trigger reconnect.
         assertFalse(PerAppReconnectPolicy.shouldReconnect(false, bypassPolicy, listOf("ru.sberbankmobile"), "app.rawline.mobile"))
@@ -209,6 +212,48 @@ class PerAppWildcardAndReconnectTest {
         )
         assertTrue(PerAppReconnectPolicy.shouldReconnect(true, proxyOnlyPolicy, listOf("com.yandex.browser"), "app.rawline.mobile"))
         assertFalse(PerAppReconnectPolicy.shouldReconnect(true, proxyOnlyPolicy, listOf("com.google.chrome"), "app.rawline.mobile"))
+
+        // Adaptive burst debounce: immediate (0 ms) for single install; 1750 ms once 2+ installs arrive within 1750 ms.
+        assertEquals(
+            0L,
+            PerAppReconnectPolicy.computePackageAddedDelayMs(
+                nowElapsedMs = 10_000L,
+                lastAddedElapsedMs = -1L,
+                hasPendingAdded = false,
+            ),
+        )
+        assertEquals(
+            PerAppReconnectPolicy.BURST_WINDOW_MS,
+            PerAppReconnectPolicy.computePackageAddedDelayMs(
+                nowElapsedMs = 10_800L,
+                lastAddedElapsedMs = 10_000L,
+                hasPendingAdded = false,
+            ),
+        )
+        assertEquals(
+            PerAppReconnectPolicy.BURST_WINDOW_MS,
+            PerAppReconnectPolicy.computePackageAddedDelayMs(
+                nowElapsedMs = 11_750L,
+                lastAddedElapsedMs = 10_000L,
+                hasPendingAdded = false,
+            ),
+        )
+        assertEquals(
+            0L,
+            PerAppReconnectPolicy.computePackageAddedDelayMs(
+                nowElapsedMs = 11_751L,
+                lastAddedElapsedMs = 10_000L,
+                hasPendingAdded = false,
+            ),
+        )
+        assertEquals(
+            PerAppReconnectPolicy.BURST_WINDOW_MS,
+            PerAppReconnectPolicy.computePackageAddedDelayMs(
+                nowElapsedMs = 20_000L,
+                lastAddedElapsedMs = 10_000L,
+                hasPendingAdded = true,
+            ),
+        )
 
         // Provider-managed per-app policy takes precedence over disabled user settings.
         val managedGroup = ProxyGroup(
@@ -232,5 +277,6 @@ class PerAppWildcardAndReconnectTest {
         assertTrue(resolved.bypass)
         assertEquals(listOf("ru.*"), resolved.patterns)
         assertTrue(PerAppReconnectPolicy.shouldReconnect(true, resolved, listOf("ru.tinkoff.mb"), "app.rawline.mobile"))
+        assertTrue(PerAppReconnectPolicy.shouldReconnect(true, resolved, listOf("com.example.other"), "app.rawline.mobile"))
     }
 }

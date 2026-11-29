@@ -46,6 +46,28 @@ fun Project.updateSignerPin(): String {
     return hex
 }
 
+/**
+ * Short 7-char lowercase commit hash embedded in BuildConfig.BUILD_COMMIT_HASH (and appended to the subscription
+ * User-Agent). Reads `-Prawline.commitHash` / `RAWLINE_COMMIT_HASH` / `TARGET_SHA` / `SOURCE_COMMIT_SHA` /
+ * `GITHUB_SHA`, falling back to `git rev-parse --short=7 HEAD`.
+ */
+fun Project.buildCommitHash(): String {
+    val raw = buildOption("rawline.commitHash", "RAWLINE_COMMIT_HASH")
+        ?: System.getenv("TARGET_SHA")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("SOURCE_COMMIT_SHA")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("GITHUB_SHA")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: runCatching {
+            val proc = ProcessBuilder("git", "rev-parse", "--short=7", "HEAD")
+                .directory(rootProject.projectDir)
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            if (proc.waitFor() == 0) out else ""
+        }.getOrDefault("")
+    val hex = raw.trim().lowercase()
+    return if (hex.matches(Regex("[0-9a-f]{7,40}"))) hex.take(7) else ""
+}
+
 fun Project.setupCommon() {
     android.apply {
         buildToolsVersion = "35.0.1"
@@ -166,6 +188,7 @@ fun Project.setupApp() {
             buildConfigField("String", "THRONE_CORE_REF", "\"$coreRef\"")
             buildConfigField("boolean", "PREVIEW", preview.toString())
             buildConfigField("String", "UPDATE_SIGNER_SHA256", "\"${updateSignerPin()}\"")
+            buildConfigField("String", "BUILD_COMMIT_HASH", "\"${buildCommitHash()}\"")
         }
     }
     setupAppCommon()

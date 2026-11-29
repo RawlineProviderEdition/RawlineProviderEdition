@@ -534,20 +534,25 @@ class ProviderEditionFollowupTest {
     fun subscriptionFetchNeverSpoofsV2rayNgUserAgentOnHtmlDecoyPage() {
         val device = DeviceDetails(hwid = "abc123", os = "Android", osVersion = "15", model = "Pixel 9")
         val identity = RequestIdentity.defaultIdentity(device = device)
-        assertEquals("Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", RequestIdentity.defaultUserAgent())
-        assertEquals("Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", identity.userAgent)
+        val commitHash = app.rawline.mobile.BuildConfig.BUILD_COMMIT_HASH
+        assertTrue("Expected 7-char lowercase hex commit hash, got '$commitHash'", commitHash.matches(Regex("[0-9a-f]{7}")))
+        val expectedUa = "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92-$commitHash"
+        assertEquals(expectedUa, RequestIdentity.defaultUserAgent())
+        assertEquals(expectedUa, identity.userAgent)
+        assertEquals("Happ/3.0 RWPE-7XLESLA56TXZ44HQ92-a1b2c3d", RequestIdentity.formatDefaultUserAgent("a1b2c3d"))
+        assertEquals("Happ/3.0 RWPE-7XLESLA56TXZ44HQ92", RequestIdentity.formatDefaultUserAgent(""))
 
         val seenUserAgents = mutableListOf<String>()
         val result = SubscriptionFetch.request("https://sub.example/token", identity) { _, reqIdentity ->
             seenUserAgents.add(reqIdentity.userAgent)
-            if (reqIdentity.userAgent == "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92") {
+            if (reqIdentity.userAgent == expectedUa) {
                 SubscriptionFetch.Result("<!doctype html><html><body>Decoy error page</body></html>", SubUserInfo(), null)
             } else {
                 SubscriptionFetch.Result("vless://11111111-1111-1111-1111-111111111111@1.1.1.1:1111#FakeDecoy", SubUserInfo(), null)
             }
         }
 
-        assertEquals(listOf("Happ/3.0 RWPE-7XLESLA56TXZ44HQ92"), seenUserAgents)
+        assertEquals(listOf(expectedUa), seenUserAgents)
         assertTrue(result.body.startsWith("<!doctype html>"))
         assertFalse(result.body.contains("FakeDecoy"))
     }

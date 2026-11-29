@@ -1,5 +1,6 @@
 package app.rawline.mobile.group
 
+import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SendHwid
@@ -71,9 +72,16 @@ class RequestIdentity(
 
         const val DEFAULT_USER_AGENT = "Happ/3.0 RWPE-7XLESLA56TXZ44HQ92"
 
+        /** Formats the default Provider Edition User-Agent, appending `-<commitHash>` when present. */
+        @JvmStatic
+        fun formatDefaultUserAgent(commitHash: String = BuildConfig.BUILD_COMMIT_HASH): String {
+            val suffix = commitHash.trim()
+            return if (suffix.isNotEmpty()) "$DEFAULT_USER_AGENT-$suffix" else DEFAULT_USER_AGENT
+        }
+
         /** Default User-Agent used for all subscription requests in Provider Edition. */
         @JvmStatic
-        fun defaultUserAgent(): String = DEFAULT_USER_AGENT
+        fun defaultUserAgent(): String = formatDefaultUserAgent()
 
         /**
          * Pure builder for the locked default subscription identity (default User-Agent, HWID sending ON,

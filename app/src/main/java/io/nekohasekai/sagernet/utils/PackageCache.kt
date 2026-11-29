@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import app.rawline.mobile.bg.PerAppReconnectPolicy
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
@@ -30,7 +31,7 @@ object PackageCache {
     const val PER_USER_RANGE = 100000
 
     private const val RELOAD_DELAY_MS = 1000L
-    private const val PACKAGE_ADDED_DEBOUNCE_MS = 1750L
+    private const val PACKAGE_ADDED_DEBOUNCE_MS = PerAppReconnectPolicy.BURST_WINDOW_MS
 
     fun interface PackageAddedListener {
         fun onPackagesAdded(addedPackages: Set<String>)
@@ -80,6 +81,7 @@ object PackageCache {
     private val packageAddedListeners = CopyOnWriteArrayList<PackageAddedListener>()
     private val pendingAddedLock = Any()
     private val pendingAddedPackages = LinkedHashSet<String>()
+    private var lastAddedElapsedMs: Long = -1L
 
     fun addPackageAddedListener(listener: PackageAddedListener) {
         packageAddedListeners.addIfAbsent(listener)
@@ -99,19 +101,29 @@ object PackageCache {
                 // An update sends REMOVED (replacing) and then ADDED: the ADDED one is enough.
                 if (action == Intent.ACTION_PACKAGE_REMOVED && replacing) return
                 val pkg = intent.data?.schemeSpecificPart?.trim().orEmpty()
-                val hasPendingAdded = synchronized(pendingAddedLock) {
+                val nowElapsedMs = SystemClock.elapsedRealtime()
+                val delayMs = synchronized(pendingAddedLock) {
                     if (PerAppReconnectPolicy.isEligiblePackageAdded(action, replacing, pkg)) {
+                        val computedDelay = PerAppReconnectPolicy.computePackageAddedDelayMs(
+                            nowElapsedMs = nowElapsedMs,
+                            lastAddedElapsedMs = lastAddedElapsedMs,
+                            hasPendingAdded = pendingAddedPackages.isNotEmpty(),
+                            windowMs = PACKAGE_ADDED_DEBOUNCE_MS,
+                        )
+                        lastAddedElapsedMs = nowElapsedMs
                         pendingAddedPackages.add(pkg)
-                    } else if (action == Intent.ACTION_PACKAGE_REMOVED && !replacing && pkg.isNotEmpty()) {
-                        pendingAddedPackages.remove(pkg)
+                        computedDelay
+                    } else {
+                        if (action == Intent.ACTION_PACKAGE_REMOVED && !replacing && pkg.isNotEmpty()) {
+                            pendingAddedPackages.remove(pkg)
+                        }
+                        if (pendingAddedPackages.isNotEmpty()) PACKAGE_ADDED_DEBOUNCE_MS else RELOAD_DELAY_MS
                     }
-                    pendingAddedPackages.isNotEmpty()
                 }
-                // A burst (store updates or batch installs) costs one reload, off the main thread, once it settles.
+                // Single fresh install reloads immediately; 2+ installs within 1.75 s coalesce until the burst settles.
                 pendingReload?.cancel()
-                val delayMs = if (hasPendingAdded) PACKAGE_ADDED_DEBOUNCE_MS else RELOAD_DELAY_MS
                 pendingReload = runOnIoDispatcher {
-                    delay(delayMs)
+                    if (delayMs > 0L) delay(delayMs)
                     try {
                         val fresh = reload()
                         ensureActive()
