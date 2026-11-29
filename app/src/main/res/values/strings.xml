@@ -740,6 +740,7 @@
     <!-- routing: route profiles, rules and pickers -->
     <string name="picker_selected">%d selected</string>
     <string name="app_not_installed">%s (not installed)</string>
+    <string name="app_wildcard_pattern">%1$s (wildcard, %2$d installed)</string>
     <string name="route_new">New</string>
     <string name="route_new_structured">Structured profile</string>
     <string name="route_new_remote">Remote profile</string>

@@ -13,6 +13,7 @@ import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.ktx.*
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.VpnRequestActivity
+import app.rawline.mobile.utils.PackageCache
 import app.rawline.mobile.utils.PlatformNotifications
 import app.rawline.core.mobile.Mobile
 import app.rawline.core.mobile.RoutePrefix
@@ -41,9 +42,49 @@ class VpnService : BaseVpnService(),
 
     override var upstreamInterfaceName: String? = null
 
+    private val packageAddedListener = PackageCache.PackageAddedListener { addedPackages ->
+        onPackagesAdded(addedPackages)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        PackageCache.addPackageAddedListener(packageAddedListener)
+    }
+
     override suspend fun startProcesses() {
         DataStore.vpnService = this
         super.startProcesses() // launch proxy instance
+    }
+
+    private fun onPackagesAdded(addedPackages: Set<String>) {
+        if (DataStore.vpnService !== this || DataStore.serviceMode != Key.MODE_VPN || !data.state.canStop) return
+        val activeGroup = runCatching {
+            val groupId = data.proxy?.profile?.groupId
+                ?: DataStore.currentProfile.takeIf { it > 0L }?.let { SagerDatabase.proxyDao.getById(it)?.groupId }
+                ?: DataStore.selectedProxy.takeIf { it > 0L }?.let { SagerDatabase.proxyDao.getById(it)?.groupId }
+            groupId?.takeIf { it > 0L }?.let { SagerDatabase.groupDao.getById(it) }
+        }.getOrNull()
+        val policy = PerAppReconnectPolicy.resolveActivePolicy(
+            group = activeGroup,
+            userProxyApps = DataStore.proxyApps,
+            userBypass = DataStore.bypass,
+            userIndividual = DataStore.individual,
+        )
+        if (!PerAppReconnectPolicy.shouldReconnect(
+                vpnActive = data.state.canStop,
+                policy = policy,
+                addedPackages = addedPackages,
+                selfPackage = packageName,
+            )
+        ) return
+        runOnMainDispatcher {
+            if (DataStore.vpnService !== this@VpnService || !data.state.canStop) return@runOnMainDispatcher
+            Logs.i(
+                "PerAppAutoReconnect matched=${addedPackages.joinToString(",")} " +
+                    "mode=${if (policy.bypass) "bypass" else "proxy"}"
+            )
+            reload()
+        }
     }
 
     @Suppress("EXPERIMENTAL_API_USAGE")
@@ -173,7 +214,12 @@ class VpnService : BaseVpnService(),
         // Native transport sockets cannot call the in-process protect(fd). Keep this
         // application's UID outside every TUN: a native probe may start while a
         // regular protocol is connected, after this builder has already run.
-        val packages=TunApplicationPolicy.resolve(packageName,options.getIncludePackage().toList(),options.getExcludePackage().toList())
+        val packages = TunApplicationPolicy.resolve(
+            packageName,
+            options.getIncludePackage().toList(),
+            options.getExcludePackage().toList(),
+            PackageCache.snapshot().packageMap.keys,
+        )
         packages.included.forEach { try { builder.addAllowedApplication(it) } catch(_:PackageManager.NameNotFoundException) {} }
         packages.excluded.forEach { try { builder.addDisallowedApplication(it) } catch(_:PackageManager.NameNotFoundException) {} }
 
@@ -211,6 +257,7 @@ class VpnService : BaseVpnService(),
     override fun onRevoke() = stopRunner()
 
     override fun onDestroy() {
+        PackageCache.removePackageAddedListener(packageAddedListener)
         DataStore.vpnService = null
         super.onDestroy()
         data.binder.close()

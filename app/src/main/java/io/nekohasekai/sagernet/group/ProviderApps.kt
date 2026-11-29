@@ -5,6 +5,7 @@ import app.rawline.mobile.database.SubTlsVersion
 import app.rawline.mobile.ktx.HttpGetOptions
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.httpGet
+import app.rawline.mobile.outbound.config.AppPackageMatcher
 import app.rawline.mobile.outbound.json.JsonArray
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.JsonObject
@@ -36,7 +37,6 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
         const val OFF = "off"
         const val PROXY = "proxy"
         const val BYPASS = "bypass"
-        private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
 
         fun fromJson(text: String): ProviderApps? {
             val json = JsonInput.parseObjectOrNull(text) ?: return null
@@ -141,10 +141,10 @@ data class ProviderApps(val mode: String, val packages: List<String>) {
                 text = fetch(text)
             } else if (text.startsWith("base64:", true)) {
                 decodeLenientBase64(text.substring(7)).takeIf { it.contains('.') }?.let { text = it }
-            } else if (!text.contains('.') || (!text.contains(',') && !text.contains('\n') && !PACKAGE.matches(text))) {
+            } else if (!text.contains('.') || (!text.contains(',') && !text.contains('\n') && !AppPackageMatcher.isValidEntry(text))) {
                 decodeLenientBase64(text).takeIf { it.contains('.') }?.let { text = it }
             }
-            return text.split(',', '\n', '\r', ';', ' ', '\t').map { it.trim() }.filter { PACKAGE.matches(it) }.distinct()
+            return text.split(',', '\n', '\r', ';', ' ', '\t').map { it.trim() }.filter { AppPackageMatcher.isValidEntry(it) }.distinct()
         }
 
         internal fun download(url: String, identity: RequestIdentity? = null): String {

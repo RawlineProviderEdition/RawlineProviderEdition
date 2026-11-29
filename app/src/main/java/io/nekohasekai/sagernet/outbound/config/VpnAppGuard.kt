@@ -6,7 +6,7 @@ import app.rawline.mobile.outbound.json.*
 object VpnAppGuard {
     fun allowedUids(packages: Map<Int,List<String>>, selected: Set<String>, bypass: Boolean): List<Int> =
         packages.filter { (uid,names) -> uid>=0 && names.isNotEmpty() &&
-            if(bypass) names.none { it in selected } else names.any { it in selected }
+            if(bypass) names.none { AppPackageMatcher.matchesAny(it, selected) } else names.any { AppPackageMatcher.matchesAny(it, selected) }
         }.keys.sorted()
 
     fun apply(config: JsonObject, allowedUids: List<Int>) {

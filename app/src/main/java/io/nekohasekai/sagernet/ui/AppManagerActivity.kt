@@ -39,6 +39,7 @@ import app.rawline.mobile.ktx.confirmAction
 import app.rawline.mobile.ktx.crossFadeFrom
 import app.rawline.mobile.ktx.onMainDispatcher
 import app.rawline.mobile.ktx.runOnDefaultDispatcher
+import app.rawline.mobile.outbound.config.AppPackageMatcher
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.RouteRule
 import app.rawline.mobile.utils.PackageCache
@@ -71,6 +72,7 @@ class AppManagerActivity : ThemedActivity() {
     private class ProxiedApp(
         cache: PackageCache.Snapshot, private val appInfo: ApplicationInfo?,
         val packageName: String, val byName: Boolean = false,
+        val matchedCount: Int = 0,
     ) {
         // The listing caches labels, so reopening the screen does not load them all again.
         val name: CharSequence = if (appInfo != null) cache.loadLabel(packageName) else packageName
@@ -78,6 +80,7 @@ class AppManagerActivity : ThemedActivity() {
         val uid get() = appInfo?.uid ?: -1
         val sys get() = appInfo != null && (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
         val installed get() = appInfo != null
+        val isWildcard = AppPackageMatcher.isWildcard(packageName)
     }
 
     private inner class AppViewHolder(val binding: LayoutAppsItemBinding) : RecyclerView.ViewHolder(
@@ -102,10 +105,10 @@ class AppManagerActivity : ThemedActivity() {
             item = app
             binding.itemicon.setImageDrawable(app.icon)
             binding.title.text = app.name
-            binding.desc.text = if (app.installed) {
-                "${app.packageName} (${app.uid})"
-            } else {
-                getString(R.string.app_not_installed, app.packageName)
+            binding.desc.text = when {
+                app.installed -> "${app.packageName} (${app.uid})"
+                app.isWildcard -> getString(R.string.app_wildcard_pattern, app.packageName, app.matchedCount)
+                else -> getString(R.string.app_not_installed, app.packageName)
             }
             binding.itemcheck.isChecked = isProxiedApp(app)
             binding.itemcheck.isEnabled = !managedLocked
@@ -172,8 +175,22 @@ class AppManagerActivity : ThemedActivity() {
                 coroutineContext[Job]!!.ensureActive()
                 packageInfo.applicationInfo?.let { ProxiedApp(cache, it, packageName) }
             }.toMutableList()
+            val installedKeys = cache.packageMap.keys
             for (packageName in extraSelected) {
-                list.add(ProxiedApp(cache, cache.installedApps[packageName], packageName, byName = true))
+                val matchedCount = if (AppPackageMatcher.isWildcard(packageName)) {
+                    AppPackageMatcher.expand(listOf(packageName), installedKeys).size
+                } else {
+                    0
+                }
+                list.add(
+                    ProxiedApp(
+                        cache,
+                        cache.installedApps[packageName],
+                        packageName,
+                        byName = true,
+                        matchedCount = matchedCount,
+                    )
+                )
             }
             apps = sorted(list)
         }
@@ -474,7 +491,7 @@ class AppManagerActivity : ThemedActivity() {
             }
 
             R.id.action_add_package -> {
-                PackageNameInput.show(this) { names -> addPackages(names) }
+                PackageNameInput.show(this, allowWildcards = true) { names -> addPackages(names) }
                 return true
             }
 
@@ -499,7 +516,7 @@ class AppManagerActivity : ThemedActivity() {
                     Snackbar.make(binding.list, R.string.action_import_err, Snackbar.LENGTH_LONG).show()
                     return true
                 }
-                if (PackageNameInput.rejectInvalid(binding.list, packages)) return true
+                if (PackageNameInput.rejectInvalid(binding.list, packages, allowWildcards = true)) return true
                 if (bypass != null) {
                     binding.bypassGroup.check(if (bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
                 }

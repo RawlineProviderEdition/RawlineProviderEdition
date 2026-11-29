@@ -8,15 +8,19 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import app.rawline.mobile.bg.PerAppReconnectPolicy
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.runOnIoDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,6 +30,11 @@ object PackageCache {
     const val PER_USER_RANGE = 100000
 
     private const val RELOAD_DELAY_MS = 1000L
+    private const val PACKAGE_ADDED_DEBOUNCE_MS = 1750L
+
+    fun interface PackageAddedListener {
+        fun onPackagesAdded(addedPackages: Set<String>)
+    }
 
     /**
      * One complete listing. A reload builds the next one aside and publishes it whole, so readers (the core's
@@ -68,22 +77,65 @@ object PackageCache {
 
     /** The coalesced reload after package broadcasts; touched on the main thread only. */
     private var pendingReload: Job? = null
+    private val packageAddedListeners = CopyOnWriteArrayList<PackageAddedListener>()
+    private val pendingAddedLock = Any()
+    private val pendingAddedPackages = LinkedHashSet<String>()
+
+    fun addPackageAddedListener(listener: PackageAddedListener) {
+        packageAddedListeners.addIfAbsent(listener)
+    }
+
+    fun removePackageAddedListener(listener: PackageAddedListener) {
+        packageAddedListeners.remove(listener)
+    }
 
     // called from init (suspend)
     fun register() {
         if (registerd.getAndSet(true)) return
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                val action = intent.action
+                val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                 // An update sends REMOVED (replacing) and then ADDED: the ADDED one is enough.
-                if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
-                    intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
-                ) return
-                // A burst (store updates) costs one reload, off the main thread, once it settles.
+                if (action == Intent.ACTION_PACKAGE_REMOVED && replacing) return
+                val pkg = intent.data?.schemeSpecificPart?.trim().orEmpty()
+                val hasPendingAdded = synchronized(pendingAddedLock) {
+                    if (PerAppReconnectPolicy.isEligiblePackageAdded(action, replacing, pkg)) {
+                        pendingAddedPackages.add(pkg)
+                    } else if (action == Intent.ACTION_PACKAGE_REMOVED && !replacing && pkg.isNotEmpty()) {
+                        pendingAddedPackages.remove(pkg)
+                    }
+                    pendingAddedPackages.isNotEmpty()
+                }
+                // A burst (store updates or batch installs) costs one reload, off the main thread, once it settles.
                 pendingReload?.cancel()
+                val delayMs = if (hasPendingAdded) PACKAGE_ADDED_DEBOUNCE_MS else RELOAD_DELAY_MS
                 pendingReload = runOnIoDispatcher {
-                    delay(RELOAD_DELAY_MS)
+                    delay(delayMs)
                     try {
-                        reload()
+                        val fresh = reload()
+                        ensureActive()
+                        val added = synchronized(pendingAddedLock) {
+                            if (pendingAddedPackages.isEmpty()) {
+                                emptySet()
+                            } else {
+                                pendingAddedPackages
+                                    .filter { it in fresh.packageMap || it in fresh.installedPackages }
+                                    .toCollection(LinkedHashSet())
+                                    .also { pendingAddedPackages.clear() }
+                            }
+                        }
+                        if (added.isNotEmpty()) {
+                            for (listener in packageAddedListeners) {
+                                try {
+                                    listener.onPackagesAdded(added)
+                                } catch (e: Exception) {
+                                    Logs.w(e)
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Logs.w(e)
                     }
