@@ -277,6 +277,7 @@
     <string name="backup_in_progress">Резервное копирование уже выполняется</string>
     <string name="restore_in_progress">Восстановление уже выполняется</string>
     <string name="connection_test_timeout">Тайм-аут проверки (мс)</string>
+    <string name="relay_test_timeout">Тайм-аут пинга релеев (мс)</string>
     <string name="xhttp_host">XHTTP Host</string>
     <string name="xhttp_path">XHTTP Path</string>
     <string name="xhttp_mode">XHTTP Mode</string>

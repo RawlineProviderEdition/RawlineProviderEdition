@@ -11,6 +11,7 @@
             app:title="@string/direct_test_url" />
         <EditTextPreference app:icon="@drawable/ic_baseline_cast_connected_24" app:persistent="false" app:key="test_concurrent" app:title="@string/test_concurrency" app:useSimpleSummaryProvider="true" />
         <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:persistent="false" app:key="url_test_timeout_ms" app:title="@string/connection_test_timeout" app:useSimpleSummaryProvider="true" />
+        <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:persistent="false" app:key="relay_test_timeout_ms" app:title="@string/relay_test_timeout" app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/cag_exit_country">
