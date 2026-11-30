@@ -102,6 +102,7 @@ class ServerActivity : ServerScreenActivity() {
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
                 body.addView(ui.tile("Конфиг", "Ссылка и QR-код подключения к этому серверу", R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
             }
+            "olcrtc" -> body.addView(ui.tile("Конфиг", "Ссылка и QR-код подключения к этому серверу", R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
             "wdttplus" -> listOf(
                 Triple("Клиенты и сервер", "Пароли, хеши, устройства, сроки и настройки сервера", R.drawable.ic_mobile_people) to WdttPlusClientsActivity::class.java,
                 Triple("Выходной IP и прокси", "Прокси, WARP, WireGuard или второй сервер для выхода", R.drawable.ic_hardware_router) to WdttPlusExitActivity::class.java,
