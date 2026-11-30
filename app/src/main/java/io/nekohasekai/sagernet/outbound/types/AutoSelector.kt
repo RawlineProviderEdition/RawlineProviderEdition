@@ -237,11 +237,10 @@ class AutoSelector : Outbound("autoselector") {
     fun normalize() {
         val seen = HashSet<Long>()
         gids = gids.filterTo(ArrayList()) { it >= 0 && seen.add(it) }
-        if (poolCap < 1) poolCap = 1
-        if (poolCap > MAX_POOL_CAP) poolCap = MAX_POOL_CAP
+        if (poolCap < 0) poolCap = 1
         if (buildLimit < 1) buildLimit = 1
         if (buildLimit > MAX_BUILD_LIMIT) buildLimit = MAX_BUILD_LIMIT
-        if (buildLimit > poolCap) buildLimit = poolCap
+        if (poolCap > 0 && buildLimit > poolCap) buildLimit = poolCap
         if (resultValidityMins < 0) resultValidityMins = 0
         if (intervalSec < 10) intervalSec = 10
         if (benchIntervalSec < intervalSec) benchIntervalSec = intervalSec
@@ -337,7 +336,6 @@ class AutoSelector : Outbound("autoselector") {
     }
 
     companion object {
-        const val MAX_POOL_CAP = 3000
         const val MAX_BUILD_LIMIT = 500
         const val MAX_HISTORY_ENTRIES = 2000
 
@@ -379,7 +377,7 @@ object AutoSelectorChecks {
 
     @JvmStatic
     fun autoSelectorBuildLimit(buildLimit: Int, poolCap: Int): String =
-        if (buildLimit <= poolCap) "" else vtr(R.string.validation_autoselector_build_limit, poolCap.toString())
+        if (poolCap == 0 || buildLimit <= poolCap) "" else vtr(R.string.validation_autoselector_build_limit, poolCap.toString())
 
     @JvmStatic
     fun autoSelectorBenchInterval(benchInterval: Int, interval: Int): String =
