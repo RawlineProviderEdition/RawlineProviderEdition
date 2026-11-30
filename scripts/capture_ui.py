@@ -230,7 +230,9 @@ def subscription_more(label):
     more=min(choices,key=lambda n:abs(sum(list(map(int,re.findall(r'\d+',n.attrib['bounds'])))[1::2])//2-center))
     a,b,c,d=map(int,re.findall(r'\d+',more.attrib['bounds']))
     shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
-bounds=profile_bounds('Finland-demo');x1,y1,x2,y2=bounds;y=(y1+y2)//2
+# Creating a subscription selects it in the dashboard.
+swipe_fixture='Subscription-Finland'
+bounds=profile_bounds(swipe_fixture);x1,y1,x2,y2=bounds;y=(y1+y2)//2
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
 capture('08-profile-swipe-actions')
 tap_text('Share profile')
@@ -243,14 +245,14 @@ shell('input','swipe',str(x2-40),str(y),str(x1+20),str(y),'350')
 capture('09-profile-swipe-delete')
 shell('input','tap',str((x1+x2)//2),str(y))
 time.sleep(1)
-assert profile_bounds('Finland-demo')==bounds,'Tap did not restore the profile after a left swipe'
+assert profile_bounds(swipe_fixture)==bounds,'Tap did not restore the profile after a left swipe'
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
 time.sleep(1)
 shell('input','tap',str((x1+x2)//2+200),str(y))
 time.sleep(1)
-assert profile_bounds('Finland-demo')==bounds,'Tap did not restore the profile after a right swipe'
+assert profile_bounds(swipe_fixture)==bounds,'Tap did not restore the profile after a right swipe'
 capture('12-profile-restored')
-edit_profile('Finland-demo')
+edit_profile(swipe_fixture)
 time.sleep(2)
 assert 'SocksSettingsActivity' in shell('dumpsys','activity','activities'),'Edit action did not open the profile editor'
 capture('13-profile-editor');shell('input','keyevent','4');time.sleep(2)
