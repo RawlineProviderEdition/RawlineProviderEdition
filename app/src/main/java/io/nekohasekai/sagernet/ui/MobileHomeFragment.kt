@@ -259,6 +259,7 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private val groupScrollPositions=mutableMapOf<Long,Int>()
     private var renderedGroupId=0L
+    private var serverScrollRestorePending = false
     private var groupScrollDirection=0
     private val scrollGroups=object:Runnable {
         override fun run() {
@@ -761,6 +762,7 @@ class MobileHomeFragment : ToolbarFragment() {
         serverHeader=null; groupHeads.clear()
         groupStrip?.removeCallbacks(previewHoveredGroup)
         groupStrip=null;groupStripScroll=null;groupLeftIndicator=null;groupRightIndicator=null;serverDropArea=null;renderedGroupId=0L
+        serverScrollRestorePending = false
         pendingMovedProfile=null;renderedGroupOrder=emptyList()
         groupViews.clear(); refreshButtons.clear(); latencyViews.clear(); profileRows.clear()
         super.onDestroyView()
@@ -835,6 +837,9 @@ class MobileHomeFragment : ToolbarFragment() {
             val hasServers = groups.size>1 || groups.any { it.second.isNotEmpty() || it.first.isSubscription }
             val hwid = app.rawline.mobile.group.RequestIdentity.applyCustomHwidParams(app.rawline.mobile.group.DeviceDetails.get(),DataStore.subCustomHwidParams).hwid
             val nextChromeKey="$surface:$blue:$hasServers:$hwid:$tilesKey"
+            val previousScroll = serverScrollView
+            val previousGroup = renderedGroupId
+            val previousPosition = previousScroll?.scrollY
             if(chromeKey != nextChromeKey) {
                 chromeKey=nextChromeKey
                 groupReorder=null;nextProfileReorders.clear()
@@ -1181,8 +1186,8 @@ class MobileHomeFragment : ToolbarFragment() {
                     // Rows melt away at the edges of the list instead of being cut off.
                     isVerticalFadingEdgeEnabled=true;setFadingEdgeLength(dp(20))
                     addView(serverColumn,FrameLayout.LayoutParams(-1,-2))
-                    setOnScrollChangeListener { _, _, y, _, _ ->
-                        groupScrollPositions[renderedGroupId]=y
+                    setOnScrollChangeListener { scroll, _, y, _, _ ->
+                        if (scroll === serverScrollView && !serverScrollRestorePending) groupScrollPositions[renderedGroupId]=y
                     }
                 }
                 serverHeader=FrameLayout(requireContext()).also { serverPanel.addView(it,LinearLayout.LayoutParams(-1,-2)) }
@@ -1268,10 +1273,6 @@ class MobileHomeFragment : ToolbarFragment() {
                 risenGroup=focusedGroup
             }
             val serverScroll=serverScrollView ?: return@launch
-            // Rows sit lower in the scroll when the parts above the list scroll with it.
-            val anchor=serverColumn.childrenList().firstOrNull { it.bottom+serverColumn.top > serverScroll.scrollY }
-            val anchorId=nextGroupViews.entries.firstOrNull { it.value.second === anchor }?.key
-            val anchorOffset=(anchor?.top ?: 0)+serverColumn.top-serverScroll.scrollY
             val groupDrag=groupReorder ?: MobileReorder(groupStrip!!,groupStripScroll!!,
                 { reorderActive(it) },{ saveReorder(null,it) },
                 { first,second -> (first in pinnedGroups())==(second in pinnedGroups()) },
@@ -1376,7 +1377,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     setCompoundDrawablesRelative(icon,null,null,null)
                     contentDescription=signature.route
                     isFocusable=true;setOnClickListener { routePicker() };MobileFeedback.apply(this,radius=12f)
-                },LinearLayout.LayoutParams(-2,-2).apply { marginStart=dp(12);bottomMargin=dp(4) })
+                },LinearLayout.LayoutParams(-2,-2).apply { marginStart=heading.paddingStart + names.paddingStart;bottomMargin=dp(4) })
                 if (group.isSubscription && group.subOptions.showInfoCard) {
                     val quota=group.subInfo
                     val traffic=LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(12),0,dp(12),dp(8)) }
@@ -1528,6 +1529,10 @@ class MobileHomeFragment : ToolbarFragment() {
                     pinned.addView(head,FrameLayout.LayoutParams(-1,-2))
                 }
             }
+            val restorePosition = if (previousGroup == focusedGroup) {
+                if (previousScroll === serverScroll && !serverScrollRestorePending) serverScroll.scrollY
+                else groupScrollPositions[focusedGroup] ?: previousPosition ?: 0
+            } else groupScrollPositions[focusedGroup] ?: 0
             serverColumn.childrenList().filter { it !in desired }.forEach { serverColumn.removeView(it) }
             desired.forEachIndexed { index, box ->
                 (box.layoutParams as LinearLayout.LayoutParams).topMargin=if(index==0) 0 else dp(16)
@@ -1538,13 +1543,18 @@ class MobileHomeFragment : ToolbarFragment() {
             }
             groupDrag.prune()
             nextProfileReorders[focusedGroup]?.let { renderGroupStrip(groups.map { it.first },focusedGroup,it,groupDrag) }
-            val restorePosition=groupScrollPositions[focusedGroup] ?: 0
             renderedGroupId=focusedGroup
+            groupScrollPositions[focusedGroup] = restorePosition
+            serverScrollRestorePending = true
             // Restore before drawing, after layout knows the new row heights.
             serverScroll.viewTreeObserver.addOnPreDrawListener(object: android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     serverScroll.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (serverScroll !== serverScrollView || renderedGroupId != focusedGroup ||
+                        !serverScrollRestorePending || groupScrollPositions[focusedGroup] != restorePosition) return true
                     serverScroll.scrollTo(0,restorePosition)
+                    groupScrollPositions[focusedGroup] = serverScroll.scrollY
+                    serverScrollRestorePending = false
                     pendingMovedProfile?.let { nextProfileRows[it] }?.let { row ->
                         pendingMovedProfile=null
                         row.post { row.requestRectangleOnScreen(android.graphics.Rect(0,0,row.width,row.height),false) }

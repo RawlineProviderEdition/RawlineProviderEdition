@@ -104,8 +104,6 @@ internal class TestSession(
 
     /** A big subscription should not wait for its last profile: the fast ones rise as they answer. */
     private suspend fun sortWhileTesting() {
-        if (kind != TestSpec.KIND_URL || spec.sortGroupId <= 0 ||
-            GroupRepo.get(spec.sortGroupId)?.subOptions?.effectiveSortRule != ServerSortRule.PING) return
         var sorted = 0
         while (true) {
             kotlinx.coroutines.delay(5000)
@@ -119,13 +117,16 @@ internal class TestSession(
     suspend fun run() {
         notification.start()
         try {
+            val sortByPing = kind == TestSpec.KIND_URL && spec.sortGroupId > 0 &&
+                GroupRepo.get(spec.sortGroupId)?.subOptions?.effectiveSortRule == ServerSortRule.PING
+            if (sortByPing) GroupSort.setSort(spec.sortGroupId, GroupSortAction(GroupSortMethod.BY_LATENCY))
             coroutineScope {
                 val refresher = launch { notification.refreshLoop() }
-                val sorter = launch { sortWhileTesting() }
+                val sorter = if (sortByPing) launch { sortWhileTesting() } else null
                 try {
                     if (spec.testCurrent) runCurrent() else runProfiles()
                 } finally {
-                    refresher.cancel(); sorter.cancel()
+                    refresher.cancel(); sorter?.cancel()
                 }
             }
         } catch (e: CancellationException) {
