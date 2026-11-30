@@ -16,6 +16,7 @@ import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.outbound.types.Socks
 import app.rawline.mobile.ui.MainActivity
+import app.rawline.mobile.ui.RouteLabel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +62,7 @@ class LargeSubscriptionUiRegressionTest {
             })
         }
         val ids = SagerDatabase.proxyDao.insert(profiles)
+        val routingLabel = RouteLabel.of(context, group, profiles.first())
         val previousGroup = GroupRepo.currentId()
         GroupRepo.setCurrent(group.id)
         var activity: MainActivity? = null
@@ -72,6 +74,20 @@ class LargeSubscriptionUiRegressionTest {
             fun fixtureRows() = texts().filter { it.text.toString().startsWith("large-sub-fixture-") }
             await { ui { fixtureRows().isNotEmpty() } }
             ui { assertTrue("Expanded groups must bound the number of inflated server rows", fixtureRows().size <= 101) }
+            await { ui { texts().any { it.isShown && it.text.toString() == routingLabel } } }
+            ui {
+                val route = texts().single { it.isShown && it.text.toString() == routingLabel }
+                val title = descendants(route.parent as ViewGroup).filterIsInstance<TextView>()
+                    .single { it.text.toString() == group.displayName() }
+                fun start(view: View): Int {
+                    val position = IntArray(2)
+                    view.getLocationOnScreen(position)
+                    return position[0] + if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.width else 0
+                }
+                assertEquals("Routing control must start at the subscription title", start(title), start(route))
+                assertTrue(route.isClickable)
+                assertNotNull(route.compoundDrawablesRelative[0])
+            }
             screenshot("large-subscription-expanded.png")
             ui { texts().single { it.text.toString() == context.getString(R.string.dashboard_next_servers) }.performClick() }
             await { ui { fixtureRows().any { it.text.toString() == "large-sub-fixture-101" } } }
