@@ -85,12 +85,6 @@ def confirm_import_group(new=False):
     tap_text('Apply')
     time.sleep(2)
 
-def choose_accent(label):
-    titles=[n for n in ET.fromstring(screen_xml()).iter('node') if n.get('text')=='Color']
-    a,b,c,d=map(int,re.findall(r'\d+',titles[-1].attrib['bounds']))
-    shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
-    tap_text(label);time.sleep(3)
-
 packages = [line.removeprefix('package:').strip() for line in shell('pm', 'list', 'packages').splitlines()
             if line.startswith('package:app.rawline.mobile')]
 assert len(packages) == 1, 'Expected one isolated Rawline installation'
@@ -278,22 +272,17 @@ assert 'Demo subscription' in screen_xml(),'Pinned subscription disappeared'
 subscription_more('Demo subscription');tap_text('Settings')
 assert 'http://127.0.0.1:8866/demo' in screen_xml(),'Editor did not open the selected subscription'
 capture('15-subscription-editor');shell('input','keyevent','4');time.sleep(2)
-tap_text('Settings');tap_text('Appearance');capture('16-appearance-gray')
-choose_accent('Purple');capture('22-settings-purple');choose_accent('Cyan')
-tap_text('Seasonal decoration');tap_text('Winter')
-time.sleep(3)
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2)
-capture('17-home-newyear')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Light')
-time.sleep(4);capture('18-settings-white')
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2);capture('19-home-white')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Dark')
-time.sleep(4);tap_text('Theme');tap_text('OLED');time.sleep(4);capture('20-settings-oled')
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2);capture('21-home-oled')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Dark');time.sleep(3)
-choose_accent('White');capture('23-settings-white-theme');choose_accent('Cyan')
-tap_text('Seasonal decoration');tap_text('Autumn');time.sleep(3)
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2)
+tap_text('Settings');tap_text('Appearance')
+for label, name in (
+    ('Rawline Grey', 'grey'), ('Rawline White', 'white'),
+    ('Rawline Pastel Dark', 'pastel-dark'), ('Rawline Pastel Light', 'pastel-light'),
+    ('Rawline OLED', 'oled'),
+):
+    tap_text('Theme');tap_text(label)
+    capture('appearance-' + name)
+shell('input','keyevent','4');time.sleep(.3)
+shell('input','keyevent','4');time.sleep(2)
+capture('21-home-oled')
 # Every group, including the last subscription, can be removed without confirmation.
 for attempt in range(10):
     nodes=list(ET.fromstring(screen_xml()).iter('node'))
