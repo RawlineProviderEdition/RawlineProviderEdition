@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,14 +93,27 @@ class LargeSubscriptionUiRegressionTest {
             ui { texts().single { it.text.toString() == context.getString(R.string.dashboard_next_servers) }.performClick() }
             await { ui { fixtureRows().any { it.text.toString() == "large-sub-fixture-101" } } }
             ui { assertTrue("Changing pages must replace, rather than accumulate server views", fixtureRows().size <= 101) }
+            fun profileScroll(): ScrollView = generateSequence(fixtureRows().first().parent) { it.parent }
+                .filterIsInstance<ScrollView>().first()
+            await { ui { profileScroll().canScrollVertically(1) } }
+            val position = ui {
+                val scroll = profileScroll()
+                scroll.scrollTo(0, scroll.height)
+                scroll.scrollY.also { assertTrue("Fixture must scroll down", it > 0) }
+            }
             // Each write invalidates Room while the screen is visible, like arriving latency results.
-            repeat(40) { index ->
+            repeat(40) { iteration ->
+                val index = 100 + iteration
                 SagerDatabase.proxyDao.updateLatency(ids[index], index + 20, 1L, null)
                 val heartbeat = CountDownLatch(1)
                 Handler(Looper.getMainLooper()).post { heartbeat.countDown() }
                 assertTrue("Latency refresh blocked Android's main thread", heartbeat.await(4, TimeUnit.SECONDS))
             }
-            ui { assertTrue("Latency refresh must keep the rendered page bounded", fixtureRows().size <= 101) }
+            instrumentation.waitForIdleSync()
+            ui {
+                assertTrue("Latency refresh must keep the rendered page bounded", fixtureRows().size <= 101)
+                assertEquals("Latency refresh must preserve scroll position", position, profileScroll().scrollY)
+            }
             assertEquals(2200, SagerDatabase.proxyDao.getByGroup(group.id).size)
         } finally {
             activity?.let { ui { it.finish() } }

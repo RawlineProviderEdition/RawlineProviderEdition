@@ -203,9 +203,8 @@ for attempt in range(15):
     time.sleep(1)
 assert 'Subscription-Finland' in xml,'Subscription was not added to the dashboard'
 capture('06-subscription-expanded')
-tap_text('Demo subscription');capture('07-subscription-collapsed')
-assert 'Subscription-Finland' not in screen_xml(),'Collapse did not hide subscription profiles'
 tap_text('Demo subscription')
+assert 'Subscription-Finland' in screen_xml(), 'Tapping the subscription title hid its profiles'
 
 def profile_bounds(label):
     for node in ET.fromstring(scroll_to_text(label)).iter('node'):
