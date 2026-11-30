@@ -33,7 +33,7 @@ class DeployListFragment : Fragment() {
     private var load: Job? = null
     private var cachedItems: List<DeployServer> = emptyList()
     private var openSwipe: MobileSwipeTile? = null
-    private val kind get() = arguments?.getString("kind").takeIf { it in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn") } ?: "panel"
+    private val kind get() = arguments?.getString("kind").takeIf { it in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "olcrtc") } ?: "panel"
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): android.animation.Animator? =
         MobileScreenMotion.create(this, nextAnim)

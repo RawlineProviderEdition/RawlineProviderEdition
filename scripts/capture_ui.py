@@ -283,16 +283,11 @@ for label, name in (
 shell('input','keyevent','4');time.sleep(.3)
 shell('input','keyevent','4');time.sleep(2)
 capture('21-home-oled')
-# Every group, including the last subscription, can be removed without confirmation.
-for attempt in range(10):
-    nodes=list(ET.fromstring(screen_xml()).iter('node'))
-    more=next((n for n in nodes if n.get('content-desc')=='More actions'),None)
-    if more is None: break
-    a,b,c,d=map(int,re.findall(r'\d+',more.attrib['bounds']))
-    shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
-    tap_text('Delete')
-    time.sleep(2)
-assert 'More actions' not in screen_xml(),'Deleting the last subscription left a group behind'
+# Removing a subscription leaves the standalone group available for later imports.
+subscription_more('Demo subscription')
+tap_text('Delete')
+assert 'Demo subscription' not in screen_xml(), 'The deleted subscription is still selected'
+assert 'Subscription-Finland' not in screen_xml(), 'Profiles from the deleted subscription are still visible'
 capture('24-home-all-deleted')
 # Native editors use desktop field slots; these documentation-address fixtures never connect.
 from urllib.parse import urlencode, quote

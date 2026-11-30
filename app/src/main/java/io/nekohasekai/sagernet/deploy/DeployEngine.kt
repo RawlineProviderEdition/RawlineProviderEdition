@@ -130,6 +130,10 @@ object DeployEngine {
     private suspend fun run(server: DeployServer,uninstall: Boolean,removeData: Boolean) {
         server.validate(!uninstall)
         val ssh = connect(server,stoppable=true)
+        if (server.kind == "olcrtc") {
+            runOlcRtc(ssh, server, uninstall)
+            return
+        }
         val machine = exec(ssh,server,"uname -m",30_000).second.trim()
         if(server.kind == "wdttplus") { runWdttPlus(ssh,server,uninstall,removeData,machine);return }
         if(server.kind == "freeturn") { runFreeturn(ssh,server,uninstall);return }
@@ -457,6 +461,28 @@ object DeployEngine {
             log("Сервер установлен. Добавьте ссылку на звонок VK в импортированный профиль.")
         }
         update(100,if(uninstall) "Удаление завершено" else "Установка завершена")
+    }
+
+    private suspend fun runOlcRtc(ssh: Session, server: DeployServer, uninstall: Boolean) {
+        val script = app.assets.open("olcrtc_install.sh").bufferedReader().use { it.readText() }.replace("\r\n", "\n")
+        val action = if (uninstall) "remove" else "install"
+        val room = server["olcRoom"].trim()
+        val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}"
+        update(20, "olcRTC: подготовка сервиса на VPS")
+        val (status, output) = exec(ssh, server, root(command), 20 * 60_000L, quiet = true)
+        check(status == 0) { "Установка или удаление olcRTC завершилось с кодом $status" }
+        if (uninstall) {
+            server.recordUninstall()
+            state.update { it.copy(config = "", configCleared = true) }
+        } else {
+            val key = Regex("(?m)^OLCRTC_KEY=([a-f0-9]{64})\\r?$").find(output)?.groupValues?.get(1)
+                ?: error("Установщик olcRTC не вернул ключ подключения")
+            val link = "olcrtc://jitsi?datachannel@${android.net.Uri.encode(room)}#$key$${android.net.Uri.encode(server["name"])}"
+            server.recordInstallation(link)
+            state.update { it.copy(config = link) }
+        }
+        DeployStore.save(server)
+        update(100, if (uninstall) "Удаление завершено" else "Установка завершена")
     }
 
     private suspend fun artifact(url: String,sha: String): File {

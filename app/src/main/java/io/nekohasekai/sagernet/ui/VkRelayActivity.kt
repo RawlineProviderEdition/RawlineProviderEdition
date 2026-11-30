@@ -152,7 +152,7 @@ class VkRelayActivity : ThemedActivity() {
             val deploy = PreferenceCategory(requireContext()).apply { title = "Управление серверами" }
             preferenceScreen.addPreference(deploy)
             // The panel installer, then each protocol's own deploy as before it.
-            for(kind in listOf("panel","mrtt","qwdtt","csqtt","wdttplus","freeturn")) deploy.addPreference(Preference(requireContext()).apply {
+            for(kind in listOf("panel","mrtt","qwdtt","csqtt","wdttplus","freeturn","olcrtc")) deploy.addPreference(Preference(requireContext()).apply {
                 title = if(kind=="panel") "Деплой WDTT Panel" else "Деплой " + DeployActivity.title(kind)
                 if(kind=="panel") summary = "WDTT Panel и нода на вашем VPS"
                 setIcon(if(kind=="panel") R.drawable.ic_mobile_server else R.drawable.ic_mobile_core);widgetLayoutResource=R.layout.qmobile_preference_arrow

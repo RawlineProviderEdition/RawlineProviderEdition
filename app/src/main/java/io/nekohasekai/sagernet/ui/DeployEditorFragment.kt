@@ -279,7 +279,7 @@ open class DeployEditorFragment : Fragment() {
             }
         }
         refreshSaveAction()
-        if(s.kind!="csqtt" && s.kind!="freeturn" && s.kind!="mrtt") {
+        if(s.kind!="csqtt" && s.kind!="freeturn" && s.kind!="mrtt" && s.kind!="olcrtc") {
             button(body,if(s.kind=="qwdtt") "Секреты (бот, пароли)" else "Авторизация",R.drawable.ic_baseline_vpn_key_24) { secrets(s) }
         }
         val access=card()
@@ -325,7 +325,10 @@ open class DeployEditorFragment : Fragment() {
             choice(access,s,"ftMethod","Запуск",listOf("docker" to "Docker","systemd" to "systemd"))
             choice(access,s,"ftObf","Обфускация",listOf("rtpopus3" to "rtpopus3","rtpopus2" to "rtpopus2","none" to "Нет"))
         }
-        switch(access,s,"manualPorts","Ручное управление портами",true)
+        if (s.kind == "olcrtc") {
+            field(access,s,"sshPort","Порт SSH",number=true)
+            field(access,s,"olcRoom","Ссылка на комнату Jitsi")
+        } else switch(access,s,"manualPorts","Ручное управление портами",true)
         if(s.kind=="mrtt") {
             if(s["manualPorts"]=="true") {
                 field(access,s,"sshPort","Порт SSH",number=true)
@@ -334,7 +337,7 @@ open class DeployEditorFragment : Fragment() {
             }
             field(access,s,"password","Пароль владельца")
             switch(access,s,"docker","Установка в Docker")
-        } else if(s.kind!="csqtt" && s["manualPorts"]=="true") {
+        } else if(s.kind!="csqtt" && s.kind!="olcrtc" && s["manualPorts"]=="true") {
             row(access) { r -> field(r,s,"peerPort","Порт туннеля",number=true,pair=true);field(r,s,"wgPort","Порт WG",number=true,pair=true) }
             if(s.kind=="wdttplus") field(access,s,"localPort","Локальный порт клиента",number=true)
             if(s.kind=="freeturn") field(access,s,"sshPort","Порт SSH",number=true)

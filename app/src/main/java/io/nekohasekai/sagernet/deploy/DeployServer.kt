@@ -44,8 +44,17 @@ class DeployServer(val json: JSONObject) {
         require(get("user").matches(Regex("[A-Za-z0-9_.-]+"))) { "Укажите логин SSH" }
     }
     fun validate(install: Boolean) {
-        require(kind in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn"))
+        require(kind in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn","olcrtc"))
         validateAddress()
+        if (kind == "olcrtc") {
+            port("sshPort")
+            require(if (get("auth") == "key") get("key").isNotBlank() else get("sshPassword").isNotBlank()) { "Укажите данные для входа по SSH" }
+            require(id.matches(Regex("[a-fA-F0-9-]{36}")))
+            require(!install || get("olcRoom").trim().matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+"))) {
+                "Укажите адрес комнаты Jitsi вида https://сервер/комната"
+            }
+            return
+        }
         if(kind=="mrtt") require(!get("host").contains(':')) { "Укажите IP или домен без порта" }
         for(key in listOf("sshPort","peerPort")) port(key)
         when(kind) {
