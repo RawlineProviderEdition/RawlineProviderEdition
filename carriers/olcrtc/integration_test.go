@@ -142,7 +142,6 @@ func (*listenerTestSession) GetBufferedAmount() uint64 { return 0 }
 func (*listenerTestSession) Reconnect(string)          {}
 
 func TestEncryptedHTTPBulkAndRestart(t *testing.T) {
-	t.Setenv("OLCRTC_TEST_ALLOW_PRIVATE_TARGETS", "1")
 	base := fixture()
 	cfg, err := makeClient(base)
 	if err != nil {
