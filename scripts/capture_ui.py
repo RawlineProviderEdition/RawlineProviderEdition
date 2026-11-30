@@ -270,10 +270,12 @@ assert 'SocksSettingsActivity' in shell('dumpsys','activity','activities'),'Edit
 capture('13-profile-editor');shell('input','keyevent','4');time.sleep(2)
 tap_text('Demo subscription')
 subscription_more('Demo subscription')
-assert 'Pin' in screen_xml() and 'Edit' in screen_xml(),'Subscription actions were not shown in the bottom sheet'
+menu = screen_xml()
+(out / 'subscription-menu.xml').write_text(menu)
+assert 'Latency test' in menu and 'Settings' in menu, 'Subscription actions were not shown in the bottom sheet'
 capture('14-subscription-menu');tap_text('Pin')
 assert 'Demo subscription' in screen_xml(),'Pinned subscription disappeared'
-subscription_more('Demo subscription');tap_text('Edit')
+subscription_more('Demo subscription');tap_text('Settings')
 assert 'http://127.0.0.1:8866/demo' in screen_xml(),'Editor did not open the selected subscription'
 capture('15-subscription-editor');shell('input','keyevent','4');time.sleep(2)
 tap_text('Settings');tap_text('Appearance');capture('16-appearance-gray')
