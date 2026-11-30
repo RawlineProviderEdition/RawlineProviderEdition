@@ -206,9 +206,14 @@ capture('06-subscription-expanded')
 tap_text('Demo subscription')
 assert 'Subscription-Finland' in screen_xml(), 'Tapping the subscription title hid its profiles'
 
-def profile_bounds(label):
-    for node in ET.fromstring(scroll_to_text(label)).iter('node'):
+def profile_bounds(label, tile=False):
+    root = ET.fromstring(scroll_to_text(label))
+    for node in root.iter('node'):
         if node.get('text')==label:
+            if tile:
+                parents = {child: parent for parent in root.iter('node') for child in parent}
+                while node.get('class') != 'android.widget.FrameLayout':
+                    node = parents[node]
             return list(map(int,re.findall(r'\d+',node.attrib['bounds'])))
     raise RuntimeError('Swipe fixture profile missing')
 
@@ -233,10 +238,17 @@ def subscription_more(label):
 # Creating a subscription selects it in the dashboard.
 swipe_fixture='Subscription-Finland'
 bounds=profile_bounds(swipe_fixture);x1,y1,x2,y2=bounds;y=(y1+y2)//2
+tile_left, _, _, _ = profile_bounds(swipe_fixture, tile=True)
+# The third swipe action is Share. Tap before the production three-second auto-close;
+# UIAutomator can spend most of that time waiting for a stable accessibility tree.
+density = int(re.findall(r'\d+', shell('wm', 'density'))[-1])
+action_width = 64 * density / 160
+share_x = tile_left + round(2.5 * action_width)
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
 capture('08-profile-swipe-actions', settle=.25)
-tap_text('Share profile')
+shell('input', 'tap', str(share_x), str(y))
 share=screen_xml()
+(out / 'share-choices.xml').write_text(share)
 assert 'content-desc="URL"' in share and 'content-desc="JSON"' in share and 'QR code' in share,'The three share options are missing'
 capture('11-profile-share');tap_text('URL');time.sleep(1)
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
