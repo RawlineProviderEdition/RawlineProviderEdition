@@ -321,6 +321,11 @@ for index,(name,link,slots) in enumerate(native_links):
         shell('input','tap',str((a+c)//2),str((b+d)//2));shell('input','keyevent','123');shell('input','text','x');tap_text('OK')
     shell('input','keyevent','4');time.sleep(1)
     dialog=screen_xml()
+    if 'Save changes?' not in dialog and 'NativeTransportSettingsActivity' in shell('dumpsys','activity','top'):
+        # Back can dismiss the keyboard before reaching the profile editor.
+        shell('input','keyevent','4');time.sleep(1)
+        dialog=screen_xml()
+    (out / f'unsaved-dialog-{slots}.xml').write_text(dialog)
     assert 'Save' in dialog and 'Discard' in dialog and 'Cancel' in dialog,'Unsaved dialog actions missing'
     capture('35-unsaved-dialog-'+str(slots));tap_text('Discard')
 
@@ -339,5 +344,5 @@ capture('37-home-compact-scrolled')
 tap_text('Settings');shell('input','keyevent','4');time.sleep(2)
 assert abs(named_bounds(screen_xml(),'ScrollTest-16')[1]-b)<=3,'Return from settings reset list scroll'
 print('PASS: profile selection and settings return retain scrolled list position',flush=True)
-(out/'ui-actions-result.txt').write_text('PASS: confirmed group selection and named subscription creation; standalone profiles in Server list; URL, QR and JSON sharing; country flags; profile swipe reset in both directions; profile editor; subscription bottom sheet, pin and edit; gray, white, OLED and seasonal preferences.\n')
+(out/'ui-actions-result.txt').write_text('PASS: confirmed group selection and named subscription creation; standalone profiles in Server list; URL, QR and JSON sharing; country flags; profile swipe reset in both directions; profile editor; subscription actions; all five Rawline themes.\n')
 server.shutdown()
