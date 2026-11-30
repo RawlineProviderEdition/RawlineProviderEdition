@@ -825,7 +825,7 @@ class ConfigGenerator @JvmOverloads constructor(
                     DnsServers.routeExcludePrefix(text).takeIf { it.isNotEmpty() }?.let { add(it) }
                 }
             }
-            if (state.sstpRemoteLan) addAll(settings.localLanCidrs)
+            if (state.sstpRemoteLan && settings.bypassLan) addAll(settings.localLanCidrs)
         }
         excluded = Cidrs.subtract(excluded, settings.tunIPv4Cidr)
         if (settings.ipv6Enabled) excluded = Cidrs.subtract(excluded, settings.tunIPv6Cidr)
