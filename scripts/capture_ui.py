@@ -14,9 +14,9 @@ out.mkdir(exist_ok=True)
 def shell(*args):
     return subprocess.check_output([adb, 'shell', *args], text=True)
 
-def capture(name):
+def capture(name, settle=2):
     print(f'Capturing screen: {name}', flush=True)
-    time.sleep(2)
+    time.sleep(settle)
     (out / f'{name}.png').write_bytes(subprocess.check_output([adb, 'exec-out', 'screencap', '-p']))
 
 def screen_xml():
@@ -234,7 +234,7 @@ def subscription_more(label):
 swipe_fixture='Subscription-Finland'
 bounds=profile_bounds(swipe_fixture);x1,y1,x2,y2=bounds;y=(y1+y2)//2
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
-capture('08-profile-swipe-actions')
+capture('08-profile-swipe-actions', settle=.25)
 tap_text('Share profile')
 share=screen_xml()
 assert 'content-desc="URL"' in share and 'content-desc="JSON"' in share and 'QR code' in share,'The three share options are missing'
