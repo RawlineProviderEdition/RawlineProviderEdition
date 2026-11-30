@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 
 object ProviderGeoAssets {
     private const val MAX_GEO_BYTES = 256L * 1024 * 1024
+    private val geoFileWriteLock = Any()
     data class Status(val file: String = "", val bytes: Long = 0, val total: Long = 0, val error: String = "", val complete: Boolean = false)
     val states = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Status>>(emptyMap())
     private val expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -81,9 +82,11 @@ object ProviderGeoAssets {
             val file = try {
                 if (forTest) file(source, kind).also {
                     check(it.isFile && it.length() in 1..MAX_GEO_BYTES) { "No cached Geo database for $kind" }
-                    Mobile.normalizeGeoFileForXray(it.absolutePath)
+                    synchronized(geoFileWriteLock) { Mobile.normalizeGeoFileForXray(it.absolutePath) }
                 } else synchronized(this) {
-                    download(0, source, kind, false).also { Mobile.normalizeGeoFileForXray(it.absolutePath) }
+                    download(0, source, kind, false).also {
+                        synchronized(geoFileWriteLock) { Mobile.normalizeGeoFileForXray(it.absolutePath) }
+                    }
                 }
             } catch (error: Exception) {
                 if (!forTest) throw error
@@ -161,7 +164,9 @@ object ProviderGeoAssets {
                 } }
             }
             Mobile.validateGeoFile(temp.absolutePath)
-            check(temp.renameTo(source)) { "Cannot save geo file" }
+            synchronized(geoFileWriteLock) {
+                check(temp.renameTo(source)) { "Cannot save geo file" }
+            }
             return source
         } catch (error: Exception) {
             // An older copy beats a failed start: the network that refuses the download may be the reason to reconnect.
