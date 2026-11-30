@@ -69,8 +69,7 @@ object ProviderGeoAssets {
      * The desktop's ResolveXrayGeo: an Xray profile's `geosite:` / `geoip:` rules point at this provider's own files
      * (`ext:` / `ext-ip:` in the asset dir), so the standard geosite.dat and geoip.dat stay for every other profile.
      */
-    @Synchronized
-    /** [forTest]: a geo file that cannot be had drops the rules that need it; a ping goes through the proxy anyway. */
+    /** Probes only use cached Geo data and can proceed while a subscription refresh downloads new files. */
     fun xrayConfig(document: JsonObject, config: String, forTest: Boolean = false): String {
         val source = if (document.isNotEmpty()) document else JsonObject().apply {
             this["Geoipurl"] = XrayGeoAssets.urlOf("geoip.dat")
@@ -79,19 +78,25 @@ object ProviderGeoAssets {
         var result = config
         for (kind in listOf("geosite", "geoip")) {
             if (!config.contains("$kind:")) continue
-            val file = try { download(0, source, kind, false) } catch (error: Exception) {
+            val file = try {
+                if (forTest) file(source, kind).also {
+                    check(it.isFile && it.length() in 1..MAX_GEO_BYTES) { "No cached Geo database for $kind" }
+                    Mobile.normalizeGeoFileForXray(it.absolutePath)
+                } else synchronized(this) {
+                    download(0, source, kind, false).also { Mobile.normalizeGeoFileForXray(it.absolutePath) }
+                }
+            } catch (error: Exception) {
                 if (!forTest) throw error
                 Logs.w("Provider $kind.dat is not available, the test goes without its rules: ${error.readableMessage}")
                 result = withoutGeoRules(result, kind)
                 continue
             }
             // Xray finds a category only by its upper-case name in the entry's first field.
-            Mobile.normalizeGeoFileForXray(file.absolutePath)
             val path = file.relativeTo(app.filesDir).invariantSeparatorsPath
             val prefix = if (kind == "geoip") "ext-ip:" else "ext:"
             result = result.replace(Regex("\"(!?)$kind:")) { "\"${it.groupValues[1]}$prefix$path:" }
         }
-        status(0, Status(complete = true))
+        if (!forTest) status(0, Status(complete = true))
         return result
     }
 
@@ -106,7 +111,14 @@ object ProviderGeoAssets {
             owner[key] = kept
         }
         if (root.isObject("routing")) drop(root.obj("routing"), "rules")
-        if (root.isObject("dns")) drop(root.obj("dns"), "servers")
+        if (root.isObject("dns")) {
+            val dns = root.obj("dns")
+            drop(dns, "servers")
+            if (dns.isObject("hosts")) {
+                val hosts = dns.obj("hosts")
+                hosts.keys().filter { it.removePrefix("!").startsWith("$kind:") }.forEach { hosts.remove(it) }
+            }
+        }
         return root.toCompact()
     }
 
