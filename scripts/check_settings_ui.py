@@ -98,12 +98,20 @@ def append_log(text, replace=False):
     command = 'mkdir -p files; cat ' + ('>' if replace else '>>') + ' files/core.log'
     subprocess.run([adb, 'shell', 'run-as', package, 'sh', '-c', shlex.quote(command)], input=text.encode(), check=True)
 
+def wait_for_log(line):
+    for _ in range(5):
+        xml = state()
+        if any(line in n.get('text', '').splitlines() for n in ET.fromstring(xml).iter('node')):
+            return
+        time.sleep(1)
+    (out / 'settings-last-screen.xml').write_text(xml, encoding='utf-8')
+    raise AssertionError('Log line missing: ' + line)
+
 append_log('UI-log-fixture-first\n', replace=True)
 tap('Logs')
-find('UI-log-fixture-first', scroll=False)
+wait_for_log('UI-log-fixture-first')
 append_log('UI-log-fixture-live-update\n')
-time.sleep(1.5)
-assert 'UI-log-fixture-live-update' in state(), 'Log viewer did not update automatically'
+wait_for_log('UI-log-fixture-live-update')
 capture('43-live-logs')
 tap('More options')
 find('Save logs…', scroll=False)
