@@ -92,7 +92,7 @@ jobs:
           TEST_PACKAGE=$("$ADB" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\.test\).*/\1/p' | tr -d '\r')
           PACKAGE=${TEST_PACKAGE%.test}
           "$ADB" shell am instrument -w -e class app.rawline.mobile.LogsAndAuthRegressionTest,app.rawline.mobile.LargeSubscriptionUiRegressionTest,app.rawline.mobile.LocalProxySecurityTest "$TEST_PACKAGE/androidx.test.runner.AndroidJUnitRunner" | tee ui-screenshots/logs-auth-regression.txt
-          grep -F 'OK (4 tests)' ui-screenshots/logs-auth-regression.txt
+          grep -F 'OK (5 tests)' ui-screenshots/logs-auth-regression.txt
           for IMAGE in openconnect-auth-form.png openconnect-auth-groups.png logs-follow-bottom.png large-subscription-expanded.png; do
             "$ADB" exec-out run-as "$PACKAGE" cat "files/$IMAGE" > "ui-screenshots/$IMAGE"
           done
