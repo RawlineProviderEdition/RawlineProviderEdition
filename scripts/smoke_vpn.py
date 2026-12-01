@@ -251,7 +251,8 @@ for cycle in range(2):
         assert profile_latency()==saved_ping, 'Current connection test overwrote profile latency'
         assert int(reading.group(1)) >= 250, 'Current probe did not measure the controlled delay'
         response_delay=0.0
-        tap('Settings');tap('TUN and proxy settings');tap('MTU');tap('1500')
+        # 1500 is selected by default; changing it without applying exercises the reload prompt.
+        tap('Settings');tap('TUN and proxy settings');tap('MTU');tap('9000')
         (out/'36-themed-reload-panel.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
         assert 'Apply' in xml(),'Reload action disappeared'
         shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(1)
