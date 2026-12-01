@@ -35,23 +35,28 @@ def state():
         time.sleep(1)
     raise AssertionError('Could not read the current screen')
 
-def find(label, scroll=True):
-    for attempt in range(9 if scroll else 1):
+def find(label, scroll=True, optional=False):
+    for attempt in range(9 if scroll else 3):
         xml = state()
         root = ET.fromstring(xml)
-        nodes = [n for n in root.iter('node') if n.get('text') == label or n.get('content-desc') == label]
+        nodes = [n for n in root.iter('node')
+                 if n.get('text', '').strip() == label or n.get('content-desc') == label]
         if nodes:
             return nodes[-1]
         if scroll:
             shell('input', 'swipe', '600', '1800' if attempt < 4 else '900', '600', '900' if attempt < 4 else '1800', '250')
+    if optional:
+        return None
     (out / 'settings-last-screen.xml').write_text(xml, encoding='utf-8')
     raise AssertionError('Missing control: ' + label)
 
-def tap(label):
-    node = find(label)
+def tap_node(node):
     a,b,c,d = map(int, re.findall(r'\d+', node.get('bounds')))
     shell('input', 'tap', str((a+c)//2), str((b+d)//2))
     time.sleep(.6)
+
+def tap(label):
+    tap_node(find(label))
 
 def back():
     shell('input', 'keyevent', '4')
@@ -105,7 +110,11 @@ find('Save logs…', scroll=False)
 find('Hide sensitive data', scroll=False)
 capture('44-log-export-options')
 back()
-tap('Clear logs')
+clear = find('Clear logs', scroll=False, optional=True)
+if clear is None:
+    tap('More options')
+    clear = find('Clear logs', scroll=False)
+tap_node(clear)
 assert 'Clear the current and previous session logs?' in state(), 'Log clearing has no confirmation'
 tap('Cancel')
 assert 'UI-log-fixture-live-update' in state(), 'Cancelling clear removed the logs'
