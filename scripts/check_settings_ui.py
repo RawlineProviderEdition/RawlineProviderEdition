@@ -17,9 +17,11 @@ def shell(*args):
 package = next(line.removeprefix('package:').strip() for line in shell('pm', 'list', 'packages').splitlines()
                if line.startswith('package:app.rawline.mobile') and not line.endswith('.test'))
 activity = package + '/app.rawline.mobile.ui.MainActivity'
+shell('pm', 'grant', package, 'android.permission.POST_NOTIFICATIONS')
+shell('am', 'force-stop', 'com.google.android.apps.nexuslauncher')
 shell('am', 'force-stop', package)
 shell('am', 'start', '-n', activity)
-time.sleep(3)
+time.sleep(8)
 
 def state():
     shell('uiautomator', 'dump', '/sdcard/settings-check.xml')
@@ -27,12 +29,14 @@ def state():
 
 def find(label, scroll=True):
     for attempt in range(9 if scroll else 1):
-        root = ET.fromstring(state())
+        xml = state()
+        root = ET.fromstring(xml)
         nodes = [n for n in root.iter('node') if n.get('text') == label or n.get('content-desc') == label]
         if nodes:
             return nodes[-1]
         if scroll:
             shell('input', 'swipe', '600', '1800' if attempt < 4 else '900', '600', '900' if attempt < 4 else '1800', '250')
+    (out / 'settings-last-screen.xml').write_text(xml, encoding='utf-8')
     raise AssertionError('Missing control: ' + label)
 
 def tap(label):
