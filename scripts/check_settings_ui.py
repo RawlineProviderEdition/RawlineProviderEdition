@@ -55,11 +55,11 @@ def assert_main():
 tap('Settings')
 find('Logs')
 capture('40-settings-logs-entry')
-tap('Настройки VK-релея')
+tap('Деплой протоколов')
 assert_main()
 find('Деплой qWDTT')
-capture('41-vk-relay-settings')
-for title, name in [('Деплой qWDTT', 'qwdtt'), ('Деплой CSQTT', 'csqtt')]:
+capture('41-protocol-deployment-settings')
+for title, name in [('Деплой qWDTT', 'qwdtt'), ('Деплой CSQTT', 'csqtt'), ('Деплой olcRTC', 'olcrtc')]:
     tap(title)
     assert_main()
     find('Добавить VPS для деплоя')
@@ -68,6 +68,8 @@ for title, name in [('Деплой qWDTT', 'qwdtt'), ('Деплой CSQTT', 'csq
     tap('Добавить VPS для деплоя')
     assert 'DeployActivity' in shell('dumpsys', 'activity', 'top'), 'VPS editor did not open'
     find('Название сервера')
+    if name == 'olcrtc':
+        find('Ссылка на комнату Jitsi')
     back()
     assert_main()
     find('Добавить VPS для деплоя')
@@ -97,5 +99,5 @@ tap('Cancel')
 assert 'UI-log-fixture-live-update' in state(), 'Cancelling clear removed the logs'
 back()
 find('Logs')
-(out / 'settings-check-result.txt').write_text('PASS: Logs entry, live updates, export options, clear cancellation, settings back navigation, VK relay and both deployment lists stay within MainActivity, unsaved VPS does not persist.\n')
+(out / 'settings-check-result.txt').write_text('PASS: live logs, export, clear cancellation, settings navigation, qWDTT/CSQTT/olcRTC deployment lists within MainActivity, Jitsi room field, and no saved VPS when closing the editor.\n')
 print('PASS: logs and deployment settings UI', flush=True)
