@@ -477,7 +477,7 @@ object DeployEngine {
         } else {
             val key = Regex("(?m)^OLCRTC_KEY=([a-f0-9]{64})\\r?$").find(output)?.groupValues?.get(1)
                 ?: error("Установщик olcRTC не вернул ключ подключения")
-            val link = "olcrtc://jitsi?datachannel@${android.net.Uri.encode(room)}#$key$${android.net.Uri.encode(server["name"])}"
+            val link = "olcrtc://jitsi?datachannel@$room#$key$${android.net.Uri.encode(server["name"])}"
             server.recordInstallation(link)
             state.update { it.copy(config = link) }
         }
