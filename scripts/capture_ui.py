@@ -43,10 +43,11 @@ def scroll_to_text(label):
             time.sleep(.4)
     return screen_xml()
 
-def tap_text(text):
+def tap_text(text, *, first=False):
     xml = scroll_to_text(text)
     (out / 'last-screen.xml').write_text(xml)
-    for node in reversed(list(ET.fromstring(xml).iter('node'))):
+    nodes = list(ET.fromstring(xml).iter('node'))
+    for node in nodes if first else reversed(nodes):
         if node.get('text') == text or node.get('content-desc') == text:
             x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.attrib['bounds']))
             shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
@@ -181,6 +182,8 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type','text/plain')
         self.send_header('Subscription-Userinfo','upload=524288; download=1048576; total=10485760; expire=2000000000')
+        if self.path.startswith('/demo'):
+            self.send_header('Announce', 'Demo subscription description')
         self.end_headers();self.wfile.write(body)
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',8866),Fixture)
@@ -207,6 +210,13 @@ title_start = int(re.findall(r'\d+', title.attrib['bounds'])[0])
 assert routing_start == title_start, f'Routing starts at {routing_start}, subscription title at {title_start}'
 tap_text('Demo subscription')
 assert 'Subscription-Finland' in screen_xml(), 'Tapping the subscription title hid its profiles'
+tap_text('Demo subscription', first=True)
+tap_text('Server list')
+assert 'Finland-demo' in scroll_to_text('Finland-demo'), 'Standalone group did not open'
+assert 'Demo subscription description' not in screen_xml(), 'Description from the previous group remained visible'
+tap_text('Server list', first=True)
+tap_text('Demo subscription')
+assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
 
 def profile_bounds(label, tile=False):
     root = ET.fromstring(scroll_to_text(label))

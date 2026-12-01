@@ -14,7 +14,7 @@ import kotlin.math.*
  * The new style's connect button: a disc whose edge is a slow wave, stronger once connected, with rings travelling out of it.
  * While connecting a bright stroke runs round the edge. Everything eases between the states; nothing jumps.
  */
-class MobileOrbArtwork(context: Context, private val idleText: String) : MobilePowerArtwork(0) {
+class MobileOrbArtwork(context: Context, private val idleText: String, private val compact: Boolean = false) : MobilePowerArtwork(0) {
     private val density = context.resources.displayMetrics.density
     private val font = runCatching { ResourcesCompat.getFont(context, R.font.geologica) }.getOrNull() ?: Typeface.DEFAULT
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -190,26 +190,29 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
         val withServer = serverText.isNotEmpty() || groupText.isNotEmpty()
         val fit = ((bounds.bottom - cy - rest) / ((if (withServer) 70f + (serverLines - 1) * 17f else 51f) * density)).coerceIn(.6f, 1f)
         val top = cy + rest + 22f * density * fit
-        fun line(text: String, size: Float, y: Float) {
+        val timerBaseline = top + 25f * density * fit
+        val idleInTimer = compact && !connected && statusText.isEmpty() && workersText.isEmpty()
+        fun line(text: String, size: Float, y: Float, available: Float = wide) {
             paint.textSize = size * density * fit
             val measured = paint.measureText(text)
-            if (measured > wide) paint.textSize *= wide / measured
+            if (measured > available) paint.textSize *= available / measured
             canvas.drawText(text, cx, y, paint)
         }
         paint.color = MobilePalette.muted
-        line(statusText.ifEmpty { idleText }, 13f, top)
+        if (idleInTimer) line(idleText, 13f, timerBaseline, bounds.width() * .94f)
+        else line(statusText.ifEmpty { idleText }, 13f, top)
         if (connected) {
             paint.color = ink; paint.isFakeBoldText = true
-            line(if (workersText.isEmpty()) elapsedText else "$elapsedText   $workersText", 16f, top + 25f * density * fit)
+            line(if (workersText.isEmpty()) elapsedText else "$elapsedText   $workersText", 16f, timerBaseline)
             paint.isFakeBoldText = false
         } else if (workersText.isNotEmpty()) {
             paint.color = MobilePalette.muted
             line(workersText, 13f, top + 22f * density * fit)
         }
-        // The subscription and the server in use, under the time, or under the caption while idle.
+        // The compact layout keeps the selected subscription and profile at the same height when idle.
         serverHitArea.setEmpty()
         if (withServer) {
-            val baseline = top + (if (connected || workersText.isNotEmpty()) 44f else 22f) * density * fit
+            val baseline = top + (if (connected || workersText.isNotEmpty() || idleInTimer) 44f else 22f) * density * fit
             val size = 12f * density * fit
             serverLine(canvas, cx, baseline, size, wide, ink)
             serverHitArea.set(cx - wide / 2, baseline - size * 1.2f, cx + wide / 2,

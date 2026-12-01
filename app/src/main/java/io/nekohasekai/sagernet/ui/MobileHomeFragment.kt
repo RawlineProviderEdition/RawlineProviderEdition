@@ -992,7 +992,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 } else {
                 power = action("") { if(!powerCovered()) { host().toggleService() } }.apply {
                     contentDescription = getString(R.string.qmobile_connect)
-                    background = MobileOrbArtwork(requireContext(),getString(R.string.qmobile_orb_idle))
+                    background = MobileOrbArtwork(requireContext(), getString(R.string.qmobile_orb_idle), MobileHomeLayout.compactControl)
                     // A remote or keyboard has no ripple to show where it stands.
                     setOnFocusChangeListener { button,focused -> (button.background as? MobilePowerArtwork)?.focused=focused }
                     var pressAnimator: android.animation.ValueAnimator? = null
