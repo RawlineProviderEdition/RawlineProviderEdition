@@ -633,7 +633,6 @@ class MobileHomeFragment : ToolbarFragment() {
         sheetDown?.text="↓ "+rateText(down)
         sheetUp?.text="↑ "+rateText(up)
     }
-    private var risenGroup = Long.MIN_VALUE
     private fun powerCovered(): Boolean {
         return power?.hasWindowFocus()==false ||
             android.os.SystemClock.uptimeMillis()-MobileSheetDialog.closedAt<350
@@ -1261,17 +1260,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     serverScroll.addView(scrolled,FrameLayout.LayoutParams(-1,-2))
                 }
             }
-            pickerGroups=groups.map { it.first }
-            groupChip?.text=pickerGroups.firstOrNull { it.id==focusedGroup }?.displayName().orEmpty()
             val serverColumn=serverRows ?: return@launch
-            if(risenGroup!=focusedGroup) {
-                // Only a change of subscription rises; the first render is simply there.
-                if(risenGroup!=Long.MIN_VALUE) {
-                    serverColumn.alpha=0f; serverColumn.translationY=dp(14).toFloat()
-                    serverColumn.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(android.view.animation.PathInterpolator(.2f,0f,0f,1f)).withLayer().start()
-                }
-                risenGroup=focusedGroup
-            }
             val serverScroll=serverScrollView ?: return@launch
             val groupDrag=groupReorder ?: MobileReorder(groupStrip!!,groupStripScroll!!,
                 { reorderActive(it) },{ saveReorder(null,it) },
@@ -1541,8 +1530,11 @@ class MobileHomeFragment : ToolbarFragment() {
                     serverColumn.addView(box,index)
                 }
             }
+            // Publish the selection only after its description and profile list are ready to draw.
+            pickerGroups=groups.map { it.first }
+            groupChip?.text=pickerGroups.firstOrNull { it.id==focusedGroup }?.displayName().orEmpty()
             groupDrag.prune()
-            nextProfileReorders[focusedGroup]?.let { renderGroupStrip(groups.map { it.first },focusedGroup,it,groupDrag) }
+            nextProfileReorders[focusedGroup]?.let { renderGroupStrip(pickerGroups,focusedGroup,it,groupDrag) }
             renderedGroupId=focusedGroup
             groupScrollPositions[focusedGroup] = restorePosition
             serverScrollRestorePending = true
