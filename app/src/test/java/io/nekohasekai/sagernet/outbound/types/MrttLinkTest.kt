@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.bg.carrier.NativeHashPolicy
 import app.rawline.mobile.deploy.DeployProtocol
 import app.rawline.mobile.deploy.MrttBundle
 import app.rawline.mobile.outbound.import.ProfileImport
@@ -39,6 +40,20 @@ class MrttLinkTest {
             "connect?v=2&host=h&peer=1&password=p&peer=2","mrtt://connect?v=2&host=h&peer=1"))
             assertNull(plain,Mrtt.parseLink(Mrtt.SCHEME+Mrtt.encrypt(plain)))
         assertNull(Mrtt.parseLink("csqtt://x"))
+    }
+    @Test fun hashlessPanelLinkCanUseTheConfiguredSource() {
+        val hash = "fixture_hash_123456789"
+        val empty = Mrtt().apply {
+            assertTrue(parseFromLink(Mrtt.formatLink("vpn.example.com", 56800, "fixture", emptyList(), "", "", "", 0, "vk")))
+        }
+        val explicit = Mrtt().apply {
+            assertTrue(parseFromLink(Mrtt.formatLink("vpn.example.com", 56800, "fixture", listOf(hash), "", "", "", 0, "vk")))
+        }
+        NativeHashPolicy.applyDefaultSource(empty, "auto")
+        NativeHashPolicy.applyDefaultSource(explicit, "auto")
+        assertEquals("auto", empty.hashSource)
+        assertEquals("manual", explicit.hashSource)
+        assertEquals(listOf(hash), explicit.hashes)
     }
     @Test fun workersFollowItsPolicy() {
         assertEquals(27,Mrtt.normalizeWorkers(100,1,false))

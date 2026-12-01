@@ -64,7 +64,12 @@ class Mrtt:Qwdtt() {
             "hashes" to JsonArray.of(*decoded.hashes.toTypedArray()),"vk_access_token" to decoded.token,"max_group" to decoded.maxGroup,
             "jitsi_room" to decoded.jitsiRoom,"jitsi_seats" to decoded.jitsiSeats,
             // The transport comes from the link, VK when it names none; MAX is chosen by hand here.
-            "transport" to decoded.transport.ifEmpty { "vk" },"hash_source" to if(decoded.token.isNotEmpty()) "auto_js" else "manual")
+            "transport" to decoded.transport.ifEmpty { "vk" })
+        when {
+            decoded.token.isNotEmpty() -> json["hash_source"] = "auto_js"
+            decoded.hashes.isNotEmpty() || decoded.transport == "jitsi" || decoded.maxGroup.isNotEmpty() ->
+                json["hash_source"] = "manual"
+        }
         return parseFromJson(json)
     }
     override fun exportToJson()=super.exportToJson().also {
