@@ -1,6 +1,10 @@
 package app.rawline.mobile.bg.carrier
 
 import app.rawline.mobile.outbound.json.JsonInput
+import app.rawline.mobile.outbound.link.LinkParser
+
+internal fun mrttSessionKey(host: String, password: String, deviceId: String) =
+    listOf("mrtt", host.lowercase(), password, deviceId)
 
 internal object NativeSessionPolicy {
     // The CSQTT wrapper waits for Rust's VK creator/bot leave operations before it exits.
@@ -66,7 +70,14 @@ internal object NativeSessionPolicy {
         }
         if(firstKind!=secondKind || firstKind !in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT,CarrierKind.WDTTPLUS)) return false
         val a=JsonInput.parseObject(first);val b=JsonInput.parseObject(second)
-        if(firstKind==CarrierKind.CSQTT || firstKind==CarrierKind.MRTT) return a.string("peer").isNotBlank() && a.string("password").isNotEmpty() &&
+        if(firstKind==CarrierKind.MRTT) {
+            val host = LinkParser.parse("udp://" + a.string("peer")).host
+            val otherHost = LinkParser.parse("udp://" + b.string("peer")).host
+            return host.isNotEmpty() && a.string("password").isNotEmpty() &&
+                mrttSessionKey(host, a.string("password"), a.string("device_id")) ==
+                mrttSessionKey(otherHost, b.string("password"), b.string("device_id"))
+        }
+        if(firstKind==CarrierKind.CSQTT) return a.string("peer").isNotBlank() && a.string("password").isNotEmpty() &&
             a.string("peer")==b.string("peer") && a.string("password")==b.string("password")
         if(firstKind == CarrierKind.WDTTPLUS) {
             fun value(json: app.rawline.mobile.outbound.json.JsonObject, flag: String): String {
