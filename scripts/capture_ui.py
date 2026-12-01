@@ -319,15 +319,23 @@ for index,(name,link,slots) in enumerate(native_links):
         node=next(n for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
         a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds']))
         shell('input','tap',str((a+c)//2),str((b+d)//2));shell('input','keyevent','123');shell('input','text','x');tap_text('OK')
+    draft = screen_xml()
+    (out / f'editor-with-draft-{slots}.xml').write_text(draft)
+    assert any(n.get('resource-id', '').endswith(':id/action_apply') for n in ET.fromstring(draft).iter('node')), 'Editing did not enable Apply'
+    capture('35-editor-with-draft-'+str(slots))
     shell('input','keyevent','4');time.sleep(1)
-    dialog=screen_xml()
-    if 'Save changes?' not in dialog and 'NativeTransportSettingsActivity' in shell('dumpsys','activity','top'):
-        # Back can dismiss the keyboard before reaching the profile editor.
+    if 'NativeTransportSettingsActivity' in shell('dumpsys','activity','top'):
         shell('input','keyevent','4');time.sleep(1)
-        dialog=screen_xml()
-    (out / f'unsaved-dialog-{slots}.xml').write_text(dialog)
-    assert 'Save' in dialog and 'Discard' in dialog and 'Cancel' in dialog,'Unsaved dialog actions missing'
-    capture('35-unsaved-dialog-'+str(slots));tap_text('Discard')
+    edit_profile(name)
+    if slots:
+        tap_text('Хэш VK 1')
+        saved = next(n.get('text') for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
+        assert saved == 'test_hash_123456789_1', 'Back saved a draft without Apply'
+        tap_text('Cancel')
+    else:
+        value = screen_xml()
+        assert 'Use VPN server DNS' in value and any(n.get('checked')=='true' for n in ET.fromstring(value).iter('node')), 'Back saved the changed SSTP checkbox'
+    shell('input','keyevent','4');time.sleep(1)
 
 # A long controlled list must retain its position on selection and return from settings.
 shell('am','start','-n',activity,'-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','http://127.0.0.1:8866/scroll#Scroll%20fixture')
