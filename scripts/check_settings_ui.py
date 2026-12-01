@@ -18,14 +18,22 @@ package = next(line.removeprefix('package:').strip() for line in shell('pm', 'li
                if line.startswith('package:app.rawline.mobile') and not line.endswith('.test'))
 activity = package + '/app.rawline.mobile.ui.MainActivity'
 shell('pm', 'grant', package, 'android.permission.POST_NOTIFICATIONS')
+shell('dumpsys', 'deviceidle', 'whitelist', '+' + package)
 shell('am', 'force-stop', 'com.google.android.apps.nexuslauncher')
 shell('am', 'force-stop', package)
 shell('am', 'start', '-n', activity)
 time.sleep(8)
 
 def state():
-    shell('uiautomator', 'dump', '/sdcard/settings-check.xml')
-    return shell('cat', '/sdcard/settings-check.xml')
+    path = '/sdcard/settings-check.xml'
+    for _ in range(3):
+        shell('rm', '-f', path)
+        shell('uiautomator', 'dump', path)
+        current = subprocess.run([adb, 'shell', 'cat', path], capture_output=True, text=True)
+        if current.returncode == 0:
+            return current.stdout
+        time.sleep(1)
+    raise AssertionError('Could not read the current screen')
 
 def find(label, scroll=True):
     for attempt in range(9 if scroll else 1):
