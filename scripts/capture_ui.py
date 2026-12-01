@@ -197,6 +197,14 @@ for attempt in range(15):
     time.sleep(1)
 assert 'Subscription-Finland' in xml,'Subscription was not added to the dashboard'
 capture('06-subscription-expanded')
+subscription_tree = ET.fromstring(screen_xml())
+parents = {child: parent for parent in subscription_tree.iter('node') for child in parent}
+routing = next(node for node in parents if node.get('content-desc', '').startswith('Routing:'))
+header = parents[routing]
+title = next(node for node in header.iter('node') if node.get('text') == 'Demo subscription')
+routing_start = int(re.findall(r'\d+', routing.attrib['bounds'])[0])
+title_start = int(re.findall(r'\d+', title.attrib['bounds'])[0])
+assert routing_start == title_start, f'Routing starts at {routing_start}, subscription title at {title_start}'
 tap_text('Demo subscription')
 assert 'Subscription-Finland' in screen_xml(), 'Tapping the subscription title hid its profiles'
 
