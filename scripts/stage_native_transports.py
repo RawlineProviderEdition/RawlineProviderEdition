@@ -30,7 +30,7 @@ core_ref = properties['THRONE_CORE_REF'].strip()
 assert same_transport_sources(core_ref, lock['core_commit']), 'Update the transport lock for the new core pin'
 for name, expected in lock['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild transports after changing ' + name
-# OpenFlux's client now comes from the engines archive below, which replaces this archive's libopenflux.so.
+# OpenFlux comes from the engines archive. olcRTC is built separately in the Android build action.
 for item in lock['archives']:
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
@@ -48,6 +48,10 @@ for item in lock['archives']:
         'libqwdtt.so', 'libolcrtc.so', 'libopenflux.so', 'libcsqtt_transport.so',
         'libdnstun.so', 'libmasterdns.so', 'libs3bypass.so', 'libslipstream.so', 'libwdttplus.so'}
     for name, data in files.items():
+        if name in {'libolcrtc.so', 'OLCRTC-LICENSE'}:
+            continue
+        if name == 'SOURCES.txt':
+            data = b''.join(line for line in data.splitlines(keepends=True) if not line.startswith(b'olcRTC '))
         if name.endswith('.so'):
             output = root / 'deployment/carriers' / item['abi'] / name
         elif name.endswith('-LICENSE') or name == 'SOURCES.txt':
