@@ -18,6 +18,7 @@ import app.rawline.mobile.outbound.types.Aivpn
 import app.rawline.mobile.outbound.types.Freeturn
 import app.rawline.mobile.outbound.types.Mrtt
 import app.rawline.mobile.outbound.types.Sstp
+import app.rawline.mobile.outbound.types.Ipsec
 import app.rawline.mobile.outbound.types.WdttPlus
 import app.rawline.mobile.outbound.types.Shadowsocks
 import app.rawline.mobile.outbound.types.ShadowsocksR
