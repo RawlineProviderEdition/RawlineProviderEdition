@@ -12,7 +12,6 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -153,7 +152,7 @@ internal class SubscriptionInfoCard(val view: View) {
         val tip = arrayListOf(groupName)
         if (provider != null) tip.add(context.getString(R.string.subinfo_provider, provider))
         if (group.subLastUpdate > 0) tip.add(context.getString(R.string.grp_last_update, displayTime(group.subLastUpdate)))
-        TooltipCompat.setTooltipText(title, tip.joinToString("\n"))
+        title.contentDescription = tip.joinToString("\n")
 
         quota.isVisible = info.hasQuota
         if (info.hasQuota) {
@@ -178,15 +177,12 @@ internal class SubscriptionInfoCard(val view: View) {
             expiryLabel.text = expiryText(context, info.expire, now)
             val expires = context.getString(R.string.subinfo_expires, displayTime(info.expire))
             expiry.contentDescription = expires
-            TooltipCompat.setTooltipText(expiry, expires)
         }
 
         portalUri = linkUri(info.webUrl, allowTg = false)
         supportUri = linkUri(info.supportUrl, allowTg = true)
         portal.isVisible = portalUri != null
         support.isVisible = supportUri != null
-        TooltipCompat.setTooltipText(portal, context.getString(R.string.subinfo_portal_tip, info.webUrl.trim()))
-        TooltipCompat.setTooltipText(support, context.getString(R.string.subinfo_support_tip, info.supportUrl.trim()))
 
         val text = info.announce.trim()
         fullAnnounce = if (text.equals("base64:", ignoreCase = true)) "" else text

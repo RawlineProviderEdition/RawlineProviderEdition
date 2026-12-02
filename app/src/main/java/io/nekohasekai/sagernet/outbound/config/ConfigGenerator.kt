@@ -168,6 +168,8 @@ class ConfigGenerator @JvmOverloads constructor(
             involvedProfileIds = reads.ids,
             autoSelector = state.autoSelector,
             carrierPlans = state.carrierPlans.values.toList(),
+            optionalCarrierKeys = state.selectorCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet() -
+                state.requiredCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet(),
             routeRuleOrigins = List(guardCount) { RouteRuleOrigin(RouteRuleOriginKind.PER_APP_GUARD) } + routeOrigins,
             outboundNames = buildMap {
                 for ((id, tag) in state.prerequisites.outboundMap) {
@@ -1068,6 +1070,7 @@ class ConfigGenerator @JvmOverloads constructor(
                     origin = planned.origin,
                     tailDetour = request.upstreamTag,
                     tailResolvesViaDns = request.upstreamResolvesViaDns,
+                    selectorMember = true,
                 ),
             )
             if (state.failed) return
@@ -1110,7 +1113,7 @@ class ConfigGenerator @JvmOverloads constructor(
             "watch_interval" to "${selector.watchIntervalSec}s",
             "active_size" to selector.activeSize,
             "sampling" to selector.sampling,
-            "tolerance" to selector.toleranceMs,
+            "tolerance" to if (!selector.prioritized() && !selector.balance) 0 else selector.toleranceMs,
             "expected" to selector.expected,
             "dial_retries" to selector.dialRetries,
             "interrupt_exist_connections" to selector.interruptOnSwitch,

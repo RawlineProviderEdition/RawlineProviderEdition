@@ -20,7 +20,8 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     }
     private fun valid():Boolean {
         val provider=data.string("provider");val transport=data.string("transport");val room=data.string("room")
-        if(provider !in listOf("jitsi","telemost","wbstream") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
+        if(provider !in listOf("jitsi","telemost","wbstream","vkcalls","mtslink") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
+        if(provider in listOf("vkcalls","mtslink") && transport!="vp8channel") return false
         if(provider=="telemost" && transport in listOf("datachannel","seichannel")) return false
         if(provider=="wbstream" && transport=="datachannel" && data.string("token").isEmpty()) return false
         if(room.isBlank() || room.any { it in "\r\n" } || !data.string("key").matches(Regex("[0-9a-fA-F]{64}"))) return false
@@ -43,7 +44,7 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     }
     override fun parseFromLink(link:String):Boolean {
         if(!link.startsWith("olcrtc://") || link.length>16384) return false
-        val text=link.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1);val hash=text.lastIndexOf('#')
+        val text=link.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1);val hash=text.indexOf('#',at+1)
         if(question<1 || at<=question || hash<=at) return false
         val dollar=text.indexOf('$',hash+1)
         val room = text.substring(at + 1, hash)

@@ -20,6 +20,13 @@ class UpdateReleaseNotesTest {
         assertEquals("Release notes\n\n\nMore notes", UpdateReleaseNotes.visible(body + "\nMore notes"))
     }
 
+    @Test fun githubReleaseWithWindowsLineEndingsProvidesVerificationData() {
+        val windowsBody = body.replace("\n", "\r\n")
+        assertTrue(UpdateReleaseNotes.containsMetadata(windowsBody))
+        assertEquals(69999L, UpdateReleaseNotes.metadata(windowsBody)!!.getLong("versionCode"))
+        assertEquals("Release notes", UpdateReleaseNotes.visible(windowsBody))
+    }
+
     @Test fun ambiguousTruncatedAndOversizedMetadataIsRejected() {
         for (invalid in listOf(body + body, body.substringBefore(UpdateReleaseNotes.END),
             UpdateReleaseNotes.START + " ".repeat(256 * 1024 + 1) + UpdateReleaseNotes.END,

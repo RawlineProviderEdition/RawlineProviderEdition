@@ -83,7 +83,13 @@ func makeClient(c config) (client.Config, error) {
 	if err != nil || host != "127.0.0.1" || n < 1 || n > 65535 || c.DeviceID == "" || strings.TrimSpace(c.Room) == "" {
 		return client.Config{}, errors.New("invalid local session configuration")
 	}
-	if c.Provider != "jitsi" && c.Provider != "telemost" && c.Provider != "wbstream" {
+	switch c.Provider {
+	case "vkcalls", "mtslink":
+		if c.Transport != "vp8channel" {
+			return client.Config{}, errors.New("VK Calls and MTS Link require vp8channel")
+		}
+	case "jitsi", "telemost", "wbstream":
+	default:
 		return client.Config{}, errors.New("unknown service")
 	}
 	if c.Provider == "telemost" && (c.Transport == "datachannel" || c.Transport == "seichannel") {

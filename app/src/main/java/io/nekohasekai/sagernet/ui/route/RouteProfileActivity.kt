@@ -13,7 +13,6 @@ import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -766,12 +765,6 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
                 val value = ids.firstOrNull()?.let { finalChips[it] } ?: return@setOnCheckedStateChangeListener
                 editDns { it.copy(dnsFinalOut = value) }
             }
-            // The desktop's tooltips.
-            TooltipCompat.setTooltipText(binding.remoteDnsDisableIpv6, getString(R.string.dns_disable_ipv6_sum))
-            TooltipCompat.setTooltipText(binding.directDnsDisableIpv6, getString(R.string.dns_disable_ipv6_sum))
-            TooltipCompat.setTooltipText(binding.enableDnsRouting, getString(R.string.dns_routing_message))
-            TooltipCompat.setTooltipText(binding.enableFakedns, getString(R.string.fakedns_message))
-            TooltipCompat.setTooltipText(binding.fakeipDisableIpv6, getString(R.string.fakeip_disable_ipv6_sum))
         }
 
         private fun bindServer(layout: TextInputLayout, field: AutoCompleteTextView, suggestions: List<String>, remote: Boolean) {

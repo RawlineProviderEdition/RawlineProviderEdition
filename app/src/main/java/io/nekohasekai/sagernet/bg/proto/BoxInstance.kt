@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -41,6 +42,7 @@ abstract class BoxInstance(
     private val carrierProcesses = mutableListOf<app.rawline.mobile.bg.carrier.CarrierPool.Lease>()
     private var nativeStatus:NativeConnectionStatus.Writer?=null
     private var nativeWatchdog:Job?=null
+    private var selectorCarrierJob: Job? = null
     private var wakeCheck:Job?=null
     private var cpuLock:android.os.PowerManager.WakeLock?=null
     private var wifiLock:android.net.wifi.WifiManager.WifiLock?=null
@@ -111,10 +113,11 @@ abstract class BoxInstance(
             }
         }
         try {
-            if(config.carrierPlans.any { it.kind in listOf(app.rawline.mobile.bg.carrier.CarrierKind.QWDTT,app.rawline.mobile.bg.carrier.CarrierKind.CSQTT,app.rawline.mobile.bg.carrier.CarrierKind.MRTT,app.rawline.mobile.bg.carrier.CarrierKind.WDTTPLUS,app.rawline.mobile.bg.carrier.CarrierKind.FREETURN,app.rawline.mobile.bg.carrier.CarrierKind.FREETURN_TCP) }) {
+            val requiredCarriers = config.carrierPlans.filterNot { it.key in config.optionalCarrierKeys }
+            if(requiredCarriers.any { it.kind in listOf(app.rawline.mobile.bg.carrier.CarrierKind.QWDTT,app.rawline.mobile.bg.carrier.CarrierKind.CSQTT,app.rawline.mobile.bg.carrier.CarrierKind.MRTT,app.rawline.mobile.bg.carrier.CarrierKind.WDTTPLUS,app.rawline.mobile.bg.carrier.CarrierKind.FREETURN,app.rawline.mobile.bg.carrier.CarrierKind.FREETURN_TCP) }) {
                 nativeStatus=NativeConnectionStatus.Writer(profile.id).also { it.update(NativeConnectionStage.PREPARING) }
             }
-            for(plan in config.carrierPlans) {
+            for(plan in requiredCarriers) {
                 carrierProcesses.add(CarrierPool.acquire(plan,onStatus={ nativeStatus?.update(it) },onWorkers={ active,total -> nativeStatus?.updateWorkers(active,total) }))
             }
             nativeStatus?.update(NativeConnectionStage.CONNECTED)
@@ -165,11 +168,14 @@ abstract class BoxInstance(
         CoreRuntime.attachRunning(box, profile.id, app.rawline.mobile.bg.RunningRouteRules(
             config.routeRuleOrigins, config.outboundNames, routeId,
         ))
+        startSelectorCarriers()
         if(config.carrierPlans.isNotEmpty()) holdLocks()
         if(nativeStatus!=null) nativeWatchdog=CoroutineScope(Dispatchers.IO).launch {
             while(isActive) {
                 delay(1000)
-                val failure=config.carrierPlans.firstNotNullOfOrNull { CarrierPool.recoveryFailure(it) } ?: continue
+                val failure=config.carrierPlans.firstNotNullOfOrNull {
+                    if (it.key in config.optionalCarrierKeys) null else CarrierPool.recoveryFailure(it)
+                } ?: continue
                 nativeStatus?.update(NativeConnectionStage.RECONNECTING)
                 if(!failure.second) delay(2_000)
                 withContext(Dispatchers.Main) {
@@ -183,6 +189,29 @@ abstract class BoxInstance(
             }
         }
         if (deferRuleSets) DeferredRuleSets.afterStart(box, config.coreConfig)
+    }
+
+    private fun startSelectorCarriers() {
+        val selector = config.autoSelector ?: return
+        val plans = config.carrierPlans.filter { it.key in config.optionalCarrierKeys }.distinctBy { it.key }
+        if (plans.isEmpty()) return
+        selectorCarrierJob = CoroutineScope(Dispatchers.IO).launch {
+            for (plan in plans) launch {
+                try {
+                    val lease = CarrierPool.acquire(plan)
+                    try {
+                        launch { runCatching { box.autoSelectorAction(selector.groupTag, "recheck", "") } }
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally {
+                        lease.close()
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Logs.w("Auto selector carrier ${plan.profileId}: ${error.javaClass.simpleName}")
+                }
+            }
+        }
     }
 
     /**
@@ -241,6 +270,8 @@ abstract class BoxInstance(
     private fun isCustomFullConfig(): Boolean = (profile.outbound as? Custom)?.isFullConfig() == true
 
     override fun close() {
+        selectorCarrierJob?.cancel()
+        selectorCarrierJob = null
         nativeWatchdog?.cancel();nativeWatchdog=null
         wakeCheck?.cancel();wakeCheck=null
         releaseLocks()

@@ -23,6 +23,7 @@ class SelectorNativeMembersTest {
         val result = ConfigGenerator(ProfileProvider(profiles::get), GeneratorSettings(), routing = routing).build(10)
         assertNull(result.error)
         assertEquals(2L, result.carrierPlans.single().profileId)
+        assertEquals(setOf(result.carrierPlans.single().key), result.optionalCarrierKeys)
     }
 
     @Test fun nativeTransportMembersAreNotRejectedByTheCoreCheck() {

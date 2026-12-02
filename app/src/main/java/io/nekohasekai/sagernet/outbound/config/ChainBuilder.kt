@@ -27,6 +27,7 @@ internal class ChainRequest(
     /** The directly dialed hop detours here instead; an Xray one is bridged back into sing-box for it. */
     val tailDetour: String = "",
     val tailResolvesViaDns: Boolean = false,
+    val selectorMember: Boolean = false,
 )
 
 /** A group whose landing / front proxy a chain carries, by name. */
@@ -312,6 +313,8 @@ internal class ChainBuilder(
             state.error = scanError
             return ingressTag
         }
+        val carrierIds = if (req.selectorMember) state.selectorCarriers else state.requiredCarriers
+        hops.mapTo(carrierIds) { it.id }
 
         val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound,
             hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.carrierKind?.tcpOnly == true })
