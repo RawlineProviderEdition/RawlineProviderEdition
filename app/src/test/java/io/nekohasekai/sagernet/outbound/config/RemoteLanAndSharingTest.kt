@@ -158,7 +158,11 @@ class RemoteLanAndSharingTest {
         val restored = OpenConnect()
         assertTrue(restored.parseFromJson(profile.exportToJson()))
         assertEquals(expected, restored.composeServer())
-        assertFalse(profile.setServerUrl("https://vpn.example.org/group?unexpected=1"))
+        assertTrue(profile.setServerUrl("https://vpn.example.org/?0ret6rew"))
+        assertEquals("vpn.example.org/?0ret6rew", profile.build(BuildContext()).json.string("server"))
+        assertTrue(restored.parseFromJson(profile.exportToJson()))
+        assertEquals("vpn.example.org/?0ret6rew", restored.composeServer())
+        assertFalse(profile.setServerUrl("https://vpn.example.org/group#fragment"))
     }
     @Test fun explicitUserLanRoutePrecedesServerPreference() {
         val profile=OpenConnect().apply { server="vpn.example.org" }

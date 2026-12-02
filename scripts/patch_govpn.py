@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 
 
@@ -15,7 +16,7 @@ def patch_govpn(work, modfile=None, cwd=None):
     info = json.loads(subprocess.check_output([go, "mod", "download", *flags, "-json", f"{MODULE}@v0.4.3"], text=True, cwd=cwd))
     target = (work / "govpn").resolve()
     if target.exists():
-        shutil.rmtree(target)
+        shutil.rmtree(target, onerror=lambda remove, path, _: (os.chmod(path, stat.S_IWRITE), remove(path)))
     shutil.copytree(info["Dir"], target, copy_function=shutil.copyfile)
     for protocol, receiver, remote, probe in [
         ("ikev2", "client", "ikeAddr", "outboundIPv4"),

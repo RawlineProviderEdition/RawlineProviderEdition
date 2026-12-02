@@ -181,6 +181,17 @@ class Mrtt:Qwdtt() {
             return found.takeIf { f -> listOf("v","host","peer").all { it in f } } ?: result.takeIf { it.isNotEmpty() }
         }
         /** parseMrttLink of the original: only the encrypted form, no nested links. */
+        fun withPeerPort(link: String, port: Int): String {
+            if (port !in 1..65535 || !link.startsWith(SCHEME, ignoreCase = true)) return link
+            val payload = decrypt(link.substring(SCHEME.length)) ?: return link
+            if (!payload.startsWith("connect?", ignoreCase = true)) return link
+            val match = Regex("(?:^|&)peer=([0-9]+)(?=&|$)").findAll(payload.substring(8)).singleOrNull() ?: return link
+            val value = match.groups[1] ?: return link
+            if (value.value.toIntOrNull() == port) return link
+            val corrected = payload.replaceRange(value.range.first + 8, value.range.last + 9, port.toString())
+            return SCHEME + encrypt(corrected)
+        }
+
         fun parseLink(raw:String):Link? {
             val text=raw.trim()
             if(!text.startsWith(SCHEME,ignoreCase=true)) return null

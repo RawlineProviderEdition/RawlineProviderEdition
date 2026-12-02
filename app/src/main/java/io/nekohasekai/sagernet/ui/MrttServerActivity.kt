@@ -443,8 +443,8 @@ class MrttServerActivity : ServerScreenActivity() {
                 if(list.length()>0) body.addView(ui.textButton("Отвязать все устройства") { act("Устройство отвязано") { admin.post("/api/clients/$password/unbind?device=") } })
                 ui.hint(body,"Трафик: ↑ ${bytes(client.optLong("up"))} ↓ ${bytes(client.optLong("down"))} · сессий ${client.optInt("active_sessions")}")
                 val buttons = mutableListOf<Pair<String,() -> Unit>>(
-                    "Ссылка и QR" to { share(client.optString("name"),client.optString("link")) },
-                    "В мои профили" to { addToProfiles(client.optString("link"),client.optString("name")+" · "+server["name"].ifBlank { server["host"] }) },
+                    "Ссылка и QR" to { share(client.optString("name"),clientLink(client)) },
+                    "В мои профили" to { addToProfiles(clientLink(client),client.optString("name")+" · "+server["name"].ifBlank { server["host"] }) },
                 )
                 if(!owner) {
                     buttons += (if(client.optBoolean("active")) "Выключить" else "Включить") to { act("Статус изменён") { admin.post("/api/clients/$password/toggle") } }
@@ -458,6 +458,9 @@ class MrttServerActivity : ServerScreenActivity() {
             }
         }
     }
+    private fun clientLink(client: JSONObject) = app.rawline.mobile.outbound.types.Mrtt.withPeerPort(
+        client.optString("link"), server.port("peerPort"))
+
     private fun addToProfiles(link: String,name: String) = lifecycleScope.launch {
         val added = withContext(Dispatchers.IO) { runCatching {
             ProfileImport.parse(link).outbounds.onEach { it.name = name; ProfileManager.createProfile(app.rawline.mobile.database.DataStore.currentGroupId(),it) }.size
@@ -468,7 +471,7 @@ class MrttServerActivity : ServerScreenActivity() {
         lateinit var name: EditText
         var checks = emptyList<Pair<CheckBox,JSONObject>>()
         ui.sheet("Новая подписка","Создать",{
-            val chosen = checks.filter { it.first.isChecked }.map { it.second.optString("name") to it.second.optString("link") }
+            val chosen = checks.filter { it.first.isChecked }.map { it.second.optString("name") to clientLink(it.second) }
             if(name.text.isBlank() || chosen.isEmpty()) { toast("Укажите название и выберите конфиги"); return@sheet false }
             share(name.text.toString().trim(),Mrtt.encodeSubscription(name.text.toString().trim().take(64),chosen)); true
         }) { body,_ ->

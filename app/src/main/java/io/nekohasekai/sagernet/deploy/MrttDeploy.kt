@@ -200,7 +200,12 @@ object MrttDeploy {
         server["installed"] = "true"
         var link = ""
         for(attempt in 1..10) {
-            link = runCatching { JSONArray(MrttAdmin(server).get("/api/links")).optJSONObject(0)?.optString("link").orEmpty() }.getOrDefault("")
+            link = runCatching {
+                val links = JSONArray(MrttAdmin(server).get("/api/links"))
+                val owner = (0 until links.length()).asSequence().mapNotNull(links::optJSONObject)
+                    .firstOrNull { it.optString("password") == server["password"] }
+                app.rawline.mobile.outbound.types.Mrtt.withPeerPort(owner?.optString("link").orEmpty(), server.port("peerPort"))
+            }.getOrDefault("")
             if(link.isNotEmpty()) break
             delay(1_000)
         }

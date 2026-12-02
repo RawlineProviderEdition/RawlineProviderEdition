@@ -2405,6 +2405,7 @@
     <string name="validation_wg_peers">Используется только первый из %1$s пиров.</string>
     <string name="validation_wg_address_required">Нужен хотя бы один локальный адрес, например 10.0.0.2/32.</string>
     <string name="validation_oc_server_path_query">Удалите часть, начиная с ? или #; серверу нужен только путь вроде /vpn.</string>
+    <string name="validation_oc_server_path_fragment">Удалите фрагмент ссылки, начиная с #.</string>
     <string name="validation_oc_server_url">Введите корректный HTTPS-адрес сервера.</string>
     <string name="validation_oc_server_path_percent" formatted="false">Символ % должен начинать escape-последовательность вроде %20.</string>
     <string name="validation_oc_mtu_floor">Ядро повышает значения ниже 576 до 576.</string>

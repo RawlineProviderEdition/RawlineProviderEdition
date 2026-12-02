@@ -24,6 +24,13 @@ class MrttLinkTest {
     @Test fun writesTheOriginalLinkByteForByte() {
         assertEquals(jitsiLink,Mrtt.formatLink("vpn.example.com",46000,"abc123",emptyList(),"","","meet.example.org/room",6,"jitsi"))
     }
+    @Test fun sharingADeployedClientUpdatesOnlyThePeerPort() {
+        val stale = "connect?v=2&host=vpn.example.com&peer=43000&password=a%2Bb&future=%2B"
+        val original = Mrtt.SCHEME + Mrtt.encrypt(stale)
+        val updated = Mrtt.withPeerPort(original, 43817)
+        assertEquals(stale.replace("peer=43000", "peer=43817"), Mrtt.decrypt(updated.removePrefix(Mrtt.SCHEME)))
+        assertEquals(updated, Mrtt.withPeerPort(updated, 43817))
+    }
     @Test fun aLinkChoosesVkOrJitsiAndMaxStaysLocal() {
         val hash = "a".repeat(16)
         val vk = Mrtt().apply { assertTrue(parseFromLink(Mrtt.formatLink("h.example",46000,"p",listOf(hash),"","","",0,""))) }
