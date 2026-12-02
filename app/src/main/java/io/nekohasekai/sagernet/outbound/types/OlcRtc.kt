@@ -7,6 +7,11 @@ import java.util.UUID
 
 class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     override val carrierKind get()=CarrierKind.OLCRTC
+    override val isTcpOnlyBridge: Boolean get() {
+        val transport = data.string("transport")
+        return transport != "vp8channel" &&
+            !(transport == "datachannel" && data.string("provider") in listOf("wbstream", "salutejazz"))
+    }
     var deviceId=UUID.randomUUID().toString()
     private var data=JsonObject()
     override fun displayType()="olcRTC"
@@ -20,8 +25,10 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     }
     private fun valid():Boolean {
         val provider=data.string("provider");val transport=data.string("transport");val room=data.string("room")
-        if(provider !in listOf("jitsi","telemost","wbstream","vkcalls","mtslink") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
-        if(provider in listOf("vkcalls","mtslink") && transport!="vp8channel") return false
+        if(provider !in listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
+        if(provider in listOf("vkcalls","mtslink","dion") && transport!="vp8channel") return false
+        if(provider in listOf("salutejazz","max") && transport!="datachannel") return false
+        if(provider=="max" && data.string("token").isBlank()) return false
         if(provider=="telemost" && transport in listOf("datachannel","seichannel")) return false
         if(provider=="wbstream" && transport=="datachannel" && data.string("token").isEmpty()) return false
         if(room.isBlank() || room.any { it in "\r\n" } || !data.string("key").matches(Regex("[0-9a-fA-F]{64}"))) return false

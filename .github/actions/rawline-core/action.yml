@@ -63,7 +63,7 @@ runs:
       run: |
         python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
         python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
-    - name: WireGuard obfuscators and Phobos SOCKS5
+    - name: WireGuard obfuscators, Phobos SOCKS5 and IPsec outbounds
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"

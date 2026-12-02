@@ -117,8 +117,22 @@ class RemoteLanAndSharingTest {
             assertTrue(local>preferred)
         }
     }
-    @Test fun sstpReachesTheServersLanButKeepsThePhonesOwnNetwork() {
-        val profile=app.rawline.mobile.outbound.types.Sstp().apply { server="vpn.example.org";username="user";password="secret" }
+    @Test fun sstpAndIpsecReachTheServersLanButKeepThePhonesOwnNetwork() {
+        val profiles = listOf(
+            app.rawline.mobile.outbound.types.Sstp().apply { server = "vpn.example.org"; username = "user"; password = "secret" },
+            app.rawline.mobile.outbound.types.Ipsec(true).apply {
+                assertTrue(parseFromJson(jsonObjectOf("type" to "l2tp", "server" to "vpn.example.org",
+                    "username" to "user", "password" to "secret", "psk" to "test-key")))
+            },
+            app.rawline.mobile.outbound.types.Ipsec(false).apply {
+                assertTrue(parseFromJson(jsonObjectOf("type" to "ikev2", "server" to "vpn.example.org",
+                    "username" to "user", "password" to "secret")))
+            },
+        )
+        for (profile in profiles) checkLocalLanBypass(profile)
+    }
+
+    private fun checkLocalLanBypass(profile: app.rawline.mobile.outbound.Outbound) {
         val result=ConfigGenerator(ProfileProvider { profile },GeneratorSettings(vpnMode=true,localLanCidrs=listOf("192.168.31.0/24"))).build(1)
         assertNull(result.error)
         val config=JsonInput.parseObject(result.coreConfig)

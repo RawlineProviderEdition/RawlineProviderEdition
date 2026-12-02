@@ -120,6 +120,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 document["backend"]=backend
             }
         }
+        if (type in listOf("l2tp", "ikev2") && !document.contains("server_port")) document["server_port"] = 500
         if(type == "sstp") {
             for((key,value) in mapOf("server" to "","server_port" to 443,"username" to "","password" to "","sni" to "","allow_insecure" to false,"use_server_dns" to false))
                 if(!document.contains(key)) document[key]=value
@@ -177,6 +178,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "masterdns","cottendns" -> listOf("name","domain","mkey","encryption","cotten.configPreset","resolvers") + MASTERDNS_FIELDS.map { "mdns.$it" } + "options"
             "soar" -> listOf("name","domain","pubkey","resolvers","soar.discovery","soar.country")
             "sstp" -> listOf("name","server","server_port","username","password","sni","allow_insecure","use_server_dns")
+            "l2tp" -> listOf("name", "server", "server_port", "username", "password", "psk")
+            "ikev2" -> listOf("name", "server", "server_port", "username", "password", "psk", "local_id", "remote_id", "ca")
             "freeturn" -> listOf("name","server","server_port","provider","hash_source") + (1..freeturnSlots()).map { "hash_$it" } + listOf("wg_config","tunnel_mode","bond","relay_transport","threads","streams_per_cred",
                 "obf_profile","obf_key","obf_timing","client_id","dns_mode","dns_servers","manual_captcha","turn_host")
             "openfluxkey" -> listOf("name","transport","doc_url","key_token","e2e_encryption")
@@ -360,7 +363,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "max_group" to "ID группы MAX (пусто: группа привязки)", "jitsi_room" to "Ссылка на комнату Jitsi", "jitsi_workers" to "Воркеры Jitsi", "mtu" to "MTU")
         val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
-            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink"),
+            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
             "turn_tcp" to listOf("false","true"), "video-codec" to listOf("qrcode","tile"),
             "video-qr-recovery" to listOf("low","medium","high","highest"),
@@ -375,7 +378,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val captions=mutableMapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.rawline.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf("Вручную","Созданные в клиенте"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link"),"obfs" to listOf("Аудио","Видео"),
+            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link","DION","SaluteJazz","MAX"),"obfs" to listOf("Аудио","Видео"),
             "engine" to listOf("WDTT Plus","qWDTT"),"csqtt_version" to listOf("2.5.0 и новее","2.1.9"),
             "tunnel_mode" to listOf("UDP: встроенный WireGuard","TCP: первое звено цепочки"),"relay_transport" to listOf("TCP/TLS","UDP"),
             "dns_mode" to listOf("Автоматически","UDP/53","DNS-over-HTTPS"))
@@ -524,7 +527,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> (if(path in listOf("go_dns","dns")) AnchoredTextPreference(requireContext())
                     else if(path.startsWith("hash_") && path!="hash_source") HashTextPreference(requireContext())
                     else EditTextPreference(requireContext())).apply {
-                    summaryProvider = if (key in listOf("password", "secret", "diag_key") || path.endsWith(".password")) {
+                    summaryProvider = if (key in listOf("password", "secret", "diag_key", "psk") || path.endsWith(".password")) {
                         androidx.preference.Preference.SummaryProvider<EditTextPreference> { pref ->
                             val text = pref.text
                             if (text.isNullOrEmpty()) "Не указано" else "••••••••"
@@ -537,7 +540,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     setOnBindEditTextListener {
                         it.inputType = when {
                             value is Number || path.startsWith("mdns.") -> InputType.TYPE_CLASS_NUMBER
-                            key in listOf("password","secret","diag_key") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                key in listOf("password","secret","diag_key","psk") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                key == "ca" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             key in listOf("hashes","cert","pk","links","wg_config") || value is JsonArray || value is JsonObject -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                         }
@@ -605,9 +609,15 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(path.startsWith("hash_") && path!="hash_source") (editors[path] as? HashTextPreference)?.setCheckStatus(null)
                 if(path=="provider") {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))
-                    if(text in listOf("vkcalls","mtslink") || (text=="telemost" && current in listOf("datachannel","seichannel")) || (text=="wbstream" && current=="datachannel")) {
-                        DataStore.profileCacheStore.putString(cache("transport"),"vp8channel")
-                        (editors["transport"] as? ListPreference)?.value="vp8channel"
+                    val transport = when {
+                        text in listOf("salutejazz","max") -> "datachannel"
+                        text in listOf("vkcalls","mtslink","dion") || (text=="telemost" && current in listOf("datachannel","seichannel")) ||
+                            (text=="wbstream" && current=="datachannel") -> "vp8channel"
+                        else -> null
+                    }
+                    if (transport != null) {
+                        DataStore.profileCacheStore.putString(cache("transport"), transport)
+                        (editors["transport"] as? ListPreference)?.value = transport
                     }
                 }
                 refreshEditors()

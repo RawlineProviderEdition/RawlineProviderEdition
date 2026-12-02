@@ -9,6 +9,7 @@ import java.net.InetAddress
 /** One generation owns its bridge; no runtime secret is written back to a stored profile. */
 class CarrierPlan private constructor(
     val profileId:Long, val kind:CarrierKind, val port:Int, val key:String,
+    val tcpOnly: Boolean,
     val credentials:CarrierBridgeCredentials, val privateJson:String,
 ) {
     fun outbound()=Socks().also {
@@ -31,7 +32,7 @@ class CarrierPlan private constructor(
             val loopback=InetAddress.getByName("127.0.0.1")
             val credentials=CarrierBridgeCredentials.fresh()
             return ServerSocket(0,1,loopback).use { tcp -> DatagramSocket(0,loopback).use { udp ->
-                CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,credentials,
+                CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,profile.isTcpOnlyBridge,credentials,
                     runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
                         if(profile is Qwdtt && profile.type=="qwdtt" && profile.hashSource=="auto") it["vk_auth"]="account"
                     }.toCompact())

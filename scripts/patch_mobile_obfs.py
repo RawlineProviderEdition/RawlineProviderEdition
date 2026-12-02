@@ -5,8 +5,11 @@ context takes its registries, as the desktop's does.
 """
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+from patch_govpn import patch_govpn
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,6 +27,8 @@ def patch(core: Path):
     target.mkdir(parents=True, exist_ok=True)
     for source in (ROOT / "core-patches" / "obfs").glob("*.go"):
         shutil.copyfile(source, target / source.name)
+    subprocess.check_call(["go", "get", "github.com/bclswl0827/govpn@v0.4.3"], cwd=core)
+    patch_govpn(core / ".rawline", cwd=core)
     context = core / "mobile" / "context.go"
     if 'outbounds, endpoints := obfs.Registries()' in context.read_text():
         return

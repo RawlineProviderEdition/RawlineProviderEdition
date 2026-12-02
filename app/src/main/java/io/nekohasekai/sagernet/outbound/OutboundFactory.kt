@@ -46,7 +46,7 @@ object OutboundFactory {
     /** Every factory string of OutboundFactory.cpp:35-61 (R2 Р В РІР‚в„ўР вЂ™Р’В§A). */
     @JvmField
     val ALL_TYPES: List<String> = listOf(
-        "qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "openflux", "openfluxkey", "olcrtc", "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar", "s3bypass", "aivpn", "sstp", "socks", "http", "shadowsocks", "chain", "autoselector", "vmess", "trojan", "vless", "xrayvless", "hysteria",
+        "qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "openflux", "openfluxkey", "olcrtc", "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar", "s3bypass", "aivpn", "sstp", "l2tp", "ikev2", "socks", "http", "shadowsocks", "chain", "autoselector", "vmess", "trojan", "vless", "xrayvless", "hysteria",
         "shadowsocksr", "tuic", "juicity", "trusttunnel", "anytls", "mieru", "snell", "shadowtls", "wireguard", "masque", "openvpn",
         "openconnect", "tailscale", "ssh", "custom", "extracore", "naive", "direct",
     )
@@ -86,6 +86,8 @@ object OutboundFactory {
         "aivpn" to { Aivpn() },
         "openfluxkey" to { OpenFluxKey() },
         "sstp" to { Sstp() },
+        "l2tp" to { Ipsec(true) },
+        "ikev2" to { Ipsec(false) },
         "freeturn" to { Freeturn() },
         "mrtt" to { Mrtt() },
         "wdttplus" to { WdttPlus() },
@@ -152,6 +154,8 @@ object OutboundFactory {
         Protocol("s3bypass", emptyList(), listOf("s3bypass"), emptyList()),
         Protocol("aivpn", listOf("aivpn://"), listOf("aivpn"), emptyList()),
         Protocol("sstp", listOf("sstp://"), listOf("sstp"), emptyList()),
+        Protocol("l2tp", emptyList(), listOf("l2tp"), emptyList()),
+        Protocol("ikev2", emptyList(), listOf("ikev2"), emptyList()),
         Protocol("freeturn", listOf("freeturn://"), listOf("freeturn"), emptyList()),
         Protocol("csqtt", listOf("csqtt://"), listOf("csqtt"), emptyList()),
         Protocol("mrtt", listOf("mrtt://"), listOf("mrtt"), emptyList()),

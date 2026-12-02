@@ -17,7 +17,6 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/openlibrecommunity/olcrtc/pkg/olcrtc/client"
 )
@@ -84,9 +83,16 @@ func makeClient(c config) (client.Config, error) {
 		return client.Config{}, errors.New("invalid local session configuration")
 	}
 	switch c.Provider {
-	case "vkcalls", "mtslink":
+	case "vkcalls", "mtslink", "dion":
 		if c.Transport != "vp8channel" {
-			return client.Config{}, errors.New("VK Calls and MTS Link require vp8channel")
+			return client.Config{}, errors.New("VK Calls, MTS Link and DION require vp8channel")
+		}
+	case "salutejazz", "max":
+		if c.Transport != "datachannel" {
+			return client.Config{}, errors.New("SaluteJazz and MAX require datachannel")
+		}
+		if c.Provider == "max" && strings.TrimSpace(c.Token) == "" {
+			return client.Config{}, errors.New("MAX requires a calls token")
 		}
 	case "jitsi", "telemost", "wbstream":
 	default:
@@ -101,7 +107,7 @@ func makeClient(c config) (client.Config, error) {
 	if _, _, err = net.SplitHostPort(c.DNS); err != nil {
 		return client.Config{}, errors.New("invalid DNS resolver")
 	}
-	cfg := client.Config{Provider: c.Provider, Transport: c.Transport, RoomURL: c.Room, KeyHex: c.Key, ProviderToken: c.Token, ChannelID: c.Channel, DNSServer: c.DNS, LocalAddr: c.SOCKS, SOCKSUser: c.SOCKSUser, SOCKSPass: c.SOCKSPass, DeviceID: c.DeviceID, Liveness: client.LivenessConfig{Interval: 10 * time.Second, Timeout: 15 * time.Second, Failures: 4}}
+	cfg := client.Config{Provider: c.Provider, Transport: c.Transport, RoomURL: c.Room, KeyHex: c.Key, ProviderToken: c.Token, ChannelID: c.Channel, DNSServer: c.DNS, LocalAddr: c.SOCKS, SOCKSUser: c.SOCKSUser, SOCKSPass: c.SOCKSPass, DeviceID: c.DeviceID}
 	get := func(key string, def, min, max int) int {
 		v, e := number(c.Options, key, def, min, max)
 		if e != nil {
@@ -116,7 +122,12 @@ func makeClient(c config) (client.Config, error) {
 	case "seichannel":
 		cfg.TransportOptions = client.SEIOptions{FPS: get("fps", 30, 1, 120), BatchSize: get("batch", 64, 1, 64), FragmentSize: get("frag", 900, 1, 65535), AckTimeoutMS: get("ack-ms", 2000, 1, 60000)}
 	case "videochannel":
-		v := client.VideoOptions{Width: get("video-w", 1080, 1, 4096), Height: get("video-h", 1080, 1, 4096), FPS: get("video-fps", 30, 1, 120), QRSize: get("video-qr-size", 0, 0, 65535), QRRecovery: text(c.Options, "video-qr-recovery", "low"), Codec: text(c.Options, "video-codec", "qrcode"), TileModule: get("video-tile-module", 4, 1, 270), TileRS: get("video-tile-rs", 0, 0, 200)}
+		codec := text(c.Options, "video-codec", "qrcode")
+		width := 1920
+		if codec == "tile" {
+			width = 1080
+		}
+		v := client.VideoOptions{Width: get("video-w", width, 1, 4096), Height: get("video-h", 1080, 1, 4096), FPS: get("video-fps", 30, 1, 120), QRSize: get("video-qr-size", 0, 0, 65535), QRRecovery: text(c.Options, "video-qr-recovery", "low"), Codec: codec, TileModule: get("video-tile-module", 4, 1, 270), TileRS: get("video-tile-rs", 0, 0, 200)}
 		if v.Codec != "qrcode" && v.Codec != "tile" {
 			return cfg, errors.New("unknown video codec")
 		}

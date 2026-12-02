@@ -118,7 +118,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val state = BuildState(forTest = false, ports)
         val remoteVpnTypes = listOf("openconnect", "openvpn")
         // SSTP advertises no routes: its peer's LAN is every private range except the phone's own network.
-        state.sstpRemoteLan = settings.vpnMode && profile.type == "sstp"
+        state.sstpRemoteLan = settings.vpnMode && profile.type in listOf("sstp", "l2tp", "ikev2")
         state.remotePrivateNetworks = state.sstpRemoteLan || settings.vpnMode &&
             (profile.type in remoteVpnTypes || (profile.type == "chain" &&
                 TypeAccess.chainHops(profile).firstOrNull()?.let { reads.get(it)?.type in remoteVpnTypes } == true))
@@ -1176,7 +1176,7 @@ class ConfigGenerator @JvmOverloads constructor(
     /** buildWarpInFrontOfSelector (:1779-1792): the group holds warp-bypass, so WARP is `proxy` dialing through it. */
     private fun buildWarpInFrontOfSelector(state: BuildState) {
         val warp = WarpHop.outbound(settings)
-        val error = WarpHop.adaptToTransport(warp, state.carrierPlans.values.any { it.kind.tcpOnly })
+        val error = WarpHop.adaptToTransport(warp, state.carrierPlans.values.any { it.tcpOnly })
         if (error.isNotEmpty()) { state.error = error; return }
         val result = warp.buildChecked(buildContext)
         if (!result.ok) {
