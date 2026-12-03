@@ -844,19 +844,22 @@ class OpenConnect : Outbound("openconnect") {
     }
 
     /** openconnect::SetServerUrl: a URL or bare host[:port][/path]; an unparsable value leaves the fields alone. */
-    fun setServerUrl(url: String) {
+    fun setServerUrl(url: String): Boolean {
         var text = VpnFileImport.trimmed(url)
-        if (text.isEmpty()) return
+        if (text.isEmpty()) return false
         if (!text.contains("://")) {
             // A bare IPv6 literal has to be bracketed before QUrl will parse it.
             text = "https://" + OcImport.wrapIpv6Host(text)
         }
         val parsed = LinkParser.parse(text)
-        if (!parsed.isValid || parsed.host.isEmpty()) return
+        val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return false
+        if (!parsed.isValid || parsed.host.isEmpty() || parsed.scheme != "https" ||
+            uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null || parsed.port == 0) return false
         server = parsed.host
         if (parsed.port > 0) serverPort = parsed.port
-        server_path = parsed.path
+        server_path = uri.rawPath.orEmpty()
         if (server_path == "/") server_path = ""
+        return true
     }
 
     /** openconnect::DisplayAddress. */

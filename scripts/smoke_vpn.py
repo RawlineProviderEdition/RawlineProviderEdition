@@ -71,9 +71,7 @@ def xml():
     return normalize_labels(value)
 def tap(label):
     nodes=list(ET.fromstring(xml()).iter('node'))
-    # A revealed profile speedometer follows the group speedometer in the tree.
-    # Select that specific control rather than accidentally retesting the group.
-    for node in (reversed(nodes) if label=='Testing' else nodes):
+    for node in nodes:
         if label in (node.get('text'), node.get('content-desc')):
             a,b,c,d = map(int,re.findall(r'\d+',node.attrib['bounds']))
             shell('input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(1)
@@ -98,12 +96,28 @@ def confirm_import_group(name):
     (out/'vpn-failed.xml').write_text(xml())
     raise AssertionError('Imported profile row not reached: ' + name)
 
+def profile_row(tree, name):
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    for title in tree.iter('node'):
+        if title.get('text') == name:
+            labels = parents[title]
+            if any(label.get('text') == 'Socks' for label in labels):
+                return parents[labels]
+    raise AssertionError('SOCKS profile row missing: ' + name)
+
 def profile_latency(name='VPN-smoke'):
-    tree=ET.fromstring(xml())
-    parents={child:parent for parent in tree.iter() for child in parent}
-    node=next(n for n in tree.iter('node') if n.get('text')==name)
-    row=parents[parents[node]]
+    row = profile_row(ET.fromstring(xml()), name)
     return next((n.get('text') for n in row.iter('node') if re.fullmatch(r'[0-9]+ ms',n.get('text',''))),None)
+
+def ping_profile(name):
+    row = profile_row(ET.fromstring(xml()), name)
+    left, top, right, bottom = map(int, re.findall(r'\d+', row.attrib['bounds']))
+    density = int(re.findall(r'\d+', shell('wm', 'density'))[-1])
+    y = (top + bottom) // 2
+    shell('input', 'swipe', str((left + right) // 2), str(y), str(right - 16), str(y), '350')
+    # The tile closes after three seconds. A UIAutomator dump can consume that interval.
+    time.sleep(.35)
+    shell('input', 'tap', str(left + round(32 * density / 160)), str(y))
 
 def exact(stream,n):
     data=b''
@@ -144,8 +158,9 @@ class Server(socketserver.ThreadingTCPServer):
 server=Server(('127.0.0.1',8868),Socks)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 subprocess.check_call([adb,'reverse','tcp:8868','tcp:8868'])
-packages=[v.split(':',1)[1].strip() for v in shell('pm','list','packages').splitlines() if v.startswith('package:app.rawline.mobile')]
-assert len(packages)==1
+packages = [line.removeprefix('package:').strip() for line in shell('pm', 'list', 'packages').splitlines()
+            if line.startswith('package:app.rawline.mobile') and not line.strip().endswith('.test')]
+assert len(packages) == 1, f'Expected one Rawline application package, found {packages}'
 package=packages[0]; activity=package+'/app.rawline.mobile.ui.MainActivity'
 (out/'tested-build-run.txt').write_text(os.environ.get('TESTED_BUILD_RUN',''))
 (out/'tested-package.txt').write_text(shell('dumpsys','package',package))
@@ -206,17 +221,15 @@ for cycle in range(2):
     assert reply!=b'\x05\x00', 'VPN exposes an unauthenticated local SOCKS listener'
     (out/f'10-vpn-connected-{cycle}.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
     previous=len(hits)
-    for node in ET.fromstring(xml()).iter('node'):
-        if node.get('text')=='VPN-smoke':
-            a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds'])); y=(b+d)//2
-            shell('input','swipe',str((a+c)//2),str(y),'1000',str(y),'350'); break
-    time.sleep(1); tap('Testing')
+    ping_profile('VPN-smoke')
     for _ in range(30):
         screen=xml()
         assert 'text="Stop"' not in screen and 'text="Latency test"' not in screen, 'Ping opened a testing dialog'
         if len(hits)>previous and profile_latency(): break
         time.sleep(1)
-    else: raise AssertionError('Inline ping result was not displayed')
+    else:
+        (out/'vpn-ping-failed.xml').write_text(screen)
+        raise AssertionError(f'Inline ping result was not displayed after {len(hits) - previous} HTTP requests')
     assert len(hits)>previous, 'Latency test did not send HTTP through the SOCKS fixture'
     assert re.search(r'\d+ ms',xml()), 'Successful latency was not saved in the profile row'
     if cycle==0:
@@ -241,11 +254,6 @@ for cycle in range(2):
     wait_for('Connect or disconnect VPN, Not connected')
 # Independent speedometers accept a second request while the first probe waits.
 probe_gate.clear()
-def ping_profile(name):
-    node=next(n for n in ET.fromstring(xml()).iter('node') if n.get('text')==name)
-    a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds'])); y=(b+d)//2
-    shell('input','swipe',str((a+c)//2),str(y),'1000',str(y),'250')
-    time.sleep(.3);tap('Testing')
 ping_profile('VPN-smoke');ping_profile('VPN-queued')
 waiting_xml=xml()
 (out/'queued-pings.xml').write_text(waiting_xml)
@@ -264,14 +272,7 @@ a,b,c,d=map(int,re.findall(r'\d+',connect_node.attrib['bounds']))
 connect_x,connect_y=(a+c)//2,(b+d)//2
 probe_gate.clear()
 previous = len(hits)
-for node in ET.fromstring(xml()).iter('node'):
-    if node.get('text') == 'VPN-smoke':
-        a,b,c,d = map(int,re.findall(r'\d+',node.attrib['bounds']))
-        y=(b+d)//2
-        shell('input','swipe',str((a+c)//2),str(y),'1000',str(y),'350')
-        break
-time.sleep(1)
-tap('Testing')
+ping_profile('VPN-smoke')
 for _ in range(10):
     if len(hits)>previous: break
     time.sleep(.2)

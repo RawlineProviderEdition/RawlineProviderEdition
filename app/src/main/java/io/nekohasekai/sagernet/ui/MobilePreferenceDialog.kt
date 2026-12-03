@@ -37,6 +37,8 @@ class MobilePreferenceDialog : EditTextPreferenceDialogFragmentCompat() {
                         setOnClickListener { input.text.toString().takeIf(String::isNotBlank)?.let { app.rawline.mobile.SagerNet.trySetPrimaryClip(it) } }
                     },android.widget.LinearLayout.LayoutParams((48*density).toInt(),(48*density).toInt()))
                     parent.addView(row,position,oldParams)
+                    // Moving the editor clears the focus assigned by the preference dialog.
+                    input.requestFocus()
                 }
             }
         }

@@ -349,6 +349,7 @@
     <string name="backup_in_progress">Backup is already in progress</string>
     <string name="restore_in_progress">Restore is already in progress</string>
     <string name="connection_test_timeout">Test timeout (ms)</string>
+    <string name="relay_test_timeout">Relay ping timeout (ms)</string>
     <string name="preview_version_hint">This application is a preview version and may contain many problems. If you do not want to test it, please go to GitHub to download the release version!</string>
     <string name="preview_hint_dont_show_again">Don\'t show again</string>
     <string name="update_dialog_title">New version available</string>
@@ -1381,7 +1382,7 @@
     <string name="autosel_build_limit">Run the best</string>
     <string name="autosel_build_limit_tip">How many profiles are loaded into the running config. The selector switches between these instantly, with no reconnect. Higher costs more memory and startup time.</string>
     <string name="autosel_pool_cap">Rank at most</string>
-    <string name="autosel_pool_cap_tip">Hard ceiling on how many profiles are measured and kept in the ranked list. When every running profile dies, replacements are taken from this list.</string>
+    <string name="autosel_pool_cap_tip">Maximum number of profiles in the ranked list. Enter 0 to include all eligible profiles.</string>
     <string name="autosel_result_validity">Trust results for</string>
     <string name="autosel_result_validity_tip">URL test results this recent are reused instead of being measured again — including tests you ran yourself on the group, so starting the selector right after one does not repeat the work. Older results are treated as if the profile had never been tested. Set to zero to always run a fresh test.</string>
     <string name="autosel_always_retest">Always re-test</string>
@@ -1789,7 +1790,10 @@
     <!-- Notification -->
     <string name="notification_next">Next</string>
     <string name="notification_previous">Previous</string>
-    <string name="notification_switch">Switch…</string>
+    <string name="notification_switch">Switch</string>
+    <string name="notification_ping">Ping</string>
+    <string name="notification_ping_unavailable">Ping unavailable</string>
+    <string name="notification_latency">%1$d ms</string>
     <string name="notification_switching">Switching…</string>
     <string name="notification_actions">Notification buttons</string>
     <string name="notification_actions_too_many">Choose at most 3 buttons</string>
@@ -2533,6 +2537,7 @@
     <string name="validation_wg_peers">Only the first of the %1$s peers is used.</string>
     <string name="validation_wg_address_required">At least one local address is required, for example 10.0.0.2/32.</string>
     <string name="validation_oc_server_path_query">Remove the part from ? or #; the server takes only a path such as /vpn.</string>
+    <string name="validation_oc_server_url">Enter a valid HTTPS server URL.</string>
     <string name="validation_oc_server_path_percent" formatted="false">A % must start an escape such as %20.</string>
     <string name="validation_oc_mtu_floor">The core raises values below 576 to 576.</string>
     <string name="validation_oc_fingerprint_colons">Write the fingerprint without colons between the bytes, or as sha1:, sha256: or pin-sha256:.</string>
@@ -2929,11 +2934,11 @@
     <string name="service_check_summary_results">results in each profile\'s menu</string>
     <string name="service_check_summary_none">none checked</string>
     <string name="service_status_available">Available</string>
-    <string name="service_status_partial">Partial</string>
-    <string name="service_status_restricted">Restricted</string>
-    <string name="service_status_blocked">Blocked</string>
-    <string name="service_status_unknown">Unknown</string>
-    <string name="service_status_failed">Failed</string>
+    <string name="service_status_partial">Partially available</string>
+    <string name="service_status_restricted">Access restricted</string>
+    <string name="service_status_blocked">Access denied</string>
+    <string name="service_status_unknown">Inconclusive result</string>
+    <string name="service_status_failed">Check error</string>
     <string name="service_check_ip" translatable="false">IP</string>
     <string name="service_ip_datacenter">Datacenter IP</string>
     <string name="service_ip_mobile">Mobile IP</string>
@@ -2986,4 +2991,15 @@
     <string name="validation_chain_selector_twice">A chain can hold only one auto selector.</string>
     <string name="validation_chain_selector_custom">An auto selector cannot share a chain with a custom config.</string>
     <string name="autosel_notice_exhausted_upstream">Every running profile stopped working through the hops in front of it — rebuilding with the next candidates.</string>
+    <string name="connections_empty">No active connections</string>
+    <string name="connections_stopped">Connect to a profile to see its connections.</string>
+    <string name="connections_unavailable">Connection data is unavailable</string>
+    <string name="connections_unknown_app">Unknown application</string>
+    <string name="service_status_dns_failure">DNS resolution failed</string>
+    <string name="service_status_tls_failure">TLS handshake failed</string>
+    <string name="service_status_interrupted">Connection interrupted</string>
+    <string name="service_status_short_body">Transfer interrupted after 16–20 KiB</string>
+    <string name="service_status_filter_pattern">Signs of traffic filtering (DPI)</string>
+    <string name="service_note_repeated_transfer">1 KiB control passed. Two larger replies stopped after %1$s and %2$s bytes.</string>
+    <string name="service_note_short_transfer">Received %1$s of %2$s bytes.</string>
 </resources>

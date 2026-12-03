@@ -46,7 +46,8 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         val text=link.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1);val hash=text.lastIndexOf('#')
         if(question<1 || at<=question || hash<=at) return false
         val dollar=text.indexOf('$',hash+1)
-        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question),"room" to LinkCodec.decodeFully(text.substring(at+1,hash)),
+        val room = text.substring(at + 1, hash)
+        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question),"room" to if (room.startsWith("https://")) room else LinkCodec.decodeFully(room),
             "key" to text.substring(hash+1,if(dollar<0) text.length else dollar),"name" to if(dollar<0) "" else LinkCodec.decodeFully(text.substring(dollar+1)))
         var spec=text.substring(question+1,at);val bracket=spec.indexOf('<')
         if(bracket>=0) {
@@ -65,7 +66,9 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         var spec=data.string("transport")
         val options=data.obj("options")
         if(options.isNotEmpty()) spec+="<"+options.sortedKeys().joinToString("&") { it+"="+LinkCodec.percentEncodeAll(options[it].toString()) }+">"
-        return "olcrtc://"+data.string("provider")+"?"+spec+"@"+LinkCodec.percentEncodeAll(data.string("room"))+"#"+data.string("key")+if(name.isEmpty()) "" else "$"+LinkCodec.percentEncodeAll(name)
+        val room = data.string("room")
+        val linkRoom = if (room.startsWith("https://")) room else LinkCodec.percentEncodeAll(room)
+        return "olcrtc://"+data.string("provider")+"?"+spec+"@"+linkRoom+"#"+data.string("key")+if(name.isEmpty()) "" else "$"+LinkCodec.percentEncodeAll(name)
     }
     override fun build(ctx:BuildContext)=BuildResult(JsonObject(),"olcRTC requires a prepared native transport bridge")
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials)=exportToJson().also {

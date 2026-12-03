@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +17,7 @@ import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.outbound.types.Socks
 import app.rawline.mobile.ui.MainActivity
+import app.rawline.mobile.ui.RouteLabel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +63,7 @@ class LargeSubscriptionUiRegressionTest {
             })
         }
         val ids = SagerDatabase.proxyDao.insert(profiles)
+        val routingLabel = RouteLabel.of(context, group, profiles.first())
         val previousGroup = GroupRepo.currentId()
         GroupRepo.setCurrent(group.id)
         var activity: MainActivity? = null
@@ -72,18 +75,45 @@ class LargeSubscriptionUiRegressionTest {
             fun fixtureRows() = texts().filter { it.text.toString().startsWith("large-sub-fixture-") }
             await { ui { fixtureRows().isNotEmpty() } }
             ui { assertTrue("Expanded groups must bound the number of inflated server rows", fixtureRows().size <= 101) }
+            await { ui { texts().any { it.isShown && it.text.toString() == routingLabel } } }
+            ui {
+                val route = texts().single { it.isShown && it.text.toString() == routingLabel }
+                val title = descendants(route.parent as ViewGroup).filterIsInstance<TextView>()
+                    .single { it.text.toString() == group.displayName() }
+                fun start(view: View): Int {
+                    val position = IntArray(2)
+                    view.getLocationOnScreen(position)
+                    return position[0] + if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.width else 0
+                }
+                assertEquals("Routing control must start at the subscription title", start(title), start(route))
+                assertTrue(route.isClickable)
+                assertNotNull(route.compoundDrawablesRelative[0])
+            }
             screenshot("large-subscription-expanded.png")
             ui { texts().single { it.text.toString() == context.getString(R.string.dashboard_next_servers) }.performClick() }
             await { ui { fixtureRows().any { it.text.toString() == "large-sub-fixture-101" } } }
             ui { assertTrue("Changing pages must replace, rather than accumulate server views", fixtureRows().size <= 101) }
+            fun profileScroll(): ScrollView = generateSequence(fixtureRows().first().parent) { it.parent }
+                .filterIsInstance<ScrollView>().first()
+            await { ui { profileScroll().canScrollVertically(1) } }
+            val position = ui {
+                val scroll = profileScroll()
+                scroll.scrollTo(0, scroll.height)
+                scroll.scrollY.also { assertTrue("Fixture must scroll down", it > 0) }
+            }
             // Each write invalidates Room while the screen is visible, like arriving latency results.
-            repeat(40) { index ->
+            repeat(40) { iteration ->
+                val index = 100 + iteration
                 SagerDatabase.proxyDao.updateLatency(ids[index], index + 20, 1L, null)
                 val heartbeat = CountDownLatch(1)
                 Handler(Looper.getMainLooper()).post { heartbeat.countDown() }
                 assertTrue("Latency refresh blocked Android's main thread", heartbeat.await(4, TimeUnit.SECONDS))
             }
-            ui { assertTrue("Latency refresh must keep the rendered page bounded", fixtureRows().size <= 101) }
+            instrumentation.waitForIdleSync()
+            ui {
+                assertTrue("Latency refresh must keep the rendered page bounded", fixtureRows().size <= 101)
+                assertEquals("Latency refresh must preserve scroll position", position, profileScroll().scrollY)
+            }
             assertEquals(2200, SagerDatabase.proxyDao.getByGroup(group.id).size)
         } finally {
             activity?.let { ui { it.finish() } }

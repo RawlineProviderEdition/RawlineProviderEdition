@@ -14,9 +14,9 @@ out.mkdir(exist_ok=True)
 def shell(*args):
     return subprocess.check_output([adb, 'shell', *args], text=True)
 
-def capture(name):
+def capture(name, settle=2):
     print(f'Capturing screen: {name}', flush=True)
-    time.sleep(2)
+    time.sleep(settle)
     (out / f'{name}.png').write_bytes(subprocess.check_output([adb, 'exec-out', 'screencap', '-p']))
 
 def screen_xml():
@@ -43,10 +43,11 @@ def scroll_to_text(label):
             time.sleep(.4)
     return screen_xml()
 
-def tap_text(text):
+def tap_text(text, *, first=False):
     xml = scroll_to_text(text)
     (out / 'last-screen.xml').write_text(xml)
-    for node in reversed(list(ET.fromstring(xml).iter('node'))):
+    nodes = list(ET.fromstring(xml).iter('node'))
+    for node in nodes if first else reversed(nodes):
         if node.get('text') == text or node.get('content-desc') == text:
             x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.attrib['bounds']))
             shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
@@ -84,12 +85,6 @@ def confirm_import_group(new=False):
     capture('38-create-group')
     tap_text('Apply')
     time.sleep(2)
-
-def choose_accent(label):
-    titles=[n for n in ET.fromstring(screen_xml()).iter('node') if n.get('text')=='Color']
-    a,b,c,d=map(int,re.findall(r'\d+',titles[-1].attrib['bounds']))
-    shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
-    tap_text(label);time.sleep(3)
 
 packages = [line.removeprefix('package:').strip() for line in shell('pm', 'list', 'packages').splitlines()
             if line.startswith('package:app.rawline.mobile')]
@@ -187,6 +182,8 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type','text/plain')
         self.send_header('Subscription-Userinfo','upload=524288; download=1048576; total=10485760; expire=2000000000')
+        if self.path.startswith('/demo'):
+            self.send_header('Announce', 'Demo subscription description')
         self.end_headers();self.wfile.write(body)
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(('127.0.0.1',8866),Fixture)
@@ -203,13 +200,32 @@ for attempt in range(15):
     time.sleep(1)
 assert 'Subscription-Finland' in xml,'Subscription was not added to the dashboard'
 capture('06-subscription-expanded')
-tap_text('Demo subscription');capture('07-subscription-collapsed')
-assert 'Subscription-Finland' not in screen_xml(),'Collapse did not hide subscription profiles'
+subscription_tree = ET.fromstring(screen_xml())
+parents = {child: parent for parent in subscription_tree.iter('node') for child in parent}
+routing = next(node for node in parents if node.get('content-desc', '').startswith('Routing:'))
+header = parents[routing]
+title = next(node for node in header.iter('node') if node.get('text') == 'Demo subscription')
+routing_start = int(re.findall(r'\d+', routing.attrib['bounds'])[0])
+title_start = int(re.findall(r'\d+', title.attrib['bounds'])[0])
+assert routing_start == title_start, f'Routing starts at {routing_start}, subscription title at {title_start}'
 tap_text('Demo subscription')
+assert 'Subscription-Finland' in screen_xml(), 'Tapping the subscription title hid its profiles'
+tap_text('Demo subscription', first=True)
+tap_text('Server list')
+assert 'Finland-demo' in scroll_to_text('Finland-demo'), 'Standalone group did not open'
+assert 'Demo subscription description' not in screen_xml(), 'Description from the previous group remained visible'
+tap_text('Server list', first=True)
+tap_text('Demo subscription')
+assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
 
-def profile_bounds(label):
-    for node in ET.fromstring(scroll_to_text(label)).iter('node'):
+def profile_bounds(label, tile=False):
+    root = ET.fromstring(scroll_to_text(label))
+    for node in root.iter('node'):
         if node.get('text')==label:
+            if tile:
+                parents = {child: parent for parent in root.iter('node') for child in parent}
+                while node.get('class') != 'android.widget.FrameLayout':
+                    node = parents[node]
             return list(map(int,re.findall(r'\d+',node.attrib['bounds'])))
     raise RuntimeError('Swipe fixture profile missing')
 
@@ -231,11 +247,20 @@ def subscription_more(label):
     more=min(choices,key=lambda n:abs(sum(list(map(int,re.findall(r'\d+',n.attrib['bounds'])))[1::2])//2-center))
     a,b,c,d=map(int,re.findall(r'\d+',more.attrib['bounds']))
     shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
-bounds=profile_bounds('Finland-demo');x1,y1,x2,y2=bounds;y=(y1+y2)//2
+# Creating a subscription selects it in the dashboard.
+swipe_fixture='Subscription-Finland'
+bounds=profile_bounds(swipe_fixture);x1,y1,x2,y2=bounds;y=(y1+y2)//2
+tile_left, _, _, _ = profile_bounds(swipe_fixture, tile=True)
+# The third swipe action is Share. Tap before the production three-second auto-close;
+# UIAutomator can spend most of that time waiting for a stable accessibility tree.
+density = int(re.findall(r'\d+', shell('wm', 'density'))[-1])
+action_width = 64 * density / 160
+share_x = tile_left + round(2.5 * action_width)
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
-capture('08-profile-swipe-actions')
-tap_text('Share profile')
+capture('08-profile-swipe-actions', settle=.25)
+shell('input', 'tap', str(share_x), str(y))
 share=screen_xml()
+(out / 'share-choices.xml').write_text(share)
 assert 'content-desc="URL"' in share and 'content-desc="JSON"' in share and 'QR code' in share,'The three share options are missing'
 capture('11-profile-share');tap_text('URL');time.sleep(1)
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
@@ -244,51 +269,43 @@ shell('input','swipe',str(x2-40),str(y),str(x1+20),str(y),'350')
 capture('09-profile-swipe-delete')
 shell('input','tap',str((x1+x2)//2),str(y))
 time.sleep(1)
-assert profile_bounds('Finland-demo')==bounds,'Tap did not restore the profile after a left swipe'
+assert profile_bounds(swipe_fixture)==bounds,'Tap did not restore the profile after a left swipe'
 shell('input','swipe',str((x1+x2)//2),str(y),str(x2+140),str(y),'350')
 time.sleep(1)
 shell('input','tap',str((x1+x2)//2+200),str(y))
 time.sleep(1)
-assert profile_bounds('Finland-demo')==bounds,'Tap did not restore the profile after a right swipe'
+assert profile_bounds(swipe_fixture)==bounds,'Tap did not restore the profile after a right swipe'
 capture('12-profile-restored')
-edit_profile('Finland-demo')
+edit_profile(swipe_fixture)
 time.sleep(2)
 assert 'SocksSettingsActivity' in shell('dumpsys','activity','activities'),'Edit action did not open the profile editor'
 capture('13-profile-editor');shell('input','keyevent','4');time.sleep(2)
 tap_text('Demo subscription')
 subscription_more('Demo subscription')
-assert 'Pin' in screen_xml() and 'Edit' in screen_xml(),'Subscription actions were not shown in the bottom sheet'
+menu = screen_xml()
+(out / 'subscription-menu.xml').write_text(menu)
+assert 'Latency test' in menu and 'Settings' in menu, 'Subscription actions were not shown in the bottom sheet'
 capture('14-subscription-menu');tap_text('Pin')
 assert 'Demo subscription' in screen_xml(),'Pinned subscription disappeared'
-subscription_more('Demo subscription');tap_text('Edit')
+subscription_more('Demo subscription');tap_text('Settings')
 assert 'http://127.0.0.1:8866/demo' in screen_xml(),'Editor did not open the selected subscription'
 capture('15-subscription-editor');shell('input','keyevent','4');time.sleep(2)
-tap_text('Settings');tap_text('Appearance');capture('16-appearance-gray')
-choose_accent('Purple');capture('22-settings-purple');choose_accent('Cyan')
-tap_text('Seasonal decoration');tap_text('Winter')
-time.sleep(3)
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2)
-capture('17-home-newyear')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Light')
-time.sleep(4);capture('18-settings-white')
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2);capture('19-home-white')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Dark')
-time.sleep(4);tap_text('Theme');tap_text('OLED');time.sleep(4);capture('20-settings-oled')
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2);capture('21-home-oled')
-tap_text('Settings');tap_text('Appearance');tap_text('Theme');tap_text('Dark');time.sleep(3)
-choose_accent('White');capture('23-settings-white-theme');choose_accent('Cyan')
-tap_text('Seasonal decoration');tap_text('Autumn');time.sleep(3)
-shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(2)
-# Every group, including the last subscription, can be removed without confirmation.
-for attempt in range(10):
-    nodes=list(ET.fromstring(screen_xml()).iter('node'))
-    more=next((n for n in nodes if n.get('content-desc')=='More actions'),None)
-    if more is None: break
-    a,b,c,d=map(int,re.findall(r'\d+',more.attrib['bounds']))
-    shell('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
-    tap_text('Delete')
-    time.sleep(2)
-assert 'More actions' not in screen_xml(),'Deleting the last subscription left a group behind'
+tap_text('Settings');tap_text('Appearance')
+for label, name in (
+    ('Rawline Grey', 'grey'), ('Rawline White', 'white'),
+    ('Rawline Pastel Dark', 'pastel-dark'), ('Rawline Pastel Light', 'pastel-light'),
+    ('Rawline OLED', 'oled'),
+):
+    tap_text('Theme');tap_text(label)
+    capture('appearance-' + name)
+shell('input','keyevent','4');time.sleep(.3)
+shell('input','keyevent','4');time.sleep(2)
+capture('21-home-oled')
+# Removing a subscription leaves the standalone group available for later imports.
+subscription_more('Demo subscription')
+tap_text('Delete')
+assert 'Demo subscription' not in screen_xml(), 'The deleted subscription is still selected'
+assert 'Subscription-Finland' not in screen_xml(), 'Profiles from the deleted subscription are still visible'
 capture('24-home-all-deleted')
 # Native editors use desktop field slots; these documentation-address fixtures never connect.
 from urllib.parse import urlencode, quote
@@ -320,10 +337,23 @@ for index,(name,link,slots) in enumerate(native_links):
         node=next(n for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
         a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds']))
         shell('input','tap',str((a+c)//2),str((b+d)//2));shell('input','keyevent','123');shell('input','text','x');tap_text('OK')
+    draft = screen_xml()
+    (out / f'editor-with-draft-{slots}.xml').write_text(draft)
+    assert any(n.get('resource-id', '').endswith(':id/action_apply') for n in ET.fromstring(draft).iter('node')), 'Editing did not enable Apply'
+    capture('35-editor-with-draft-'+str(slots))
     shell('input','keyevent','4');time.sleep(1)
-    dialog=screen_xml()
-    assert 'Save' in dialog and 'Discard' in dialog and 'Cancel' in dialog,'Unsaved dialog actions missing'
-    capture('35-unsaved-dialog-'+str(slots));tap_text('Discard')
+    if 'NativeTransportSettingsActivity' in shell('dumpsys','activity','top'):
+        shell('input','keyevent','4');time.sleep(1)
+    edit_profile(name)
+    if slots:
+        tap_text('Хэш VK 1')
+        saved = next(n.get('text') for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
+        assert saved == 'test_hash_123456789_1', 'Back saved a draft without Apply'
+        tap_text('Cancel')
+    else:
+        value = screen_xml()
+        assert 'Use VPN server DNS' in value and any(n.get('checked')=='true' for n in ET.fromstring(value).iter('node')), 'Back saved the changed SSTP checkbox'
+    shell('input','keyevent','4');time.sleep(1)
 
 # A long controlled list must retain its position on selection and return from settings.
 shell('am','start','-n',activity,'-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','http://127.0.0.1:8866/scroll#Scroll%20fixture')
@@ -340,5 +370,5 @@ capture('37-home-compact-scrolled')
 tap_text('Settings');shell('input','keyevent','4');time.sleep(2)
 assert abs(named_bounds(screen_xml(),'ScrollTest-16')[1]-b)<=3,'Return from settings reset list scroll'
 print('PASS: profile selection and settings return retain scrolled list position',flush=True)
-(out/'ui-actions-result.txt').write_text('PASS: confirmed group selection and named subscription creation; standalone profiles in Server list; URL, QR and JSON sharing; country flags; profile swipe reset in both directions; profile editor; subscription bottom sheet, pin and edit; gray, white, OLED and seasonal preferences.\n')
+(out/'ui-actions-result.txt').write_text('PASS: confirmed group selection and named subscription creation; standalone profiles in Server list; URL, QR and JSON sharing; country flags; profile swipe reset in both directions; profile editor; subscription actions; all five Rawline themes.\n')
 server.shutdown()

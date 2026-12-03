@@ -234,7 +234,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         }
 
         var ordered = orderMembers(members, selector.pool, selector, tracked, now)
-        plan.truncated = ordered.size > selector.poolCap
+        plan.truncated = selector.poolCap > 0 && ordered.size > selector.poolCap
         if (selector.prioritized()) {
             // The core reads this order as its ranking prior, and capByTier keeps it.
             val noTier = selector.tiers.size
@@ -253,7 +253,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
                 } ?: noTier
             }
             ordered = ordered.sortedBy { plan.tierOf[it] ?: noTier }
-            ordered = capByTier(ordered, selector.poolCap, plan.tierOf, noTier)
+            if (plan.truncated) ordered = capByTier(ordered, selector.poolCap, plan.tierOf, noTier)
             plan.pool = ordered
             plan.build = capByTier(ordered, selector.buildLimit, plan.tierOf, noTier)
         } else {
@@ -322,7 +322,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         val now = clock()
         val eligible = eligibleMembers(selectorId, selector, tracked, now, null)
         var members = sortByLatency(eligible, selector, tracked.byId, now, untrusted.toHashSet())
-        if (members.size > selector.poolCap) members = members.take(selector.poolCap)
+        if (selector.poolCap > 0 && members.size > selector.poolCap) members = members.take(selector.poolCap)
         selector.pool = members.toMutableList()
         selector.poolRankedAt = clock()
         return members

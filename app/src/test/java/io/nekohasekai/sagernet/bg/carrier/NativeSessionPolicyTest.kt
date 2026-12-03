@@ -1,5 +1,6 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.outbound.types.Mrtt
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,6 +57,23 @@ class NativeSessionPolicyTest {
             if(kind==CarrierKind.CSQTT) assertFalse(NativeSessionPolicy.sharesRemoteSession(kind,active,kind,changed.replace("shared","different")))
         }
         assertFalse(NativeSessionPolicy.sharesRemoteSession(CarrierKind.CSQTT,"{}",CarrierKind.CSQTT,"{}"))
+    }
+
+    @Test fun mrttProbeAndVpnUseTheSameServerEpoch() {
+        val kind = CarrierKind.MRTT
+        val active = """{"peer":"Server.example:46000","password":"shared","device_id":"phone"}"""
+        val same = active.replace("Server.example:46000", "server.example:46001")
+        val profile = Mrtt().apply { server = "Server.example"; password = "shared"; deviceId = "phone" }
+        val key = profile.probeSessionKey()
+        profile.server = "server.example"
+        profile.serverPort = 46001
+        assertEquals(key, profile.probeSessionKey())
+        assertTrue(NativeSessionPolicy.sharesRemoteSession(kind, active, kind, same))
+        assertFalse(NativeSessionPolicy.sharesRemoteSession(kind, active, kind, same.replace("phone", "tablet")))
+        assertFalse(NativeSessionPolicy.sharesRemoteSession(kind, active, kind, same.replace("shared", "other")))
+        assertFalse(NativeSessionPolicy.sharesRemoteSession(kind, active, kind, same.replace("server.example", "other.example")))
+        profile.password = "other"
+        assertNotEquals(key, profile.probeSessionKey())
     }
 
     @Test fun wdttPlusProbeAndVpnCannotReplaceTheSameRemoteDevice() {

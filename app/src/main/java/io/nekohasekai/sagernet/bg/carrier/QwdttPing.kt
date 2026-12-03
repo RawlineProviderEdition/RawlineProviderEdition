@@ -27,13 +27,6 @@ object QwdttPing {
     /** The client's log line once VK gave credentials: the handshake budget starts there. */
     private fun authorized(line: String) = line.contains("[VK Auth] Success") || line.contains("[VK Auth] Using cached credentials")
 
-    /** Where the app's carrier and test code is blocked right now, for a ping that overran its deadline. */
-    fun stuckThreads(): String = Thread.getAllStackTraces().entries
-        .filter { (_, stack) -> stack.any { it.className.startsWith("app.rawline.mobile.bg.") } }
-        .joinToString(" | ") { (thread, stack) ->
-            thread.name + " " + thread.state + ": " + stack.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName }
-        }
-
     suspend fun measure(profileId: Long, profile: NativeCarrier, authBudgetMs: Long, handshakeMs: Long): Outcome = withContext(Dispatchers.IO) {
         val authDeadline = System.nanoTime() + authBudgetMs * 1_000_000
         // Automatic hashes come from VK over blocking calls: a stop interrupts them, the VK budget bounds them,

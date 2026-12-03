@@ -5,6 +5,7 @@ import app.rawline.mobile.outbound.json.*
 import app.rawline.mobile.outbound.link.*
 import app.rawline.mobile.bg.carrier.CarrierKind
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
+import app.rawline.mobile.bg.carrier.mrttSessionKey
 import java.util.UUID
 
 /** Desktop qwdtt.cpp configuration, without persisted runtime ports or bridge secrets. */
@@ -46,12 +47,13 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
     var wdttLink=false
     var wdttWgPort=56001
     var wdttLocalPort=9000
-    /** Same remote endpoint as privateConfig/CarrierPool, including RAW's separate port. */
     /** The VK calls this profile joins; null with automatic hashes, which come from the account per launch. */
     internal fun vkCallKey()=hashes.sorted().takeIf { hashSource!="auto" && hashSource!="auto_js" && it.isNotEmpty() }
-    internal fun probeSessionKey()=listOf(type,server,
-        (if(carrierKind==CarrierKind.QWDTT && mode=="raw") rawPort else serverPort).toString(),
-        if(carrierKind==CarrierKind.CSQTT) password else deviceId)
+    internal fun probeSessionKey() =
+        if (carrierKind == CarrierKind.MRTT) mrttSessionKey(server, password, deviceId)
+        else listOf(type, server,
+            (if (carrierKind == CarrierKind.QWDTT && mode == "raw") rawPort else serverPort).toString(),
+            if (carrierKind == CarrierKind.CSQTT) password else deviceId)
     override fun displayType()=(if(wdttLink) "WDTT" else "qWDTT")+if(mode == "wg") " (WG)" else " (RAW)"
     override fun parseFromJson(obj:JsonObject):Boolean {
         if(obj.string("type") !in listOf("qwdtt","wdtt")) return false

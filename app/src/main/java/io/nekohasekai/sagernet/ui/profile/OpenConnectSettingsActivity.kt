@@ -43,6 +43,11 @@ class OpenConnectSettingsActivity : BindingSettingsActivity<OpenConnect>() {
 
     /** edit_openconnect.cpp bindValidation: everything else it binds is checked by OpenConnect.validate. */
     override fun ValidationForm.bindValidation() {
+        addRule(listOf("server")) {
+            val address = DataStore.profileCacheStore.getString("server").orEmpty()
+            if ("://" !in address || OpenConnect().setServerUrl(address)) ""
+            else getString(R.string.validation_oc_server_url)
+        }
         bind("mtu", Validation.Rules.int(0, 65535))
         // The reported OS is set in Raw JSON, so the protocol row says why the pair fails.
         addRule(listOf("flavor")) {
@@ -51,6 +56,10 @@ class OpenConnectSettingsActivity : BindingSettingsActivity<OpenConnect>() {
             if (OpenConnectChecks.openConnectReportedOs(flavor, os).isEmpty()) ""
             else getString(R.string.validation_oc_flavor_reported_os, os)
         }
+    }
+
+    override fun OpenConnect.readUnboundFromCache() {
+        if ("://" in server) setServerUrl(server)
     }
 
 }

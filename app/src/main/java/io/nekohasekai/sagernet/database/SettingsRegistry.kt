@@ -283,6 +283,7 @@ object SettingsRegistry {
 
     @JvmField val TEST_URL = string("test_url", "https://www.google.com/generate_204") { it.isNotBlank() }
     @JvmField val URL_TEST_TIMEOUT_MS = int("url_test_timeout_ms", 5000) { it > 0 }
+    @JvmField val RELAY_TEST_TIMEOUT_MS = int("relay_test_timeout_ms", 10000) { it in 100..60000 }
     @JvmField val TEST_CONCURRENT = int("test_concurrent", 32) { it > 0 }
     @JvmField val DIRECT_TEST_URL = string("direct_test_url", "")
     /** The exit country of the running connection (widget/ExitIp.kt); off never asks a lookup service on its own. */

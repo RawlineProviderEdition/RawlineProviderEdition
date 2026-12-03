@@ -129,6 +129,22 @@ class RemoteLanAndSharingTest {
         val tun=config.array("inbounds").filterIsInstance<JsonObject>().first { it.string("type")=="tun" }
         assertFalse(tun.array("route_exclude_address").contains("192.168.0.0/16"))
         assertTrue(tun.array("route_exclude_address").contains("192.168.31.0/24"))
+        val overlapping = ConfigGenerator(ProfileProvider { profile }, GeneratorSettings(vpnMode = true,
+            bypassLan = false, localLanCidrs = listOf("192.168.31.0/24"))).build(1)
+        assertNull(overlapping.error)
+        val overlappingTun = JsonInput.parseObject(overlapping.coreConfig).array("inbounds")
+            .filterIsInstance<JsonObject>().first { it.string("type") == "tun" }
+        assertFalse(overlappingTun.array("route_exclude_address").contains("192.168.31.0/24"))
+    }
+    @Test fun openConnectPreservesTheEscapedHttpsPath() {
+        val profile = OpenConnect()
+        assertTrue(profile.setServerUrl("https://vpn.example.org:444/team%2Fbranch/%3F"))
+        val expected = "vpn.example.org:444/team%2Fbranch/%3F"
+        assertEquals(expected, profile.build(BuildContext()).json.string("server"))
+        val restored = OpenConnect()
+        assertTrue(restored.parseFromJson(profile.exportToJson()))
+        assertEquals(expected, restored.composeServer())
+        assertFalse(profile.setServerUrl("https://vpn.example.org/group?unexpected=1"))
     }
     @Test fun explicitUserLanRoutePrecedesServerPreference() {
         val profile=OpenConnect().apply { server="vpn.example.org" }

@@ -16,4 +16,12 @@ class OlcRtcLinkTest {
         assertTrue(profile.parseFromLink("olcrtc://jitsi?videochannel<video-w=1080&video-h=1080&video-fps=30&video-bitrate=900&video-hw=none&video-codec=qrcode>@https://meet.example.org/room#" + "a".repeat(64)))
         assertFalse(profile.exportToJson().obj("options").contains("video-bitrate"))
     }
+
+    @Test fun legacyEscapedRoomExportsUsingTheOriginalLinkFormat() {
+        val profile = OlcRtc()
+        val prefix = "olcrtc://jitsi?datachannel@"
+        val tail = "#" + "a".repeat(64)
+        assertTrue(profile.parseFromLink(prefix + "https%3A%2F%2Fmeet.example.org%2Froom" + tail))
+        assertEquals(prefix + "https://meet.example.org/room" + tail, profile.exportToLink())
+    }
 }

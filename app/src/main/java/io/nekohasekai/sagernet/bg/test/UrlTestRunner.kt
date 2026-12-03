@@ -4,9 +4,9 @@ import app.rawline.mobile.bg.CoreRuntime
 import app.rawline.mobile.bg.proto.CoreConfig
 import app.rawline.mobile.bg.proto.exitsThroughVpn
 import app.rawline.mobile.database.ProfileManager
+import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.ktx.readableMessage
-import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.bg.carrier.NativeCarrier
 import app.rawline.mobile.bg.carrier.QwdttPing
@@ -36,14 +36,24 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         launch { super.run(regular) }
         launch {
             runIndependentProbes(vk,MAX_PARALLEL_PROBES,{ session.cancelled },{ (it.outbound as? Qwdtt)?.probeSessionKey() },{ (it.outbound as? Qwdtt)?.vkCallKey() }) { profile ->
-                if(profile.type=="qwdtt") report(listOf(ping(profile))) else super.run(listOf(profile))
+                if(profile.type=="qwdtt") report(listOf(ping(profile))) else runRelay(profile)
             }
         }
         // Each carrier gets its own HTTP probe: one slow start cannot stall a batch,
         // and one unreachable room cannot fail the shared box of its neighbours.
         runIndependentProbes(native,MAX_PARALLEL_PROBES,{ session.cancelled }) { profile ->
-            super.run(listOf(profile))
+            runRelay(profile)
         }
+    }
+
+    private val relayTimeoutMs = DataStore.relayTestTimeoutMs.toLong()
+
+    private suspend fun runRelay(profile: ProxyEntity) {
+        val completed = withTimeoutOrNull(relayTimeoutMs) {
+            super.run(listOf(profile))
+            true
+        }
+        if (completed == null) report(listOf(ProbeResult(profile.id, error = "Relay test timed out")))
     }
 
     override suspend fun measure(probe: TestProbe, batch: List<ProxyEntity>, emit: (ProbeResult) -> Unit) {
@@ -70,7 +80,7 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         val request = probe.request().apply {
             url = session.options.url
             // As on the desktop: the configured timeout, and the core gives the unmeasured first request 5 s more for the tunnel.
-            timeoutMs = session.options.timeoutMs
+            timeoutMs = if (probe.carrierPlans.isNotEmpty()) relayTimeoutMs.toInt() else session.options.timeoutMs
             maxConcurrency = session.options.concurrency
         }
         // The probe box closes with the test, so the verdict is asked for up front (TestRunner.cpp:171-176).
@@ -84,15 +94,12 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     /** qWDTT is measured by its own TURN/DTLS handshake, like the original app and the desktop client. */
     private suspend fun ping(profile: ProxyEntity): ProbeResult {
         if (session.cancelled) return ProbeResult(profile.id, error = ERROR_ABORTED, measured = false)
-        // As on the desktop: VK access has its own budget, the TURN/DTLS handshake the test timeout but at least 15 s.
-        val handshake = QWDTT_HANDSHAKE_MS.coerceAtLeast(session.options.timeoutMs.toLong())
         // Detached so that a ping stuck in a blocking call cannot hold its probe slot past the deadline.
-        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, QWDTT_AUTH_BUDGET_MS, handshake) }
+        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, relayTimeoutMs, relayTimeoutMs) }
         val outcome = try {
-            withTimeoutOrNull(QWDTT_AUTH_BUDGET_MS + handshake + PING_OVERRUN_MS) { attempt.await() } ?: run {
-                Logs.w("qWDTT ping of profile ${profile.id} overran its deadline: ${QwdttPing.stuckThreads()}")
+            withTimeoutOrNull(relayTimeoutMs) { attempt.await() } ?: run {
                 attempt.cancel()
-                QwdttPing.Outcome(0, "HTTP test timed out")
+                QwdttPing.Outcome(0, "Relay test timed out")
             }
         } catch (e: CancellationException) {
             attempt.cancel()
@@ -119,18 +126,17 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         val request = TestRequest().apply {
             testCurrent = true
             url = session.options.url
-            timeoutMs = session.options.timeoutMs
+            timeoutMs = if (nativeCurrent) relayTimeoutMs.toInt() else session.options.timeoutMs
             maxConcurrency = 1
             if (exitsThroughVpn(ProfileManager.getProfile(running.profileId))) addVPNEndpointTag(CoreConfig.TAG_PROXY)
         }
         // The last emitted result wins: the verdict comes after the failure it replaces.
         val result = AtomicReference(ProbeResult(running.profileId, error = ERROR_NO_RESULT))
         try {
-            // Sessions never overlap, so only the stats bar's test can report this tag meanwhile.
-            TestTags.holding(listOf(TestTags.CURRENT)) {
+            suspend fun measureCurrent() = TestTags.holding(listOf(TestTags.CURRENT)) {
                 // Match the desktop native-current path: warm one HTTP connection,
                 // then report the second request. Neither request reauthorizes VK.
-                if(nativeCurrent) {
+                if (nativeCurrent) {
                     awaitScopedUrlProbe(urlProbeBudgetMs(1, 1, request.timeoutMs)) { done ->
                         val task = Mobile.startScopedURLTest(running.instance,CoreRuntime.platform,request,
                             Handler({ running.profileId },result::set,done))
@@ -146,6 +152,10 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
                     AutoCloseable { task.cancel() }
                 }
             }
+            if (nativeCurrent) {
+                val completed = withTimeoutOrNull(relayTimeoutMs) { measureCurrent(); true }
+                if (completed == null) result.set(ProbeResult(running.profileId, error = "Relay test timed out"))
+            } else measureCurrent()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -192,14 +202,6 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         /** Profiles backed by a native client process instead of a sing-box outbound. */
         val NATIVE_TYPES = listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn","openflux","openfluxkey","olcrtc","dnstt","vaydns","slipstream","masterdns","cottendns","soar","s3bypass","aivpn","sstp")
 
-        /** VK access for a ping: hashes, credentials and an automatic check (the desktop's desktopPingAuthBudget). */
-        const val QWDTT_AUTH_BUDGET_MS = 90_000L
-
-        /** The TURN allocation and DTLS handshake once credentials are there, as the original app allows. */
-        const val QWDTT_HANDSHAKE_MS = 15_000L
-
-        /** Grace past a ping's own deadline before its result is given up on. */
-        private const val PING_OVERRUN_MS = 15_000L
         private val PING_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     }
 }

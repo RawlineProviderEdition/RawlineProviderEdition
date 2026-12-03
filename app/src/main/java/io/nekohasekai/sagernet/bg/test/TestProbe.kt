@@ -230,7 +230,10 @@ internal abstract class LatencySweep(protected val session: TestSession) {
     }
 
     private suspend fun runBatch(batch: List<ProxyEntity>) = coroutineScope {
+        val validationStarted = System.nanoTime()
         val excluded = session.screenXrayFullConfigs(batch)
+        val validationMs = (System.nanoTime() - validationStarted) / 1_000_000
+        if (validationMs >= 1_000) Logs.i("Validated ${batch.size} test profiles in $validationMs ms")
         if (excluded.isNotEmpty()) {
             report(excluded.map {
                 if (it.invalid) invalid(it.profileId, it.reason) else ProbeResult(it.profileId, error = it.reason, measured = false)
@@ -269,6 +272,7 @@ internal abstract class LatencySweep(protected val session: TestSession) {
         // The probe boxes bind the bridge ports late; leased until they and the halves' builds are over.
         val ports = PortLease()
         try {
+            val buildStarted = System.nanoTime()
             val generated = try {
                 // A native profile with automatic hashes fetches them from VK while building; a stop must interrupt that.
                 runInterruptible(Dispatchers.IO) { CoreConfigs.buildTest(ids, ports) }
@@ -277,6 +281,8 @@ internal abstract class LatencySweep(protected val session: TestSession) {
             } catch (e: Exception) {
                 GeneratedConfig.failure(e.readableMessage)
             }
+            val buildMs = (System.nanoTime() - buildStarted) / 1_000_000
+            if (buildMs >= 1_000) Logs.i("Prepared ${ids.size} test profiles in $buildMs ms")
             if (!generated.ok) {
                 val error = generated.error ?: "config generation failed"
                 Logs.w("Failed to build test config for batch: $error")

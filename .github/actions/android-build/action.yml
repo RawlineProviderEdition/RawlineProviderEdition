@@ -78,6 +78,29 @@ runs:
           cp "$source/FreeTurn-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
           cp "$source/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt"
         done
+    - name: Cache olcRTC clients
+      id: olcrtc-cache
+      uses: actions/cache@v6
+      with:
+        path: deployment/olcrtc
+        key: olcrtc-ndk28-${{ hashFiles('scripts/build_olcrtc.sh', 'carriers/olcrtc/*.go') }}
+    - name: Build olcRTC clients from pinned source
+      if: steps.olcrtc-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+        bash scripts/build_olcrtc.sh
+    - name: Stage olcRTC clients
+      shell: bash
+      run: |
+        for ABI in arm64-v8a armeabi-v7a x86_64; do
+          source="deployment/olcrtc/$ABI"
+          (cd "$source"; sha256sum -c SHA256SUMS)
+          cp "$source/libolcrtc.so" "deployment/carriers/$ABI/"
+          cp "$source/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+          cp "$source/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
+        done
     - name: Fetch routeprofiles snapshot
       uses: ./.github/actions/routeprofiles
     - name: Fetch sing-box dashboard

@@ -14,7 +14,7 @@ import kotlin.math.*
  * The new style's connect button: a disc whose edge is a slow wave, stronger once connected, with rings travelling out of it.
  * While connecting a bright stroke runs round the edge. Everything eases between the states; nothing jumps.
  */
-class MobileOrbArtwork(context: Context, private val idleText: String) : MobilePowerArtwork(0) {
+class MobileOrbArtwork(context: Context, private val idleText: String, private val compact: Boolean = false) : MobilePowerArtwork(0) {
     private val density = context.resources.displayMetrics.density
     private val font = runCatching { ResourcesCompat.getFont(context, R.font.geologica) }.getOrNull() ?: Typeface.DEFAULT
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -190,26 +190,29 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
         val withServer = serverText.isNotEmpty() || groupText.isNotEmpty()
         val fit = ((bounds.bottom - cy - rest) / ((if (withServer) 70f + (serverLines - 1) * 17f else 51f) * density)).coerceIn(.6f, 1f)
         val top = cy + rest + 22f * density * fit
-        fun line(text: String, size: Float, y: Float) {
+        val timerBaseline = top + 25f * density * fit
+        val idleInTimer = compact && !connected && statusText.isEmpty() && workersText.isEmpty()
+        fun line(text: String, size: Float, y: Float, available: Float = wide) {
             paint.textSize = size * density * fit
             val measured = paint.measureText(text)
-            if (measured > wide) paint.textSize *= wide / measured
+            if (measured > available) paint.textSize *= available / measured
             canvas.drawText(text, cx, y, paint)
         }
         paint.color = MobilePalette.muted
-        line(statusText.ifEmpty { idleText }, 13f, top)
+        if (idleInTimer) line(idleText, 13f, timerBaseline, bounds.width() * .94f)
+        else line(statusText.ifEmpty { idleText }, 13f, top)
         if (connected) {
             paint.color = ink; paint.isFakeBoldText = true
-            line(if (workersText.isEmpty()) elapsedText else "$elapsedText   $workersText", 16f, top + 25f * density * fit)
+            line(if (workersText.isEmpty()) elapsedText else "$elapsedText   $workersText", 16f, timerBaseline)
             paint.isFakeBoldText = false
         } else if (workersText.isNotEmpty()) {
             paint.color = MobilePalette.muted
             line(workersText, 13f, top + 22f * density * fit)
         }
-        // The subscription and the server in use, under the time, or under the caption while idle.
+        // The compact layout keeps the selected subscription and profile at the same height when idle.
         serverHitArea.setEmpty()
         if (withServer) {
-            val baseline = top + (if (connected || workersText.isNotEmpty()) 44f else 22f) * density * fit
+            val baseline = top + (if (connected || workersText.isNotEmpty() || idleInTimer) 44f else 22f) * density * fit
             val size = 12f * density * fit
             serverLine(canvas, cx, baseline, size, wide, ink)
             serverHitArea.set(cx - wide / 2, baseline - size * 1.2f, cx + wide / 2,
@@ -226,26 +229,56 @@ class MobileOrbArtwork(context: Context, private val idleText: String) : MobileP
         }
     }
 
-    /** One line when both names fit; otherwise each name gets the full width of its own line. */
+    private val serverTextPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private var fittedCaption: FittedCaption? = null
+
+    private data class FittedCaption(
+        val group: String, val server: String, val lines: Int, val available: Float, val size: Float,
+        val first: String, val second: String, val firstSize: Float, val secondSize: Float,
+        val firstWidth: Float, val secondWidth: Float,
+    )
+
+    /** Keep the original name if it fits at a readable size, then elide only the remaining excess. */
     private fun serverLine(canvas: Canvas, cx: Float, y: Float, size: Float, wide: Float, ink: Int) {
-        val text = android.text.TextPaint(paint).apply { textSize = size; textAlign = Paint.Align.LEFT; isFakeBoldText = false }
-        val separator = if (groupText.isNotEmpty() && serverText.isNotEmpty()) "  ·  " else ""
-        var group = groupText
-        var server = serverText
+        val text = serverTextPaint
+        text.typeface = font
+        val caption = fittedCaption?.takeIf {
+            it.group == groupText && it.server == serverText && it.lines == serverLines &&
+                it.available == wide && it.size == size
+        } ?: run {
+            val separator = if (groupText.isNotEmpty() && serverText.isNotEmpty()) "  ·  " else ""
+            val head = groupText + separator
+            if (serverLines == 2 || groupText.isEmpty() || serverText.isEmpty()) {
+                fun fit(value: String): Triple<String, Float, Float> {
+                    text.textSize = size
+                    val measured = text.measureText(value)
+                    if (measured > wide && measured > 0f)
+                        text.textSize = (size * wide / measured).coerceAtLeast(size * .76f)
+                    val clipped = android.text.TextUtils.ellipsize(value, text, wide,
+                        android.text.TextUtils.TruncateAt.END).toString()
+                    return Triple(clipped, text.textSize, text.measureText(clipped))
+                }
+                val (first, firstSize, firstWidth) = fit(groupText)
+                val (second, secondSize, secondWidth) = fit(serverText)
+                FittedCaption(groupText, serverText, serverLines, wide, size, first, second, firstSize, secondSize,
+                    firstWidth, secondWidth)
+            } else {
+                text.textSize = size
+                FittedCaption(groupText, serverText, serverLines, wide, size, head, serverText, size, size,
+                    text.measureText(head), text.measureText(serverText))
+            }
+        }.also { fittedCaption = it }
+        val firstX = cx - (if (serverLines == 2) caption.firstWidth else caption.firstWidth + caption.secondWidth) / 2
+        text.textSize = caption.firstSize
+        text.color = MobilePalette.muted
+        canvas.drawText(caption.first, firstX, y, text)
+        text.textSize = caption.secondSize
+        text.color = ink
         if (serverLines == 2) {
-            val cut = { value: String -> android.text.TextUtils.ellipsize(value, text, wide, android.text.TextUtils.TruncateAt.END).toString() }
-            val first = cut(group); val second = cut(server)
-            text.color = MobilePalette.muted; canvas.drawText(first, cx - text.measureText(first) / 2, y, text)
-            text.color = ink; canvas.drawText(second, cx - text.measureText(second) / 2, y + size * 1.35f, text)
-            return
+            canvas.drawText(caption.second, cx - caption.secondWidth / 2, y + size * 1.35f, text)
+        } else {
+            canvas.drawText(caption.second, firstX + caption.firstWidth, y, text)
         }
-        val head = group + separator
-        if (text.measureText(head + server) > wide)
-            server = android.text.TextUtils.ellipsize(server, text, (wide - text.measureText(head)).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
-        var x = cx - text.measureText(head + server) / 2
-        text.color = MobilePalette.muted; canvas.drawText(head, x, y, text)
-        x += text.measureText(head)
-        text.color = ink; canvas.drawText(server, x, y, text)
     }
 
     companion object {
