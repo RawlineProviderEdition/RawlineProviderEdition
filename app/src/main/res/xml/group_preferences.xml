@@ -20,7 +20,6 @@
         <SwitchPreference app:icon="@drawable/ic_baseline_update_24" app:key="groupSkipAutoUpdate" app:title="@string/grp_skip_auto_update" />
         <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:key="groupSubAutoUpdateMinutes" app:title="@string/grp_auto_update_interval" />
         <SwitchPreference app:defaultValue="true" app:icon="@drawable/ic_device_data_usage" app:key="groupSubShowInfoCard" app:summary="@string/grp_show_info_card_tip" app:title="@string/grp_show_info_card" />
-        <SwitchPreference app:icon="@drawable/ic_baseline_expand_more_24" app:key="groupSubAllowCollapse" app:defaultValue="true" app:title="@string/sub_settings_allow_collapse" />
         <SwitchPreference app:icon="@drawable/ic_baseline_refresh_24" app:key="groupSubKeepWorking" app:summary="@string/grp_keep_working_tip" app:title="@string/grp_keep_working" />
         <SwitchPreference app:icon="@drawable/ic_baseline_layers_24" app:key="groupSubRemoveDuplicates" app:title="@string/grp_remove_duplicates" />
         <SwitchPreference app:icon="@drawable/ic_baseline_warning_24" app:key="groupSubRemoveInvalid" app:summary="@string/grp_remove_invalid_tip" app:title="@string/grp_remove_invalid" />
