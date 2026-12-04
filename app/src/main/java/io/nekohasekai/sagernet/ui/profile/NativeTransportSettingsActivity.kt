@@ -363,7 +363,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "max_group" to "ID группы MAX (пусто: группа привязки)", "jitsi_room" to "Ссылка на комнату Jitsi", "jitsi_workers" to "Воркеры Jitsi", "mtu" to "MTU")
         val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
-            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max"),
+            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max","ktalk"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
             "turn_tcp" to listOf("false","true"), "video-codec" to listOf("qrcode","tile"),
             "video-qr-recovery" to listOf("low","medium","high","highest"),
@@ -378,7 +378,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val captions=mutableMapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.rawline.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf("Вручную","Созданные в клиенте"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link","DION","SaluteJazz","MAX"),"obfs" to listOf("Аудио","Видео"),
+            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link","DION","SaluteJazz","MAX","Kontur Talk"),"obfs" to listOf("Аудио","Видео"),
             "engine" to listOf("WDTT Plus","qWDTT"),"csqtt_version" to listOf("2.5.0 и новее","2.1.9"),
             "tunnel_mode" to listOf("UDP: встроенный WireGuard","TCP: первое звено цепочки"),"relay_transport" to listOf("TCP/TLS","UDP"),
             "dns_mode" to listOf("Автоматически","UDP/53","DNS-over-HTTPS"))
@@ -610,7 +610,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(path=="provider") {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))
                     val transport = when {
-                        text in listOf("salutejazz","max") -> "datachannel"
+                        text in listOf("salutejazz","max","ktalk") -> "datachannel"
                         text in listOf("vkcalls","mtslink","dion") || (text=="telemost" && current in listOf("datachannel","seichannel")) ||
                             (text=="wbstream" && current=="datachannel") -> "vp8channel"
                         else -> null

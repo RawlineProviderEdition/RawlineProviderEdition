@@ -137,7 +137,7 @@ object DeployEngine {
         val machine = exec(ssh,server,"uname -m",30_000).second.trim()
         if(server.kind == "wdttplus") { runWdttPlus(ssh,server,uninstall,removeData,machine);return }
         if(server.kind == "freeturn") { runFreeturn(ssh,server,uninstall);return }
-        val source = if(server.kind == "qwdtt") Pair("https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.4.5/qwdtt-1.4.5-universal.apk","794a91308aadd0d7739f289a93ec10704baba8d313b60100438f0268d3dd112e")
+        val source = if(server.kind == "qwdtt") Pair("https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.4.6/qwdtt-1.4.6-universal.apk","148b11e0d3a038a44b136864e972e9d1097c8c41db3d74a8cb54a15a94e88e15")
             else Pair("https://github.com/ttrroyy/MRTT/releases/download/v2.5.0-legacy/CSQTT-universal.apk","bbc261eff2fce56b0ee774271416b0764b34ee16349e9e250ce3c8d45d660d0f")
         update(5,"Загрузка официального установщика")
         val apk = artifact(source.first,source.second)

@@ -87,3 +87,15 @@ func TestGhostlaneCallsUseVP8(t *testing.T) {
 		}
 	}
 }
+
+func TestKonturTalkUsesDataChannel(t *testing.T) {
+	c := fixture()
+	c.Provider, c.Room = "ktalk", "https://acme.ktalk.ru/abcdefghijkl"
+	if _, err := makeClient(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Transport = "vp8channel"
+	if _, err := makeClient(c); err == nil {
+		t.Fatal("Kontur Talk accepted a VP8 channel")
+	}
+}

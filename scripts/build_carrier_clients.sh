@@ -64,7 +64,7 @@ mkdir -p "$SOURCE/vaydns/cmd/rawline-dnstun"
 cp "$ROOT/carriers/dnstun/"*.go "$SOURCE/vaydns/cmd/rawline-dnstun/"
 (cd "$SOURCE/vaydns"; go get github.com/shadowsocks/go-shadowsocks2@v0.1.5; go build -trimpath -buildmode=pie -ldflags='-s -w' -o "$OUT/libdnstun.so" ./cmd/rawline-dnstun)
 cp "$SOURCE/vaydns/COPYING" "$OUT/VayDNS-LICENSE"
-MASTERDNS=4052a6b95e758adf2dc26fa1fe527457e58d627c
+MASTERDNS=7198b45b86c7def2e226e41bcca3eca8ca2ea502
 fetch_source "$SOURCE/masterdns" https://github.com/masterking32/MasterDnsVPN.git "$MASTERDNS"
 mkdir -p "$SOURCE/masterdns/cmd/rawline-masterdns"
 cp "$ROOT/carriers/masterdns/"*.go "$SOURCE/masterdns/cmd/rawline-masterdns/"

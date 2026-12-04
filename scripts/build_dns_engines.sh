@@ -32,7 +32,7 @@ cp "$ROOT/carriers/cottendns/"*.go "$SOURCE/cottendns/cmd/rawline-cottendns/"
 (cd "$SOURCE/cottendns"; env -u GOARM -u CC GOOS= GOARCH= CGO_ENABLED=0 go test ./cmd/rawline-cottendns)
 (cd "$SOURCE/cottendns"; go build -trimpath -buildvcs=false -buildmode=pie -ldflags="$FLAGS" -o "$OUT/libcottendns.so" ./cmd/rawline-cottendns)
 cp "$SOURCE/cottendns/LICENSE" "$OUT/CottenDNS-LICENSE"
-SOAR=fea80aae6c60a9f27d7358e5f967cbc9b57bb37d
+SOAR=2a113bf20907a305c6bfb4b0f49141a88a10b5ce
 fetch_source "$SOURCE/soar" https://github.com/getlantern/soar.git "$SOAR"
 mkdir -p "$SOURCE/soar/cmd/rawline-soar"
 cp "$ROOT/carriers/soar/"*.go "$SOURCE/soar/cmd/rawline-soar/"
