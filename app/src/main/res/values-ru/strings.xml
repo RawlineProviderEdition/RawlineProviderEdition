@@ -885,7 +885,7 @@
     <string name="one_per_line">По одной в строке</string>
     <string name="openconnect_auth_group">Группа аутентификации</string>
     <string name="openconnect_flavor">Вариант</string>
-    <string name="openconnect_server_path">Путь сервера</string>
+    <string name="openconnect_server_path">Путь сервера или ?секрет (camouflage ocserv)</string>
     <string name="openvpn_ca_certificate">Сертификат CA</string>
     <string name="openvpn_static_challenge">Статический запрос</string>
     <string name="outbound_domain_strategy">Стратегия доменов по умолчанию</string>

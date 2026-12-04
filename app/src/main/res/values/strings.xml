@@ -505,7 +505,7 @@
     <string name="openvpn_ca_certificate">CA certificate</string>
     <string name="client_certificate">Client certificate</string>
     <string name="client_key">Client key</string>
-    <string name="openconnect_server_path">Server path</string>
+    <string name="openconnect_server_path">Server path or ?secret (ocserv camouflage)</string>
     <string name="openconnect_flavor">Flavor</string>
     <string name="openconnect_auth_group">Auth group</string>
     <string name="custom_config_type">Config type</string>

@@ -65,6 +65,13 @@ class RemoteLanAndSharingTest {
         assertEquals(listOf("1.1.1.1"),app.rawline.mobile.outbound.types.WireGuard().apply { parseFromJson(profile.exportToJson()) }.dns)
     }
 
+    @Test fun openConnectCamouflageSecretReachesTheServerUrl() {
+        // Issue 39: ocserv camouflage takes https://host/?secret; the core gets the query with the address.
+        val pasted = OpenConnect().apply { assertTrue(setServerUrl("https://my.vpn.info/?secret")) }
+        assertEquals("my.vpn.info/?secret", pasted.composeServer())
+        assertEquals("my.vpn.info/?secret", OpenConnect().apply { server = "my.vpn.info"; server_path = "?secret" }.composeServer())
+    }
+
     @Test fun openConnectAndOpenVpnDnsModesReachTheirEndpoint() {
         for(mode in listOf("none","prefer","strict")) for(type in listOf("openconnect","openvpn")) {
             val profile=if(type=="openconnect") OpenConnect().apply { server="vpn.example.org";tunnel_dns=mode }
