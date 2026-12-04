@@ -28,9 +28,6 @@ runs:
     - name: Apply mobile core dependency pins
       shell: bash
       run: python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
-    - name: Apply auto-selection and Android system TUN fixes
-      shell: bash
-      run: git -C "$CORE_DIR" apply --whitespace=error "$GITHUB_WORKSPACE/core-patches/auto-selection-and-system-tun.patch"
     - name: RawlineCore cache
       id: cache
       uses: actions/cache/restore@v6
