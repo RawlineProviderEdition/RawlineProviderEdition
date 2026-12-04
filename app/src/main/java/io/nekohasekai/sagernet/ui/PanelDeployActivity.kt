@@ -249,7 +249,7 @@ class PanelDeployActivity : ServerScreenActivity() {
             server["protocols"] = names.joinToString(",")
             when {
                 // A node added to a panel keeps the panel's access and domain.
-                model.goal == "add-node" -> show(if (PanelCommands.hasDns(names)) Screen.DNS else Screen.CHECK)
+                model.goal == "add-node" -> show(if (PanelCommands.needsDnsPage(names)) Screen.DNS else Screen.CHECK)
                 // A node alone is reached by the panel over SSH: it needs no public address of its own.
                 server["role"] == "node" -> { server["access"] = "local"; server["domain"] = ""; afterDomain() }
                 else -> show(Screen.ACCESS)
@@ -266,7 +266,7 @@ class PanelDeployActivity : ServerScreenActivity() {
         }
     }
 
-    private fun afterDomain() = show(if (server["role"] != "panel" && PanelCommands.hasDns(PanelCommands.split(server["protocols"]))) Screen.DNS else Screen.CHECK)
+    private fun afterDomain() = show(if (server["role"] != "panel" && PanelCommands.needsDnsPage(PanelCommands.split(server["protocols"]))) Screen.DNS else Screen.CHECK)
 
     private fun domain(body: LinearLayout) {
         intro(body, "Сертификат Let's Encrypt выпускается на этот домен, поэтому он должен уже указывать на VPS.")
@@ -296,16 +296,28 @@ class PanelDeployActivity : ServerScreenActivity() {
     }
 
     private fun dns(body: LinearLayout) {
-        intro(body, "DNS-туннели работают через делегированную зону, которую обслуживает этот VPS.")
+        val names = PanelCommands.split(server["protocols"])
+        val tunnels = PanelCommands.hasDns(names); val mrtt = "mrtt" in names
+        if (tunnels) intro(body, "DNS-туннели работают через делегированную зону, которую обслуживает этот VPS.")
         val box = card(body)
-        val zone = ui.field(box, "Зона туннелей, например t.example.org", server["dnsZone"])
-        val ns = ui.field(box, "NS-сервер, например ns.example.org", server["dnsNs"])
+        val zone = ui.field(box, "Зона туннелей, например t.example.org", server["dnsZone"]).apply { visibility = if (tunnels) View.VISIBLE else View.GONE }
+        val ns = ui.field(box, "NS-сервер, например ns.example.org", server["dnsNs"]).apply { visibility = if (tunnels) View.VISIBLE else View.GONE }
+        val mdtt = ui.field(box, "Домен MDTT для MRTT, необязательно", server["mdttDomain"]).apply { visibility = if (mrtt) View.VISIBLE else View.GONE }
+        val mdttNs = ui.field(box, "NS-сервер MDTT, например ns.example.org", server["mdttNs"]).apply { visibility = if (mrtt) View.VISIBLE else View.GONE }
         val ip = server["publicIp"].ifEmpty { "IP VPS" }
         val help = ui.text("", 14f, MobilePalette.muted).apply { setPadding(0, ui.dp(12), 0, 0) }
         fun refresh() {
             val z = zone.text.toString().trim().lowercase().ifEmpty { "t.example.org" }
             val n = ns.text.toString().trim().lowercase().ifEmpty { "ns.example.org" }
-            help.text = "Создайте у регистратора две записи:\n$n  A  $ip\n$z  NS  $n\n\nNS-сервер должен быть вне зоны, CDN и проксирование для обеих записей выключите. На VPS должны быть свободны порты 53 TCP и UDP. Для Slipstream зона не длиннее 18 символов, для Soar не длиннее 26."
+            val parts = mutableListOf<String>()
+            if (tunnels) parts += "Создайте у регистратора две записи:\n$n  A  $ip\n$z  NS  $n\n\nNS-сервер должен быть вне зоны, CDN и проксирование для обеих записей выключите. На VPS должны быть свободны порты 53 TCP и UDP. Для Slipstream зона не длиннее 18 символов, для Soar не длиннее 26."
+            if (mrtt) {
+                val m = mdtt.text.toString().trim().lowercase()
+                val mn = mdttNs.text.toString().trim().lowercase().ifEmpty { n }
+                parts += if (m.isEmpty()) "Домен MDTT нужен MRTT для серверной привязки VK и MAX через DNS-туннель. Его можно оставить пустым и указать позже в настройках инбаунда MRTT."
+                    else "Для MDTT создайте записи:\n$mn  A  $ip\n$m  NS  $mn"
+            }
+            help.text = parts.joinToString("\n\n")
         }
         refresh(); body.addView(help)
         val watcher = object : android.text.TextWatcher {
@@ -313,13 +325,20 @@ class PanelDeployActivity : ServerScreenActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { refresh() }
             override fun afterTextChanged(s: android.text.Editable?) {}
         }
-        zone.addTextChangedListener(watcher); ns.addTextChangedListener(watcher)
+        listOf(zone, ns, mdtt, mdttNs).forEach { it.addTextChangedListener(watcher) }
         footer(body, "Проверить и продолжить") {
-            val z = zone.text.toString().trim().lowercase(); val n = ns.text.toString().trim().lowercase()
-            PanelCommands.zoneError(z, n, PanelCommands.split(server["protocols"]))?.let { return@footer fail(it) }
-            server["dnsZone"] = z; server["dnsNs"] = n
-            model.resolving = "NS-сервер" to n
-            begin("dns", "resolve", n)
+            var z = zone.text.toString().trim().lowercase(); var n = ns.text.toString().trim().lowercase()
+            if (tunnels) PanelCommands.zoneError(z, n, names)?.let { return@footer fail(it) } else { z = ""; n = "" }
+            var m = ""; var mn = ""
+            if (mrtt && mdtt.text.toString().isNotBlank()) {
+                m = mdtt.text.toString().trim().lowercase(); mn = mdttNs.text.toString().trim().lowercase().ifEmpty { n }
+                PanelCommands.mdttError(m, mn, z)?.let { return@footer fail(it) }
+            }
+            server["dnsZone"] = z; server["dnsNs"] = n; server["mdttDomain"] = m; server["mdttNs"] = mn
+            val check = n.ifEmpty { mn }
+            if (check.isEmpty()) return@footer show(Screen.CHECK)
+            model.resolving = "NS-сервер" to check
+            begin("dns", "resolve", check)
         }
     }
 
