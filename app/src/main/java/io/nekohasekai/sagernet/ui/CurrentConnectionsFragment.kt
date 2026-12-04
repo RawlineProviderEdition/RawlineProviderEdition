@@ -99,6 +99,13 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
         }
     }
 
+    /** For the UI test: the rows a feed update would bring. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showConnections(rows: List<ActiveConnection>) {
+        activeRows = rows
+        render()
+    }
+
     private fun showStatus(text: Int) {
         message.setText(text)
         message.visibility = View.VISIBLE
@@ -113,16 +120,17 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
         message.visibility = View.GONE
         list.visibility = View.VISIBLE
         val groups = activeRows.groupBy { it.process }
-        val rows = groups.entries.sortedBy { displayProcess(it.key) }.flatMap { (process, connections) ->
+        // A process's connections open inside its own row, not as rows of their own.
+        val rows = groups.entries.sortedBy { displayProcess(it.key) }.map { (process, connections) ->
             val open = process in expanded
             val title = "${if (open) "▾" else "▸"}  ${displayProcess(process)} (${connections.size})"
             val route = connections.map { displayRoute(it.route) }.distinct().singleOrNull().orEmpty()
             val traffic = traffic(connections.sumOf { it.upload }, connections.sumOf { it.download })
-            listOf(Line("group:$process", title, listOf(route, traffic).filter(String::isNotBlank).joinToString("  ·  "), process)) +
+            Line("group:$process", title, listOf(route, traffic).filter(String::isNotBlank).joinToString("  ·  "), process,
                 if (open) connections.map {
-                    Line(it.id, it.destination.ifEmpty { "—" }, listOf(it.protocol, displayRoute(it.route), traffic(it.upload, it.download))
+                    Child(it.destination.ifEmpty { "—" }, listOf(it.protocol, displayRoute(it.route), traffic(it.upload, it.download))
                         .filter(String::isNotBlank).joinToString("  ·  "))
-                } else emptyList()
+                } else emptyList())
         }
         adapter.submitList(rows)
     }
@@ -144,7 +152,8 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
     private fun traffic(upload: Long, download: Long) =
         "↑ ${Formatter.formatShortFileSize(requireContext(), upload)}  ↓ ${Formatter.formatShortFileSize(requireContext(), download)}"
 
-    private data class Line(val id: String, val title: String, val summary: String, val group: String? = null)
+    private data class Child(val title: String, val summary: String)
+    private data class Line(val id: String, val title: String, val summary: String, val group: String, val children: List<Child>)
 
     private class ConnectionAdapter(private val toggle: (String) -> Unit) : ListAdapter<Line, Row>(
         object : DiffUtil.ItemCallback<Line>() {
@@ -157,18 +166,40 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
             val row = getItem(position)
             holder.title.text = row.title
             holder.summary.text = row.summary
-            holder.itemView.setOnClickListener(row.group?.let { group -> View.OnClickListener { toggle(group) } })
-            holder.itemView.isClickable = row.group != null
-            holder.itemView.isFocusable = row.group != null
+            holder.itemView.setOnClickListener { toggle(row.group) }
+            holder.bind(row.children)
         }
     }
 
     private class Row(context: Context) : RecyclerView.ViewHolder(LinearLayout(context)) {
         val title = TextView(context)
         val summary = TextView(context)
+        private val children = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        private fun dp(value: Int) = (value * itemView.resources.displayMetrics.density).toInt()
+
+        fun bind(items: List<Child>) {
+            val context = itemView.context
+            // Rows are reused: one pair of lines per connection, built again on each update.
+            children.removeAllViews()
+            children.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+            for (item in items) {
+                children.addView(View(context).apply {
+                    setBackgroundColor(MobilePalette.muted and 0x33FFFFFF)
+                    layoutParams = LinearLayout.LayoutParams(-1, 1).apply { setMargins(0, dp(7), 0, dp(7)) }
+                })
+                children.addView(TextView(context).apply {
+                    text = item.title; setTextColor(MobilePalette.text); textSize = 14f
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                })
+                children.addView(TextView(context).apply {
+                    text = item.summary; setTextColor(MobilePalette.muted); textSize = 12f
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                })
+            }
+        }
+
         init {
             val row = itemView as LinearLayout
-            fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
             row.orientation = LinearLayout.VERTICAL
             row.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(6)) }
             row.background = MobilePalette.rowShape(context)
@@ -184,6 +215,9 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
             summary.ellipsize = TextUtils.TruncateAt.END
             row.addView(title)
             row.addView(summary)
+            row.addView(children)
+            row.isClickable = true
+            row.isFocusable = true
         }
     }
 }

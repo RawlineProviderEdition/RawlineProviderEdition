@@ -586,6 +586,40 @@ class NovemberRegressionTest {
         }
     }
 
+    @Test fun processConnectionsOpenInsideTheProcessRow() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        try {
+            val screen = app.rawline.mobile.ui.CurrentConnectionsFragment()
+            instrumentation.runOnMainSync {
+                activity.displayFragment(screen)
+                activity.supportFragmentManager.executePendingTransactions()
+                screen.showConnections(listOf(
+                    app.rawline.mobile.ui.ActiveConnection("1", "org.example.app", "first.example.org:443", "tcp", "proxy", 10, 20),
+                    app.rawline.mobile.ui.ActiveConnection("2", "org.example.app", "second.example.org:443", "udp", "proxy", 30, 40),
+                ))
+            }
+            instrumentation.waitForIdleSync()
+            val list = screen.requireView().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.current_connection_list)
+            instrumentation.runOnMainSync { list.findViewHolderForAdapterPosition(0)!!.itemView.performClick() }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                // One row for the process; its two connections are inside it, not rows of their own.
+                assertEquals(1, list.adapter!!.itemCount)
+                fun texts(view: View): List<String> = when (view) {
+                    is android.widget.TextView -> listOf(view.text.toString())
+                    is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+                    else -> emptyList()
+                }
+                val shown = texts(list.findViewHolderForAdapterPosition(0)!!.itemView)
+                assertTrue(shown.toString(), "first.example.org:443" in shown && "second.example.org:443" in shown)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     @Test fun combinedConnectionStatusSurvivesEditorLayoutsAndReconnects() {
         val context = instrumentation.targetContext
         val previousStyle = DataStore.uiStyle
