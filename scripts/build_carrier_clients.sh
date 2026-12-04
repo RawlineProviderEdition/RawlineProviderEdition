@@ -40,6 +40,8 @@ cp "$SOURCE/Rawline/qwdtt/LICENSE" "$OUT/qWDTT-LICENSE"
 # WDTT Plus: its own native client, built as its Gradle task builds libclient.so.
 WDTTPLUS=f706ccd373685bbde20cae33b2b7f400e8335ecc
 fetch_source "$SOURCE/wdttplus" https://github.com/Ivan4537/WDTT-Plus.git "$WDTTPLUS"
+# The bound VK account gives its TURN through the Rawline bridge, as on desktop.
+python3 "$SOURCE/Rawline/script/prepare_wdttplus_account.py" "$SOURCE/wdttplus/go_client"
 (cd "$SOURCE/wdttplus/go_client"; go build -buildvcs=false -trimpath -buildmode=pie \
   -ldflags='-s -w -checklinkname=0 -linkmode=external -extldflags=-Wl,-z,max-page-size=16384' -o "$OUT/libwdttplus.so" .)
 cp "$SOURCE/wdttplus/LICENSE" "$OUT/WDTT-Plus-LICENSE"
