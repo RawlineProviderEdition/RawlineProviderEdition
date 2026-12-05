@@ -28,4 +28,10 @@ class VkRelayLoginTest {
         assertFalse(VkRelayLogin.readyForOAuth("https://vk.ru.evil.example/", session))
         assertTrue(VkRelayLogin.readyForOAuth("https://m.vk.ru/feed", session))
     }
+    @Test fun authorizeUrlHasNoRevoke() {
+        // revoke=1 shows VK ID's «Продолжить как …», which ends on oauth.vk.ru with HTTP 405.
+        val uri = java.net.URI(VkRelayAccount.authorizeUrl("s"))
+        assertEquals("oauth.vk.ru", uri.host)
+        assertFalse(uri.query.contains("revoke"))
+    }
 }
