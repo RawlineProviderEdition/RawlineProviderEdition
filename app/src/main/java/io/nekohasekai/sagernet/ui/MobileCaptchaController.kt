@@ -96,6 +96,9 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         },LinearLayout.LayoutParams((48*host.resources.displayMetrics.density).toInt(),(48*host.resources.displayMetrics.density).toInt()))
         body.addView(header)
         var turnUrlIndex=0
+        // The OAuth window signs in on VK's login routes first; the OAuth page opens once a session exists.
+        var loginAttempt=0
+        var authorizing=false
         var autoClicked=false
         var clickedAt=0L
         var settleAt=0L
@@ -123,6 +126,15 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
             }
             val hook=if(turn) VkTurnScripts.INTERCEPTOR else CaptchaAutoScripts.intercept
+            // VK ID's «Unknown method passed» on a login route: the next route, as VkRelayActivity does.
+            if(oauthState!=null) addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface fun onLoginError() { post {
+                    if(currentId!=id || authorizing || loginAttempt>=2) return@post
+                    loginAttempt++
+                    settings.userAgentString=app.rawline.mobile.bg.carrier.VkRelayLogin.userAgent(android.webkit.WebSettings.getDefaultUserAgent(host),loginAttempt)
+                    loadUrl(app.rawline.mobile.bg.carrier.VkRelayLogin.startUrl(loginAttempt),app.rawline.mobile.bg.carrier.VkRelayLogin.headers)
+                } }
+            },"RawlineVkLogin")
             if(!turn && oauthState==null && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER))
                 androidx.webkit.WebViewCompat.addWebMessageListener(this,"RawlineCaptcha",
                     setOf("https://vk.ru","https://*.vk.ru","https://vk.com","https://*.vk.com","https://ok.ru","https://*.ok.ru","https://*.okcdn.ru")) { _,message,origin,_,_ ->
@@ -164,6 +176,15 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
                 override fun onPageFinished(view: WebView,address: String) {
                     if(oauthState!=null && deliverToken(address)) return
+                    if(oauthState!=null && !authorizing) {
+                        if(runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(address)) }.getOrDefault(false)) {
+                            view.evaluateJavascript(app.rawline.mobile.bg.carrier.VkRelayLogin.errorWatcher,null)
+                            view.evaluateJavascript(app.rawline.mobile.bg.carrier.VkRelayLogin.hideHeader,null)
+                        }
+                        val cookies=listOf("https://vk.ru","https://m.vk.ru","https://vk.com","https://m.vk.com").map { android.webkit.CookieManager.getInstance().getCookie(it).orEmpty() }
+                        if(app.rawline.mobile.bg.carrier.VkRelayLogin.readyForOAuth(address,cookies)) { authorizing=true;view.loadUrl(url,app.rawline.mobile.bg.carrier.VkRelayLogin.headers) }
+                        return
+                    }
                     if(allowed(address)) {
                         view.evaluateJavascript(hook,null)
                         if(turn) {
@@ -289,7 +310,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             showOnResume=true
             if(host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) sheet.show()
         }
-        val startUrl=if(turn) VkTurnScripts.joinUrlCandidates(url).first() else url
+        val startUrl=if(turn) VkTurnScripts.joinUrlCandidates(url).first() else if(oauthState!=null) app.rawline.mobile.bg.carrier.VkRelayLogin.oauthFirstUrl() else url
         web.onResume()
         val cookiePairs=if(turn || oauthState!=null) app.rawline.mobile.bg.carrier.VkRelayAccount.sessionCookies().filterKeys(::allowed)
             .flatMap { (address,header) -> header.split(';').map { address to it.trim() }.filter { it.second.isNotEmpty() } } else emptyList()
