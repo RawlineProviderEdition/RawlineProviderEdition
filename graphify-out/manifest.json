@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/CarrierUiRequests.kt": {
-    "mtime": 1796402017.5829895,
-    "seen": 1796456014.6957762,
-    "ast_hash": "342cfbab0d499158218bb1cbe395612f",
+    "mtime": 1796479699.1800263,
+    "seen": 1796480466.458896,
+    "ast_hash": "30861f4521f84814d84449708ac6c4e0",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/CsqttEpoch.kt": {
@@ -330,33 +330,33 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayAccount.kt": {
-    "mtime": 1796472336.4813,
-    "seen": 1796474514.742293,
-    "ast_hash": "4aa88e51feb3c9dd5d43eba23c61bf97",
+    "mtime": 1796479699.1995535,
+    "seen": 1796480466.458896,
+    "ast_hash": "55b1ce67ca63cf9a862068e5b526555c",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayLogin.kt": {
-    "mtime": 1796456692.1527987,
-    "seen": 1796474514.742293,
-    "ast_hash": "8580f561238da6399e048e0a62194800",
+    "mtime": 1796479648.7083719,
+    "seen": 1796480466.458896,
+    "ast_hash": "8d92d409b757797b234ca3297f0f9cc3",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayOAuth.kt": {
-    "mtime": 1796472336.4818957,
-    "seen": 1796474514.742293,
-    "ast_hash": "8bb30548c7583d8b57486bc6ac8825ab",
+    "mtime": 1796479673.0455053,
+    "seen": 1796480466.458896,
+    "ast_hash": "b4beb2931a7f2042043a9f41081ab8e5",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayRequests.kt": {
-    "mtime": 1796402017.5890825,
-    "seen": 1796456014.6957762,
-    "ast_hash": "30433578e3debab7ecc6735de44a9fe7",
+    "mtime": 1796479673.0465064,
+    "seen": 1796480466.458896,
+    "ast_hash": "278d04a598a2b1ca5f8848d8bca568fd",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkTokenRequest.kt": {
-    "mtime": 1796402017.5900831,
-    "seen": 1796456014.6957762,
-    "ast_hash": "dfb191421ba27b9b3595ff14afd12394",
+    "mtime": 1796479699.1800263,
+    "seen": 1796480466.458896,
+    "ast_hash": "5ab952f26b07607dbe79b28cdda89827",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VpnListenerPolicy.kt": {
@@ -1578,9 +1578,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/MobileCaptchaController.kt": {
-    "mtime": 1796456692.1537986,
-    "seen": 1796474514.742293,
-    "ast_hash": "789b6bce7c889c86c62c9e3fae4ebcd4",
+    "mtime": 1796479699.2001266,
+    "seen": 1796480466.458896,
+    "ast_hash": "47cb178cc9bec135270b41a635ccf19e",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/MobileCountryFlags.kt": {
@@ -2832,15 +2832,15 @@
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayLoginTest.kt": {
-    "mtime": 1796471376.77715,
-    "seen": 1796474514.743304,
-    "ast_hash": "7eebdba38fd598810018c2cd6922fdc8",
+    "mtime": 1796479648.813227,
+    "seen": 1796480466.4598958,
+    "ast_hash": "6e0759d3bfe950d84daf2ea53f0191d5",
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayOAuthTest.kt": {
-    "mtime": 1796472343.0292993,
-    "seen": 1796474514.743304,
-    "ast_hash": "beec8f9515f92f31248bbb14bbd997a7",
+    "mtime": 1796479990.1198385,
+    "seen": 1796480466.4598958,
+    "ast_hash": "3ba91af8f5ae01786b515978a4b67512",
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayRequestsTest.kt": {
@@ -3888,9 +3888,9 @@
     "semantic_hash": ""
   },
   "native-transports.lock.json": {
-    "mtime": 1796473677.6129026,
-    "seen": 1796474514.743952,
-    "ast_hash": "4efcc9bcd924d5f8213860ad41dcec73",
+    "mtime": 1796478208.5358386,
+    "seen": 1796480466.4598958,
+    "ast_hash": "c2adfccb8584ce2cb41a33fd050cde4d",
     "semantic_hash": ""
   },
   "repositories.gradle.kts": {
@@ -4194,9 +4194,9 @@
     "semantic_hash": ""
   },
   "RELEASE_NOTES.md": {
-    "mtime": 1796402017.446164,
-    "seen": 1796456014.6967776,
-    "ast_hash": "64a8ba0d23df56930c9c35758f75f404",
+    "mtime": 1796480081.79787,
+    "seen": 1796480466.4598958,
+    "ast_hash": "a44c9b79276d9bd978ffe2ed5028157d",
     "semantic_hash": ""
   },
   "app/src/main/assets/flags/SOURCE.txt": {
@@ -6336,9 +6336,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/deploy/MrttAdmin.kt": {
-    "mtime": 1796472432.9511125,
-    "seen": 1796474514.742293,
-    "ast_hash": "276ff684bed7d6a461f807b82c9d7897",
+    "mtime": 1796477897.739195,
+    "seen": 1796480466.458896,
+    "ast_hash": "fac50729fc66e660bc1fb116530468be",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/outbound/types/Mrtt.kt": {
@@ -6360,15 +6360,15 @@
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/outbound/types/MrttLinkTest.kt": {
-    "mtime": 1796472432.8979037,
-    "seen": 1796474514.743304,
-    "ast_hash": "a95fab60183878102f7c584088dd395e",
+    "mtime": 1796477919.6112616,
+    "seen": 1796480466.4598958,
+    "ast_hash": "eaabfb54d149cdd8fed77fa52a539bc1",
     "semantic_hash": ""
   },
   "scripts/build_mrtt.sh": {
-    "mtime": 1796472479.2004993,
-    "seen": 1796474514.743952,
-    "ast_hash": "1d756b93ae559c5c6033754c9713c47e",
+    "mtime": 1796477897.836193,
+    "seen": 1796480466.4598958,
+    "ast_hash": "66235505b571e779bc94a9fe6d592764",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/LauncherIcon.kt": {
