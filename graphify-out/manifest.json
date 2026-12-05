@@ -330,21 +330,21 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayAccount.kt": {
-    "mtime": 1796454266.240465,
-    "seen": 1796456014.6957762,
-    "ast_hash": "632a48f31806b818138479110af50b40",
+    "mtime": 1796472336.4813,
+    "seen": 1796474514.742293,
+    "ast_hash": "4aa88e51feb3c9dd5d43eba23c61bf97",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayLogin.kt": {
-    "mtime": 1796402017.5890825,
-    "seen": 1796456014.6957762,
-    "ast_hash": "8d92d409b757797b234ca3297f0f9cc3",
+    "mtime": 1796456692.1527987,
+    "seen": 1796474514.742293,
+    "ast_hash": "8580f561238da6399e048e0a62194800",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayOAuth.kt": {
-    "mtime": 1796402017.5890825,
-    "seen": 1796456014.6957762,
-    "ast_hash": "ce633d3f5bcac19fa6b9ce13fd8b408a",
+    "mtime": 1796472336.4818957,
+    "seen": 1796474514.742293,
+    "ast_hash": "8bb30548c7583d8b57486bc6ac8825ab",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/VkRelayRequests.kt": {
@@ -1578,9 +1578,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/MobileCaptchaController.kt": {
-    "mtime": 1796454027.6267865,
-    "seen": 1796456014.6957762,
-    "ast_hash": "5e396ad23b3c8584a3b5ec8e6030f31c",
+    "mtime": 1796456692.1537986,
+    "seen": 1796474514.742293,
+    "ast_hash": "789b6bce7c889c86c62c9e3fae4ebcd4",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/MobileCountryFlags.kt": {
@@ -2832,15 +2832,15 @@
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayLoginTest.kt": {
-    "mtime": 1796402018.1597822,
-    "seen": 1796456014.6967776,
-    "ast_hash": "64bf5534cf857a14431029b4c515280b",
+    "mtime": 1796471376.77715,
+    "seen": 1796474514.743304,
+    "ast_hash": "7eebdba38fd598810018c2cd6922fdc8",
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayOAuthTest.kt": {
-    "mtime": 1796402018.1597822,
-    "seen": 1796456014.6967776,
-    "ast_hash": "90d4d596fbec201594c12000957bdb45",
+    "mtime": 1796472343.0292993,
+    "seen": 1796474514.743304,
+    "ast_hash": "beec8f9515f92f31248bbb14bbd997a7",
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/bg/carrier/VkRelayRequestsTest.kt": {
@@ -3888,9 +3888,9 @@
     "semantic_hash": ""
   },
   "native-transports.lock.json": {
-    "mtime": 1796402019.8984785,
-    "seen": 1796456014.6967776,
-    "ast_hash": "cab2211e4c665ac49eff66cf529d656a",
+    "mtime": 1796473677.6129026,
+    "seen": 1796474514.743952,
+    "ast_hash": "4efcc9bcd924d5f8213860ad41dcec73",
     "semantic_hash": ""
   },
   "repositories.gradle.kts": {
@@ -3900,15 +3900,15 @@
     "semantic_hash": ""
   },
   "scripts/build_carrier_clients.sh": {
-    "mtime": 1796455151.9719915,
-    "seen": 1796456014.6967776,
-    "ast_hash": "6e402cb17ade7825eba713802d5820d5",
+    "mtime": 1796471136.0355465,
+    "seen": 1796474514.743952,
+    "ast_hash": "0045deb2229a37b7ce92101a3e415530",
     "semantic_hash": ""
   },
   "scripts/build_csqtt_compat.sh": {
-    "mtime": 1796402019.901646,
-    "seen": 1796456014.6967776,
-    "ast_hash": "112e07b5e6481d8f6e81f9f5889ba86d",
+    "mtime": 1796456320.722289,
+    "seen": 1796474514.743952,
+    "ast_hash": "5c05faab442f9db13d803c08b720d2ef",
     "semantic_hash": ""
   },
   "scripts/build_dns_engines.sh": {
@@ -3918,9 +3918,9 @@
     "semantic_hash": ""
   },
   "scripts/build_secure_carriers.sh": {
-    "mtime": 1796402019.90352,
-    "seen": 1796456014.6967776,
-    "ast_hash": "77b647832e8d3c8945009e568acc0339",
+    "mtime": 1796456320.721288,
+    "seen": 1796474514.743952,
+    "ast_hash": "59171efdc25563ff1c294fd485ef7f20",
     "semantic_hash": ""
   },
   "scripts/build_sstp.sh": {
@@ -3942,9 +3942,9 @@
     "semantic_hash": ""
   },
   "scripts/csqtt_compat_archive.py": {
-    "mtime": 1796402019.9060655,
-    "seen": 1796456014.6967776,
-    "ast_hash": "5dfb904293a33abdc8675177dbdf4fc7",
+    "mtime": 1796456320.722289,
+    "seen": 1796474514.744459,
+    "ast_hash": "5524b0674c6fd4699f5717ed9f0066c9",
     "semantic_hash": ""
   },
   "scripts/fetch_pinned_source.py": {
@@ -3954,9 +3954,9 @@
     "semantic_hash": ""
   },
   "scripts/patch_mobile_obfs.py": {
-    "mtime": 1796402019.9070642,
-    "seen": 1796456014.6967776,
-    "ast_hash": "5689c10f42cd6d9b3aa10d54d84ed2ab",
+    "mtime": 1796472417.8577135,
+    "seen": 1796474514.744459,
+    "ast_hash": "e3a6a8a66566bc2c41b6264cc5ad9831",
     "semantic_hash": ""
   },
   "scripts/patch_mobile_socks.py": {
@@ -4062,9 +4062,9 @@
     "semantic_hash": ""
   },
   "scripts/stage_native_transports.py": {
-    "mtime": 1796402019.915675,
-    "seen": 1796456014.6967776,
-    "ast_hash": "e602cc67af79a946d60b74f6d07f64a7",
+    "mtime": 1796456346.1800551,
+    "seen": 1796474514.744459,
+    "ast_hash": "a36a956848a338e56d83b1d1872c8860",
     "semantic_hash": ""
   },
   "scripts/test_csqtt_compat_archive.py": {
@@ -4116,9 +4116,9 @@
     "semantic_hash": ""
   },
   ".github/actions/android-build/action.yml": {
-    "mtime": 1796453936.704794,
-    "seen": 1796456014.6967776,
-    "ast_hash": "c323b99cf572098f03027466703e9e4e",
+    "mtime": 1796456213.5996766,
+    "seen": 1796474514.744459,
+    "ast_hash": "a95f214d4c81abc8cc5f6f574739f75b",
     "semantic_hash": ""
   },
   ".github/actions/routeprofiles/action.yml": {
@@ -4140,15 +4140,15 @@
     "semantic_hash": ""
   },
   ".github/workflows/carriers.yml": {
-    "mtime": 1796453936.7348468,
-    "seen": 1796456014.6967776,
-    "ast_hash": "27005d791fcca68b90f3e280d732eb2d",
+    "mtime": 1796456166.2627993,
+    "seen": 1796474514.744459,
+    "ast_hash": "7521d1f2fe7aeb6ef9146f83ae2a6f68",
     "semantic_hash": ""
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1796453936.745859,
-    "seen": 1796456014.6967776,
-    "ast_hash": "2aa2fba0a7d7661096a08ea560b156a7",
+    "mtime": 1796456166.2627993,
+    "seen": 1796474514.744459,
+    "ast_hash": "3fe3115e3d20cff1c3befc84b4322dae",
     "semantic_hash": ""
   },
   ".github/workflows/csqtt-compat.yml": {
@@ -4170,9 +4170,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/secure-carriers.yml": {
-    "mtime": 1796453936.75217,
-    "seen": 1796456014.6967776,
-    "ast_hash": "067131fc986edd5036974b8c67aa02d3",
+    "mtime": 1796456166.2617993,
+    "seen": 1796474514.744459,
+    "ast_hash": "285b6b2cdb3117bf3febafdbc45d081f",
     "semantic_hash": ""
   },
   ".github/workflows/security-regression.yml": {
@@ -6336,15 +6336,15 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/deploy/MrttAdmin.kt": {
-    "mtime": 1796454707.6215737,
-    "seen": 1796456014.6957762,
-    "ast_hash": "8e372bc8697be60295f5d4d0a10d3fc1",
+    "mtime": 1796472432.9511125,
+    "seen": 1796474514.742293,
+    "ast_hash": "276ff684bed7d6a461f807b82c9d7897",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/outbound/types/Mrtt.kt": {
-    "mtime": 1796454429.7983277,
-    "seen": 1796456014.6957762,
-    "ast_hash": "87863497f29fcb80587eb16b3d7c3eee",
+    "mtime": 1796473473.0590382,
+    "seen": 1796474514.742293,
+    "ast_hash": "82417f2bca180b5f7e0cd5f5abf5562b",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/MaxLoginActivity.kt": {
@@ -6360,15 +6360,15 @@
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/outbound/types/MrttLinkTest.kt": {
-    "mtime": 1796455859.5388248,
-    "seen": 1796456014.6967776,
-    "ast_hash": "fb0892e448b8ce2b86180c4a7bc0bfd9",
+    "mtime": 1796472432.8979037,
+    "seen": 1796474514.743304,
+    "ast_hash": "a95fab60183878102f7c584088dd395e",
     "semantic_hash": ""
   },
   "scripts/build_mrtt.sh": {
-    "mtime": 1796455387.6244757,
-    "seen": 1796456014.6967776,
-    "ast_hash": "4eb09045baa798d5da7dee4f8c1610c6",
+    "mtime": 1796472479.2004993,
+    "seen": 1796474514.743952,
+    "ast_hash": "1d756b93ae559c5c6033754c9713c47e",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/ui/LauncherIcon.kt": {
@@ -6378,9 +6378,9 @@
     "semantic_hash": ""
   },
   ".github/actions/rawline-core/action.yml": {
-    "mtime": 1796453936.7243383,
-    "seen": 1796456014.6967776,
-    "ast_hash": "287193fa927798bc44d17468eb08375b",
+    "mtime": 1796456166.2617993,
+    "seen": 1796474514.744459,
+    "ast_hash": "2c19046e15baa2ac0e350fed36987a39",
     "semantic_hash": ""
   },
   "app/src/test/java/io/nekohasekai/sagernet/update/SemverTagTest.kt": {
@@ -6792,9 +6792,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/AccountLab.kt": {
-    "mtime": 1796454716.4205253,
-    "seen": 1796456014.6957762,
-    "ast_hash": "46f282dce4902eabc7acc68f06a78d02",
+    "mtime": 1796474412.5396464,
+    "seen": 1796474514.742293,
+    "ast_hash": "bf7b475de648a6e390cff8611fc3841e",
     "semantic_hash": ""
   },
   "app/src/main/java/io/nekohasekai/sagernet/bg/carrier/TurnAccountHelper.kt": {
@@ -7182,33 +7182,39 @@
     "semantic_hash": ""
   },
   "scripts/build_qwdtt145.sh": {
-    "mtime": 1796402019.903016,
-    "seen": 1796456014.6967776,
-    "ast_hash": "b1a081dda4b2811cff28aca5db4378bd",
-    "semantic_hash": ""
-  },
-  "scripts/patch_govpn.py": {
-    "mtime": 1796402019.9070642,
-    "seen": 1796456014.6967776,
-    "ast_hash": "e7ecb49e5826a2b086e627cb509925df",
-    "semantic_hash": ""
-  },
-  "scripts/patch_openconnect.py": {
-    "mtime": 1796402019.9091709,
-    "seen": 1796456014.6967776,
-    "ast_hash": "a7e7f8e9b1ba473077ae43ba06bcd2ec",
+    "mtime": 1796456393.9752,
+    "seen": 1796474514.743952,
+    "ast_hash": "bb2713c93309ac961168250621bfded7",
     "semantic_hash": ""
   },
   "scripts/prepare_qwdtt145.py": {
-    "mtime": 1796402019.9141705,
-    "seen": 1796456014.6967776,
-    "ast_hash": "256b3ab3ea4e23fb7d9fbb5546037a0b",
+    "mtime": 1796456223.9794972,
+    "seen": 1796474514.744459,
+    "ast_hash": "f338dc8b3d4cd918da08471232cc93a7",
     "semantic_hash": ""
   },
   "scripts/test_smoke_vpn_network.py": {
     "mtime": 1796402019.917189,
     "seen": 1796456014.6967776,
     "ast_hash": "4c31739cc8ef36be318cc5de752e9dd9",
+    "semantic_hash": ""
+  },
+  "carriers/qwdtt/turn_account_server_test.go": {
+    "mtime": 1796456393.897135,
+    "seen": 1796474514.743952,
+    "ast_hash": "0c0a0d34a06b5b9b9ec33dc839b694af",
+    "semantic_hash": ""
+  },
+  "scripts/prepare_android_qwdtt.py": {
+    "mtime": 1796456393.9748738,
+    "seen": 1796474514.744459,
+    "ast_hash": "ebf078929441ef806f0c15aee459595a",
+    "semantic_hash": ""
+  },
+  "scripts/prepare_rawline_csqtt.py": {
+    "mtime": 1796471135.9623868,
+    "seen": 1796474514.744459,
+    "ast_hash": "6f3663a3e01bf264ef260fb4b8588685",
     "semantic_hash": ""
   }
 }
