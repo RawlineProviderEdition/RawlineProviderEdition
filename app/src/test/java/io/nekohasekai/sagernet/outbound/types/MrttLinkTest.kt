@@ -10,7 +10,7 @@ import app.rawline.mobile.outbound.json.jsonObjectOf
 import org.junit.Assert.*
 import org.junit.Test
 
-/** MRTT 1.3 links (LegacyMrttLink of the app), server bindings and the server bundle. */
+/** MRTT 1.4 links (LegacyMrttLink of the app), server bindings and the server bundle. */
 class MrttLinkTest {
     private val pin = "sha256/" + "A".repeat(43) + "="
     private val key = "0123456789abcdef0123456789abcdef"
@@ -103,7 +103,7 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v1.3/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v1.4/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
