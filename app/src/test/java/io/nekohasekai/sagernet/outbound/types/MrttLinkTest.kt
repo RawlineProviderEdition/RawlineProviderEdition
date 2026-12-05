@@ -10,7 +10,7 @@ import app.rawline.mobile.outbound.json.jsonObjectOf
 import org.junit.Assert.*
 import org.junit.Test
 
-/** MRTT 1.4 links (LegacyMrttLink of the app), server bindings and the server bundle. */
+/** MRTT 1.5 links (LegacyMrttLink of the app), server bindings and the server bundle. */
 class MrttLinkTest {
     private val pin = "sha256/" + "A".repeat(43) + "="
     private val key = "0123456789abcdef0123456789abcdef"
@@ -103,10 +103,17 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v1.4/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v1.5/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
         assertEquals("abc", files.getValue("deploy.sh").toString(Charsets.UTF_8))
+    }
+    @Test fun deployLeavesTheRawPortOff() {
+        // MRTT 1.5's -listen-raw (56003) is often the panel's WDTT port: like the PC, the deploy does not enable it.
+        val server = DeployServer(org.json.JSONObject().put("kind", "mrtt").put("host", "vpn.example.com").put("peerPort", "46000").put("adminPort", "56002").put("sshPort", "22"))
+        val env = app.rawline.mobile.deploy.MrttDeploy.environment(server, "/root/mrtt")
+        assertTrue(env.contains("MRTT_DTLS_PORT=46000"))
+        assertFalse(env.contains("MRTT_RAW_PORT"))
     }
 }

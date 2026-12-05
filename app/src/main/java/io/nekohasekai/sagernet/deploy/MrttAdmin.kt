@@ -21,9 +21,9 @@ import java.util.zip.GZIPInputStream
 
 /** MRTT's own server release: deploy.sh, the server and MDTT for each architecture. */
 object MrttBundle {
-    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v1.4/mrtt_server-v1.4.tar.gz"
-    const val SHA256 = "31d292471fd850949494c137a0015282df028031f70c82c22a4f012e5d75eb19"
-    private const val DIR = "mrtt-server-v1.4/"
+    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v1.5/mrtt_server-v1.5.tar.gz"
+    const val SHA256 = "033dedfd0af4417d4608d96e4ab5e4d89b9203825a2ff9235ce2e3865de77a1a"
+    private const val DIR = "mrtt-server-v1.5/"
     fun load(): Map<String,ByteArray> {
         val cached = File(app.cacheDir,"mrtt-server-$SHA256.tar.gz")
         fun digest(file: File): String {
@@ -75,7 +75,7 @@ object MrttBundle {
 class MrttApiException(message: String): IOException(message)
 
 /**
- * An MRTT 1.4 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
+ * An MRTT 1.5 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
  * accounts and their bindings to configs over SSH, as ProviderSharing.kt of the app and the desktop's mrttAdmin keep them.
  */
 class MrttAdmin(private val server: DeployServer) {
