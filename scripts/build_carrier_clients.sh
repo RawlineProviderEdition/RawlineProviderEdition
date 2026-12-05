@@ -82,7 +82,7 @@ cp "$ROOT/carriers/s3bypass/"*.go "$SOURCE/fedarisha/main/rawline-s3bypass/"
 cp "$SOURCE/fedarisha/LICENSE" "$OUT/Xray-fedarisha-LICENSE"
 CSQTT=71712b07dbabe16fa43f5a248dc69e1ab9f3a270
 fetch_source "$SOURCE/csqtt" https://github.com/amurcanov/csqtt.git "$CSQTT"
-python3 "$SOURCE/Rawline/script/prepare_csqtt.py" "$SOURCE/csqtt"
+python3 "$ROOT/scripts/prepare_rawline_csqtt.py" "$SOURCE/csqtt"
 python3 "$ROOT/scripts/prepare_mobile_csqtt.py" "$SOURCE/csqtt"
 rustup toolchain install 1.97.1 --profile minimal
 rustup target add --toolchain 1.97.1 "$RUST"
