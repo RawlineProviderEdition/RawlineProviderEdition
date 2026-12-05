@@ -60,7 +60,7 @@ class Mrtt:Qwdtt() {
             serverAccess.length<=2048 && binding.length<=8192
     }
 
-    override fun parseFromLink(link:String):Boolean = parseFromJson(importLink(link) ?: return false)
+    override fun parseFromLink(link:String):Boolean = importLink(link)?.let(::parseFromJson) ?: false
 
     override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
         "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
