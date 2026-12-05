@@ -42,7 +42,8 @@ object AccountLab {
 
     /** The VK account that creates call hashes (the "#" generator and the hash mode); the first bound one by default. */
     fun hashAccount(): VkAccountStore {
-        val chosen = DataStore.configurationStore.getString(HASH_ACCOUNT, "").orEmpty()
+        // Unit tests run without the app and its settings: the first bound account.
+        val chosen = if (app.rawline.mobile.SagerNet.hasApplication) DataStore.configurationStore.getString(HASH_ACCOUNT, "").orEmpty() else ""
         val linked = linkedVk()
         return vk(if (chosen in linked) chosen else linked.firstOrNull() ?: "account")
     }
@@ -51,7 +52,7 @@ object AccountLab {
     fun profileKey(type: String, server: String, port: Int) = "$type|$server:$port"
 
     /** The profile's account: empty for the first bound one, a slot, or [HASHES]. */
-    fun profileAccount(type: String, server: String, port: Int): String = runCatching {
+    fun profileAccount(type: String, server: String, port: Int): String = if (!app.rawline.mobile.SagerNet.hasApplication) "" else runCatching {
         JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }).optString(profileKey(type, server, port))
     }.getOrDefault("")
 
