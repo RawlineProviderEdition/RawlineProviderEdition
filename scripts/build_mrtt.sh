@@ -37,3 +37,11 @@ done
 cp "$SOURCE/mrtt/LICENSE" "$OUT/MRTT-LICENSE"
 printf 'MRTT %s\nRawline %s\nAndroid ABI %s\n' "$MRTT" "$RAWLINE" "$ABI" > "$OUT/SOURCES.txt"
 (cd "$OUT"; sha256sum libmrtt.so libmdtt.so > SHA256SUMS)
+python3 - "$OUT" "$MRTT" "$RAWLINE" "$ABI" <<'PY'
+from pathlib import Path
+import hashlib,json,os,sys
+metadata={'build_commit':os.environ['GITHUB_SHA'],'abi':sys.argv[4],'mrtt_commit':sys.argv[2],'core_commit':sys.argv[3],
+          'inputs':{name:hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in ['scripts/build_mrtt.sh']}}
+(Path(sys.argv[1])/'MRTT.json').write_text(json.dumps(metadata,indent=2)+'\n')
+PY
+tar -czf "$ROOT/rawline-mrtt-${GITHUB_SHA:0:8}-$ABI.tar.gz" -C "$OUT" libmrtt.so libmdtt.so MRTT-LICENSE MRTT.json SOURCES.txt SHA256SUMS

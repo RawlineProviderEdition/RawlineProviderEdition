@@ -13,13 +13,7 @@ fetch_source() {
   git -C "$1" checkout -q --detach FETCH_HEAD
   test "$(git -C "$1" rev-parse HEAD)" = "$3"
 }
-fetch_source "$SOURCE/Rawline" https://github.com/ttrroyy/qThrone.git "$REF"
 fetch_source "$SOURCE/compat" https://github.com/ttrroyy/csqttr.git "$COMPAT"
-python3 scripts/prepare_android_captcha.py "$SOURCE/Rawline/qwdtt"
-python3 scripts/prepare_mobile_carrier_socks.py qwdtt "$SOURCE/Rawline/qwdtt"
-python3 scripts/prepare_csqtt_rebirth_bridge.py "$SOURCE/Rawline/qwdtt"
-python3 scripts/prepare_csqtt_compat_bridge.py "$SOURCE/Rawline/qwdtt"
-(cd "$SOURCE/Rawline/qwdtt"; CGO_ENABLED=0 go test -run '^TestMobileSOCKS' -count=1 .)
 python3 scripts/prepare_csqtt_compat.py "$SOURCE/compat"
 python3 scripts/prepare_private_csqtt.py "$SOURCE/compat"
 rustup toolchain install 1.97.1 --profile minimal
@@ -33,7 +27,6 @@ esac
 export GOOS=android CGO_ENABLED=1
 export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang"
 test -x "$CC"
-(cd "$SOURCE/Rawline/qwdtt"; gofmt -w *.go; go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
 rustup target add --toolchain 1.97.1 "$RUST"
 cargo +1.97.1 install cargo-ndk --version 4.1.2 --locked --root "$RUNNER_TEMP/rawline-cargo-tools"
 export PATH="$RUNNER_TEMP/rawline-cargo-tools/bin:$PATH"
@@ -55,4 +48,4 @@ PY
 for binary in "$OUT/"*.so; do
   "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$binary" | grep -q 'Type:.*DYN'
 done
-tar -czf "$ROOT/rawline-csqtt-compat-${GITHUB_SHA:0:8}-$ABI.tar.gz" -C "$OUT" libqwdtt.so libcsqtt_compat.so CSQTT-Compat-LICENSE SOURCES.txt SHA256SUMS CSQTT-COMPAT.json
+tar -czf "$ROOT/rawline-csqtt-compat-${GITHUB_SHA:0:8}-$ABI.tar.gz" -C "$OUT" libcsqtt_compat.so CSQTT-Compat-LICENSE SOURCES.txt SHA256SUMS CSQTT-COMPAT.json

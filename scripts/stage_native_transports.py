@@ -79,13 +79,13 @@ if secure:
                 assert member.isfile() and '/' not in member.name and '\\' not in member.name
                 assert member.name not in files, 'Duplicate archive entry'
                 files[member.name] = tar.extractfile(member).read()
-        assert set(files) == {'libqwdtt.so', 'libwdttplus.so', 'libcsqtt_transport.so', 'qWDTT-LICENSE', 'WDTT-Plus-LICENSE', 'CSQTT-LICENSE', 'SOURCES.txt', 'SHA256SUMS', 'SECURITY.json'}
+        assert set(files) == {'libwdttplus.so', 'libcsqtt_transport.so', 'qWDTT-LICENSE', 'WDTT-Plus-LICENSE', 'CSQTT-LICENSE', 'SOURCES.txt', 'SHA256SUMS', 'SECURITY.json'}
         provenance = json.loads(files['SECURITY.json'])
         for key in ('build_commit', 'core_commit', 'wdtt_commit', 'csqtt_commit', 'inputs'):
             assert provenance[key] == secure[key], 'Secure SOCKS provenance mismatch'
         assert files['SOURCES.txt'].decode() == item['sources']
         sums = dict(line.split()[::-1] for line in files['SHA256SUMS'].decode().splitlines())
-        assert set(sums) == {'libqwdtt.so', 'libwdttplus.so', 'libcsqtt_transport.so'}
+        assert set(sums) == {'libwdttplus.so', 'libcsqtt_transport.so'}
         for name, expected in sums.items():
             assert hashlib.sha256(files[name]).hexdigest() == expected, 'Secure SOCKS binary checksum mismatch'
             output = root / 'deployment/carriers' / item['abi'] / name
@@ -108,7 +108,7 @@ if compat:
         expected = {key: compat[key] for key in ('build_commit', 'core_commit', 'csqtt_commit', 'inputs')}
         files = inspect_archive(archive, dict(expected, abi=item['abi']))
         assert files['SOURCES.txt'].decode() == item['sources']
-        for name in ('libqwdtt.so', 'libcsqtt_compat.so'):
+        for name in ('libcsqtt_compat.so',):
             (root / 'deployment/carriers' / item['abi'] / name).write_bytes(files[name])
         license_dir = root / 'app/src/main/assets/carrier-licenses' / item['abi']
         (license_dir / 'CSQTT-Compat-LICENSE').write_bytes(files['CSQTT-Compat-LICENSE'])
@@ -149,9 +149,8 @@ for item in sstp['archives']:
 
 assert 'mrtt' in lock, 'Build and pin MRTT before packaging this version'
 mrtt = lock['mrtt']
-source_paths = {p.relative_to(root).as_posix() for p in (root / 'carriers/mrtt').glob('*.go')}
-source_paths.update({'scripts/build_mrtt.sh', 'scripts/prepare_private_csqtt.py'})
-assert source_paths == set(mrtt['inputs']), 'Rebuild MRTT after adding or removing source files'
+# MRTT 1.3: its own go_client and MDTT client, prepared by Rawline's script/prepare_mrtt.py at the pin in the script.
+assert {'scripts/build_mrtt.sh'} == set(mrtt['inputs']), 'Rebuild MRTT after adding or removing source files'
 for name, expected in mrtt['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild MRTT after changing ' + name
 assert {item['abi'] for item in mrtt['archives']} == {item['abi'] for item in lock['archives']}
@@ -165,7 +164,7 @@ for item in mrtt['archives']:
             assert member.isfile() and '/' not in member.name and chr(92) not in member.name
             assert member.name not in files, 'Duplicate MRTT archive entry'
             files[member.name] = tar.extractfile(member).read()
-    assert set(files) == {'libmrtt.so', 'libmrtt_client.so', 'MRTT-LICENSE', 'MRTT.json', 'SOURCES.txt', 'SHA256SUMS'}
+    assert set(files) == {'libmrtt.so', 'libmdtt.so', 'MRTT-LICENSE', 'MRTT.json', 'SOURCES.txt', 'SHA256SUMS'}
     provenance = json.loads(files['MRTT.json'])
     assert provenance == {'build_commit': mrtt['build_commit'], 'abi': item['abi'], 'mrtt_commit': mrtt['mrtt_commit'], 'core_commit': mrtt['core_commit'], 'inputs': mrtt['inputs']}, 'MRTT build provenance mismatch'
     assert files['SOURCES.txt'].decode() == item['sources']
