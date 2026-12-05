@@ -36,4 +36,16 @@ class VkRelayOAuthTest {
     @Test fun extractsHtmlAuthorizationRedirect() {
         assertEquals("https://login.vk.com/?act=grant_access&x=1",VkRelayOAuth.nextAuthorizeUrl("<a href=\"https://login.vk.com/?act=grant_access&amp;x=1\">"))
     }
+    @Test fun aCallsTokenServesConnectsAndPingsForTwelveHours() {
+        val hour=60*60*1000L
+        // An offline token (expires_in=0) or a day-long one is kept 12 h, as MRTT 1.4 does; a shorter one as VK says.
+        assertEquals(12*hour,VkRelayOAuth.tokenUntil(0,0))
+        assertEquals(12*hour,VkRelayOAuth.tokenUntil(0,86400))
+        assertEquals(3600_000L,VkRelayOAuth.tokenUntil(0,3600))
+        val until=VkRelayOAuth.tokenUntil(0,0)
+        // Every connect and ping inside that time reuses the token: no HTTP refresh, no VK window.
+        for(now in listOf(0L,hour,11*hour))
+            assertEquals("t",VkRelayOAuth.obtainToken("t",until,now,{ error("No refresh while valid") },{ error("No VK window while valid") }))
+        assertEquals("new",VkRelayOAuth.obtainToken("t",until,12*hour,{ "new" },{ error("HTTP refresh comes first") }))
+    }
 }

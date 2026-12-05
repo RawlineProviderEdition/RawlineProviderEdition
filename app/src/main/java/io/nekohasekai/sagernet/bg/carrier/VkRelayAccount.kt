@@ -150,7 +150,7 @@ open class VkAccountStore(val slot: String) {
         val session=read()
         if(session.optString("user").let { it.isNotBlank() && it!=user }) session.remove("name")
         session.put("token",token).put("user",user)
-            .put("expires",if(expiresIn > 0) System.currentTimeMillis()+expiresIn*1000 else Long.MAX_VALUE)
+            .put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),expiresIn))
         if(session.optString("deviceId").isBlank()) session.put("deviceId",java.util.UUID.randomUUID().toString())
         write(session)
         refreshIdentity()
@@ -188,7 +188,7 @@ open class VkAccountStore(val slot: String) {
             if(fields != null) {
                 VkRelayOAuth.userId(next)?.let { session.put("user",it) }
                 session.put("token",fields.first)
-                session.put("expires",if(fields.second > 0) System.currentTimeMillis()+fields.second*1000 else Long.MAX_VALUE)
+                session.put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),fields.second))
                 writeCurrent(session)
                 return fields.first
             }
@@ -205,7 +205,7 @@ open class VkAccountStore(val slot: String) {
     private fun tokenForCalls(session: JSONObject, interactive: Boolean=true): String = VkRelayOAuth.obtainToken(
         session.optString("token"),session.optLong("expires"),System.currentTimeMillis(),
         { refreshToken(session) }, { if(!interactive) null else VkTokenRequest.obtain()?.let { (token,expires) ->
-            session.put("token",token).put("expires",if(expires>0) System.currentTimeMillis()+expires*1000 else Long.MAX_VALUE)
+            session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),expires))
             writeCurrent(session)
             token
         } }

@@ -10,6 +10,9 @@ internal object VkRelayOAuth {
         val refreshed=try { http() } catch(_: java.io.IOException) { null }
         return refreshed?.takeIf(::validToken) ?: web()?.takeIf(::validToken)
     }
+    /** As MRTT 1.4: a calls token is kept at most 12 h (VK's expires_in when shorter); a rejected one is replaced once. */
+    const val TOKEN_LIFETIME_MS = 12 * 60 * 60 * 1000L
+    fun tokenUntil(now: Long, expiresIn: Long): Long = now + if(expiresIn > 0) minOf(expiresIn*1000, TOKEN_LIFETIME_MS) else TOKEN_LIFETIME_MS
     private fun validToken(token: String) = token.isNotBlank() && token.length<=4096 && token.none { it.isWhitespace() || it.isISOControl() }
     fun trustedHttps(uri: URI): Boolean {
         val host = uri.host.orEmpty().lowercase()
