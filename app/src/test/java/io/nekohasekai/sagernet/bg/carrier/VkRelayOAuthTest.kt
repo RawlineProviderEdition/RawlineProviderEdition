@@ -16,8 +16,7 @@ class VkRelayOAuthTest {
         assertEquals("window-token",VkRelayOAuth.obtainToken("expired",0,0,{ throw java.io.IOException("offline") },{ throw java.io.IOException("offline") },{ windows++;"window-token" }))
         assertEquals(1,windows)
         assertNull(VkRelayOAuth.obtainToken("",0,0,{ null },{ null },{ null }))
-        assertEquals("window-token",VkRelayOAuth.obtainToken("",0,0,{ "bad
-token" },{ "bad token" },{ "window-token" }))
+        assertEquals("window-token",VkRelayOAuth.obtainToken("",0,0,{ "bad\ntoken" },{ "bad token" },{ "window-token" }))
     }
     @Test fun webTokenAnswer() {
         assertEquals("vk1.a.token",VkRelayOAuth.webTokenFrom("""{"type":"okay","data":{"access_token":"vk1.a.token","expires":1}}"""))
