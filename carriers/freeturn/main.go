@@ -42,6 +42,8 @@ type profile struct {
 	SOCKS     string          `json:"socks"`
 	SOCKSUser string          `json:"socks_user"`
 	SOCKSPass string          `json:"socks_pass"`
+	// The account lab's VK token: FreeTurn 5 joins calls only from an account.
+	VKToken string `json:"vk_token"`
 }
 
 func readConfig(path string) (profile, error) {
@@ -193,7 +195,16 @@ func main() {
 	cfg.ClientID = id
 
 	var vn *virtualNet
-	deps := session.Deps{Logger: logger, Solver: manualSolver(), PowCapture: powCapture(), CaptchaActive: captchaActive.Load, Options: session.Options{Traffic: true}}
+	deps := session.Deps{Logger: logger, Options: session.Options{Traffic: true}}
+	if cfg.Provider.Name == "vk" {
+		if p.VKToken == "" {
+			fatal("Bind a VK account in the account lab")
+		}
+		account := vk.NewAccount(vk.AccountConfig{Platform: string(cfg.VK.Platform), FingerprintSeed: cfg.ClientID, Log: logger})
+		account.UseWebToken(p.VKToken)
+		deps.VKAccount = account
+		deps.AuthPending = account.AuthPending
+	}
 	closeTunnel := func() {}
 	if cfg.Tunnel.Enabled() {
 		var relaySide net.PacketConn
@@ -250,33 +261,3 @@ func main() {
 	}
 }
 
-// manualSolver shows the local captcha page: in the app's WebView on Android, in the browser elsewhere.
-func manualSolver() vk.ManualSolverFunc {
-	if runtime.GOOS != "android" {
-		return vk.DefaultManualSolver
-	}
-	return vk.ProxyManualSolver(func(url string) {
-		captchaActive.Store(true)
-		fmt.Printf("CAPTCHA_SOLVE|manual|%s|freeturn\n", url)
-	}, hideCaptcha)
-}
-
-// captchaActive tells the session a check is on screen, as the original app does, so it waits for it.
-var captchaActive atomic.Bool
-
-func hideCaptcha() {
-	captchaActive.Store(false)
-	fmt.Println("CAPTCHA_DONE")
-}
-
-// powCapture is the original app's automatic check: its page in an unseen WebView solves the proof of work, which
-// VK accepts where the legacy solver is answered BOT. Elsewhere, as the original desktop client, the legacy solver.
-func powCapture() vk.PowCaptureFunc {
-	if runtime.GOOS != "android" {
-		return nil
-	}
-	return vk.ProxyPowCapture(func(url string) {
-		captchaActive.Store(true)
-		fmt.Printf("CAPTCHA_SOLVE|auto|%s|freeturn\n", url)
-	}, hideCaptcha)
-}
