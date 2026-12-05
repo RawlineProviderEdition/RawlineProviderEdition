@@ -14,7 +14,8 @@ import org.json.JSONObject
 
 /** qWDTT's WebView token fallback, only requested while creating new hashes. */
 internal object VkTokenRequest {
-    fun obtain(): Pair<String,Long>? {
+    /** The OAuth window of [slot], with that lab account's own VK session. */
+    fun obtain(slot: String = "account"): Pair<String,Long>? {
         val id=UUID.randomUUID().toString()
         val done=CountDownLatch(1)
         val result=AtomicReference<Pair<String,Long>?>(null)
@@ -32,7 +33,7 @@ internal object VkTokenRequest {
         ContextCompat.registerReceiver(app,receiver,IntentFilter(app.packageName+".CAPTCHA_RESULT"),
             app.packageName+".SERVICE",null,ContextCompat.RECEIVER_NOT_EXPORTED)
         return try {
-            CarrierUiRequests.post(id,VkRelayAccount.authorizeUrl(id),tokenState=id)
+            CarrierUiRequests.post(id,VkRelayAccount.authorizeUrl(id),tokenState=id,slot=slot)
             if(done.await(5,TimeUnit.MINUTES)) result.get() else null
         } finally {
             app.unregisterReceiver(receiver)

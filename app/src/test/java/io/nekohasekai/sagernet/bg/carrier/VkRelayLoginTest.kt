@@ -16,22 +16,12 @@ class VkRelayLoginTest {
         assertEquals("default",VkRelayLogin.userAgent("default",1))
         assertTrue(VkRelayLogin.userAgent("default",2).contains("Windows NT"))
     }
-    @Test fun tokenWindowOpensOnlyAfterAVkSession() {
-        // Client 6287487 refuses a sign-in that starts in its OAuth window («Unknown method passed»).
-        val first = java.net.URI(VkRelayLogin.oauthFirstUrl())
-        assertFalse(first.host.startsWith("oauth.vk."))
-        assertFalse(first.toString().contains("authorize"))
-        val session = listOf("remixlang=0; remixsid=abcdef0123456789")
-        assertFalse(VkRelayLogin.readyForOAuth("https://m.vk.ru/", listOf("remixlang=0")))
-        assertFalse(VkRelayLogin.readyForOAuth("https://id.vk.ru/authorize?x=1", session))
-        assertFalse(VkRelayLogin.readyForOAuth("https://oauth.vk.ru/authorize?client_id=6287487", session))
-        assertFalse(VkRelayLogin.readyForOAuth("https://vk.ru.evil.example/", session))
-        assertTrue(VkRelayLogin.readyForOAuth("https://m.vk.ru/feed", session))
-    }
-    @Test fun authorizeUrlHasNoRevoke() {
-        // revoke=1 shows VK ID's «Продолжить как …», which ends on oauth.vk.ru with HTTP 405.
+    @Test fun authorizeUrlIsTheOAuthVkComWindow() {
+        // oauth.vk.ru and revoke=1 show VK ID's «Продолжить как …», which ends with HTTP 405.
         val uri = java.net.URI(VkRelayAccount.authorizeUrl("s"))
-        assertEquals("oauth.vk.ru", uri.host)
+        assertEquals("oauth.vk.com", uri.host)
+        assertEquals("https://oauth.vk.com/blank.html", java.net.URLDecoder.decode(uri.rawQuery.substringAfter("redirect_uri=").substringBefore('&'), "UTF-8"))
+        assertTrue(uri.query.contains("display=mobile") && uri.query.contains("client_id=6287487") && uri.query.contains("scope=messages"))
         assertFalse(uri.query.contains("revoke"))
     }
 }

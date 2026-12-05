@@ -12,16 +12,6 @@ internal object VkRelayLogin {
         1 -> "https://m.vk.ru/"
         else -> "https://vk.ru/login"
     }
-    /**
-     * The token window of client 6287487: VK ID refuses a sign-in that begins in the OAuth window («Unknown method passed»),
-     * so it signs in on the login routes first and opens the OAuth page only once a session exists (as 1.1.8 and the desktop).
-     */
-    fun oauthFirstUrl() = startUrl(0)
-    /** A VK session (remixsid) exists and the page is no longer VK ID's sign-in form: time for the OAuth page. */
-    fun readyForOAuth(url: String,cookies: Collection<String>): Boolean =
-        !awaitingLogin(url) && runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").let { host ->
-            host !in listOf("oauth.vk.ru","oauth.vk.com") && (host=="vk.ru" || host.endsWith(".vk.ru") || host=="vk.com" || host.endsWith(".vk.com"))
-        } && cookies.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').trim().length >= 8 } }
     fun userAgent(default: String,attempt: Int) = if(attempt < 2) default else
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     val headers = mapOf("Accept-Language" to "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")

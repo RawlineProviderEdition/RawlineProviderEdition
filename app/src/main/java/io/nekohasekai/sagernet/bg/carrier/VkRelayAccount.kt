@@ -141,8 +141,8 @@ open class VkAccountStore(val slot: String) {
             for(group in groups) GroupRepo.postReload(group)
         }
     }
-    // The login screen signs in on m.vk.ru; oauth.vk.com would not see that session and ask to sign in again.
-    fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&response_type=token&scope=messages&v=5.199&state=$state"
+    // oauth.vk.ru shows VK ID's «Продолжить как …», which ends with HTTP 405: the oauth.vk.com window, as proxy-turn-vk-android.
+    fun authorizeUrl(state: String): String = "https://oauth.vk.com/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&response_type=token&scope=messages&state=$state&v=5.199"
     /** MRTT's VkOwnerDialog: the session of the sign-in and the OAuth token taken right after it in the same window. */
     @Synchronized fun bind(cookies: Map<String,String>,userAgent: String,token: String,user: String,expiresIn: Long) {
         require(token.isNotBlank() && token.length<=4096 && token.none { it.isWhitespace() })
@@ -202,9 +202,30 @@ open class VkAccountStore(val slot: String) {
         tokenForCalls(session, interactive).also { check(it.isNotBlank()) { "Откройте привязку VK для подтверждения входа" } }
     }
     // Without [interactive] an expired session fails at once instead of waiting for a sign-in nobody sees (a ping).
+    @Volatile private var webTokenFailedAt=0L
+    /** login.vk.ru, then login.vk.com: the web page's own token from the saved session, without a window. */
+    private fun webToken(session: JSONObject): String? {
+        val now=System.currentTimeMillis()
+        if(now-webTokenFailedAt < VkRelayOAuth.TOKEN_RETRY_MS) return null
+        val cookies=session.optJSONObject("cookies") ?: return null
+        for(domain in listOf("vk.ru","vk.com")) {
+            val header=cookies.optString("https://login.$domain")
+            if(header.isBlank()) continue
+            val token=try {
+                client.newCall(VkRelayRequests.webToken(domain,header,session.optString("userAgent"))).execute().use { VkRelayOAuth.webTokenFrom(it.body?.string().orEmpty()) }
+            } catch(_: java.io.IOException) { null }
+            if(token!=null) {
+                session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),0))
+                writeCurrent(session)
+                return token
+            }
+        }
+        webTokenFailedAt=System.currentTimeMillis()
+        return null
+    }
     private fun tokenForCalls(session: JSONObject, interactive: Boolean=true): String = VkRelayOAuth.obtainToken(
         session.optString("token"),session.optLong("expires"),System.currentTimeMillis(),
-        { refreshToken(session) }, { if(!interactive) null else VkTokenRequest.obtain()?.let { (token,expires) ->
+        { webToken(session) }, { refreshToken(session) }, { if(!interactive) null else VkTokenRequest.obtain(slot)?.let { (token,expires) ->
             session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),expires))
             writeCurrent(session)
             token

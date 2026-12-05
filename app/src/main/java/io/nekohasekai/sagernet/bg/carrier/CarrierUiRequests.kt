@@ -20,7 +20,7 @@ internal object CarrierUiRequests {
             val lock=access.channel.lock()
             try { block() } finally { lock.release() }
         }
-    fun post(id: String,url: String,turn: Boolean=false,tokenState: String?=null,onlyIfIdle: Boolean=false,automatic: Boolean=false,client: String="qwdtt"): Boolean {
+    fun post(id: String,url: String,turn: Boolean=false,tokenState: String?=null,onlyIfIdle: Boolean=false,automatic: Boolean=false,client: String="qwdtt",slot: String="account"): Boolean {
         var previousId: String? = null
         val posted = locked {
             val previous=runCatching { JSONObject(String(file().readFully(),Charsets.UTF_8)) }.getOrNull()
@@ -31,7 +31,7 @@ internal object CarrierUiRequests {
             val json=JSONObject().put("id",id).put("url",url).put("turn",turn).put("automatic",automatic).put("client",client)
                 .put("ownerPid",android.os.Process.myPid())
                 .put("expires",System.currentTimeMillis()+if(automatic) NativeCaptchaPolicy.automaticTimeout(client) else 5*60_000L)
-            if(tokenState!=null) json.put("tokenState",tokenState)
+            if(tokenState!=null) json.put("tokenState",tokenState).put("slot",slot)
             val store=file();val out=store.startWrite()
             try { out.write(json.toString().toByteArray(Charsets.UTF_8));store.finishWrite(out) }
             catch(error: Throwable) { store.failWrite(out);throw error }
@@ -82,7 +82,7 @@ internal object CarrierUiRequests {
             .putExtra("turn",json.optBoolean("turn"))
             .putExtra("automatic",json.optBoolean("automatic"))
             .putExtra("client",json.optString("client","qwdtt"))
-            .apply { json.optString("tokenState").takeIf { it.isNotEmpty() }?.let { putExtra("tokenState",it) } }
+            .apply { json.optString("tokenState").takeIf { it.isNotEmpty() }?.let { putExtra("tokenState",it).putExtra("slot",json.optString("slot","account")) } }
     }.getOrNull() }
     fun clear(id: String) {
         // Called while a request finishes on any thread; a failed lock must never end the VPN process.
