@@ -35,6 +35,27 @@ s=s.replace(old, old+'\n\tif runtime.GOOS == "android" { name = "libcsqtt_transp
 p.write_text(s,encoding='utf-8')
 PY
 python3 "$ROOT/scripts/prepare_android_captcha.py" "$SOURCE/Rawline/qwdtt"
+# MRTT runs as its own libmrtt.so here: the desktop's packet bridge for it has no Android side.
+rm -f "$SOURCE/Rawline/qwdtt/"mrtt_*.go
+python3 - "$SOURCE/Rawline/qwdtt/main.go" <<'PY'
+import re,sys
+from pathlib import Path
+p=Path(sys.argv[1]); s=p.read_text(encoding='utf-8')
+s,count=re.subn(r'\tif len\(os\.Args\) == [23] && [^\n]*-mrtt-[^\n]*\{\n(?:\t\t[^\n]*\n)*?\t\}\n','',s)
+assert 'mrtt' not in s.lower(), count
+p.write_text(s,encoding='utf-8')
+PY
+# WDTT Plus runs on its own here: a helper mode serves it the bound account's TURN.
+cp "$ROOT/carriers/qwdtt/turn_account_server.go" "$SOURCE/Rawline/qwdtt/"
+python3 - "$SOURCE/Rawline/qwdtt/main.go" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text(encoding='utf-8')
+old='\tif len(os.Args) == 3 && os.Args[1] == "-csqtt-config" {'
+assert s.count(old)==1
+s=s.replace(old,'\tif len(os.Args) == 3 && os.Args[1] == "-turn-account-config" {\n\t\tif err := runTurnAccountServer(os.Args[2]); err != nil {\n\t\t\tlog.Printf("[TURN] %v", err)\n\t\t\tos.Exit(1)\n\t\t}\n\t\treturn\n\t}\n'+old)
+p.write_text(s,encoding='utf-8')
+PY
 (cd "$SOURCE/Rawline/qwdtt"; gofmt -w creds.go csqtt_bridge.go bridge_config.go vk_account.go; go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
 cp "$SOURCE/Rawline/qwdtt/LICENSE" "$OUT/qWDTT-LICENSE"
 # WDTT Plus: its own native client, built as its Gradle task builds libclient.so.

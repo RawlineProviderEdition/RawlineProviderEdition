@@ -15,6 +15,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.CheckBox
@@ -49,6 +50,7 @@ class MaxLoginActivity : ThemedActivity() {
     private lateinit var done: TextView
     private val ui by lazy { ServerUi(this) }
     private var required = ""
+    private var slot = "max"
     private var finished = false
     private var paused = false
     private var tokenDetected = false
@@ -62,6 +64,9 @@ class MaxLoginActivity : ThemedActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         required = intent.getStringExtra("group").orEmpty().takeIf(MaxAccount::validGroup).orEmpty()
+        slot = intent.getStringExtra("slot")?.takeIf { it in app.rawline.mobile.bg.carrier.AccountLab.maxSlots() } ?: "max"
+        // Another lab account signs in from a clean web client: MAX's local storage keeps one session per origin.
+        if(intent.getBooleanExtra("fresh",false) && state==null) WebStorage.getInstance().deleteOrigin(BASE)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(MobilePalette.screen) }
         val toolbar = Toolbar(this).apply {
             title = "Привязка MAX"; setTitleTextColor(MobilePalette.text)
@@ -166,13 +171,18 @@ class MaxLoginActivity : ThemedActivity() {
                 targetOpened = true; web.loadUrl("$BASE/$required"); return@evaluateJavascript
             }
             if(group==null || (required.isNotEmpty() && group!=required)) return@evaluateJavascript
+            // The server binding and the account's own calls need the web session's device (MaxOwnerDialog of MRTT 1.3).
+            val device = snapshot.optString("device")
+            if(!MaxAccount.validDevice(device)) return@evaluateJavascript
+            val agent = MaxAccount.userAgent(snapshot.optString("agent"),snapshot.optString("locale"),snapshot.optString("screen"),
+                snapshot.optString("zone"),android.os.Build.VERSION.RELEASE.orEmpty())
             finished = true
             handler.removeCallbacksAndMessages(null)
             web.onPause()
             status.text = "Токен получен. Группа найдена — сохраняем привязку…"
             showLoading(true)
             lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { runCatching { MaxAccount.save(MaxAccount.Binding(token,group)) } }
+                val saved = withContext(Dispatchers.IO) { runCatching { MaxAccount.save(MaxAccount.Binding(token,group,device,agent),slot) } }
                 showLoading(false)
                 if(saved.isSuccess) {
                     CookieManager.getInstance().flush()
@@ -237,7 +247,18 @@ class MaxLoginActivity : ThemedActivity() {
             try { var raw = localStorage.getItem('__oneme_auth'); token = raw ? JSON.parse(raw).token : ''; } catch (e) {}
             var app = document.getElementById('app') || document.body;
             var ready = !!(app && app.querySelector('button, input, [role="button"]') && app.innerText.trim().length > 20);
-            return {url: location.href, token: typeof token === 'string' ? token : '', ready: ready};
+            var parse = function(value) { try { return JSON.parse(value); } catch (e) { return value; } };
+            var fields = function(value) { return value ? [value.deviceId, value.device_id, value.deviceID, value.device && value.device.id] : []; };
+            var candidates = [];
+            try { candidates = candidates.concat(fields(parse(localStorage.getItem('__oneme_auth')))); } catch (e) {}
+            ['__oneme_device_id', '__oneme_deviceId', 'oneme_device_id', 'deviceId', 'device_id', 'deviceID'].forEach(function(key) {
+                var value = parse(localStorage.getItem(key)); candidates.push(value); candidates = candidates.concat(fields(value));
+            });
+            Object.keys(localStorage).forEach(function(key) { if (key.indexOf('__oneme_') === 0) candidates = candidates.concat(fields(parse(localStorage.getItem(key)))); });
+            var device = candidates.find(function(value) { return typeof value === 'string' && /^[^\s|]{4,128}$/.test(value); }) || '';
+            return {url: location.href, token: typeof token === 'string' ? token : '', ready: ready, device: device,
+                agent: navigator.userAgent, locale: navigator.language, screen: screen.width + 'x' + screen.height + ' ' + devicePixelRatio + 'x',
+                zone: Intl.DateTimeFormat().resolvedOptions().timeZone};
         } catch (e) { return null; } })();"""
 
         /** The original's MaxTransportRiskDialog: five seconds before going on, and the choice not to be warned again. */

@@ -140,12 +140,15 @@ class WdttPlus : Qwdtt() {
     }
 
     override fun privateConfig(port: Int, udpPort: Int, credentials: CarrierBridgeCredentials): JsonObject {
-        if (legacy && engine == "qwdtt") return asQwdtt().privateConfig(port, udpPort, credentials)
+        if (legacy && engine == "qwdtt") return asQwdtt().also { it.turnAccount = turnAccount }.privateConfig(port, udpPort, credentials)
+        val account = turnAccount
         require(server.isNotBlank() && serverPort in 1..65535)
         require(password.isNotEmpty() && password.none { it == '\n' || it == '\r' })
         require(deviceId.isNotEmpty() && deviceId.none { it == '\n' || it == '\r' })
-        require(hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
-        require((hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
+        require(account != null || hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
+        require((account != null || hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
+        // With the lab account, one worker group per nine workers, as the desktop bridge names them (accountGroups).
+        val calls = if (account != null) (1..((workers + 8) / 9).coerceIn(1, 4)).map { "account-group-$it" } else hashes
         // Flags as WDTT Plus's TunnelManager passes them; Go boolean flags only as -flag=value.
         val args = mutableListOf(
             "-peer", Hosts.displayAddress(server, serverPort), "-startup-config-stdin=true",
@@ -158,14 +161,17 @@ class WdttPlus : Qwdtt() {
             "-config-first-start=true",
         )
         if (turnSni.isNotBlank()) args += listOf("-turn-sni", turnSni)
-        if (hashes.size > 1) args += "-hash-fallback=true"
+        if (calls.size > 1) args += "-hash-fallback=true"
         args += listOf("-captcha-mode", captchaMode)
         // "hashes" is not passed on: it lets the log redactor hide every hash on its own.
-        return jsonObjectOf("args" to JsonArray.of(*args.toTypedArray()), "hashes" to JsonArray.of(*hashes.toTypedArray()),
+        return jsonObjectOf("args" to JsonArray.of(*args.toTypedArray()), "hashes" to JsonArray.of(*calls.toTypedArray()),
             "masque_server_bootstrap" to rtMasqueServerBootstrap, "start" to jsonObjectOf(
-            "vk_hashes" to hashes.joinToString(","), "connection_password" to password,
+            "vk_hashes" to calls.joinToString(","), "connection_password" to password,
             "custom_vk_client_id" to "", "custom_vk_client_secret" to "",
-            "socks_username" to credentials.username, "socks_password" to credentials.password))
+            "socks_username" to credentials.username, "socks_password" to credentials.password)).also {
+            // Read by the TURN helper (libqwdtt.so -turn-account-config) that serves the account's calls to this client.
+            if (account != null) it["turn_account"] = account
+        }
     }
 
     companion object {

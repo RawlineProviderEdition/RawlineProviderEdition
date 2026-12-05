@@ -14,7 +14,7 @@ import kotlin.coroutines.coroutineContext
 enum class CarrierKind(val executable: String, val configFlag: String, val minimumApi: Int) {
     QWDTT("libqwdtt.so", "-config", 24),
     CSQTT("libqwdtt.so", "-csqtt-config", 26),
-    MRTT("libmrtt.so", "-mrtt-config", 26),
+    MRTT("libmrtt.so", "-config", 26),
     OPENFLUX("libopenflux.so", "--rawline-config", 24),
     OPENFLUXKEY("libopenfluxkey.so", "--rawline-config", 24),
     OLCRTC("libolcrtc.so", "--rawline-config", 24),
@@ -60,11 +60,12 @@ class CarrierProcess private constructor(private val process: Process, private v
     private class TransientStartup:IllegalStateException("Временная ошибка авторизации VK; повторите подключение")
     private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT,CarrierKind.MRTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; CarrierKind.OPENFLUX -> "openflux"; CarrierKind.OPENFLUXKEY -> "openfluxkey"; CarrierKind.FREETURN,CarrierKind.FREETURN_TCP -> "freeturn"; else -> "qwdtt" })
     private val health=NativeTransportHealth(
-        minimumRecoveryPeak=if(kind==CarrierKind.CSQTT) 10 else if(kind==CarrierKind.MRTT) 3 else 9,
+        minimumRecoveryPeak=if(kind==CarrierKind.CSQTT) 10 else if(kind==CarrierKind.MRTT) 1 else 9,
         freeTurn=kind.isFreeTurn,
     )
     private var wdttLifecycle: WdttPlusLifecycle? = null
     private var wdttBootstrap: WdttPlusBootstrapRelay? = null
+    private var turnAccount: TurnAccountHelper? = null
     private var wdttDeadSince=0L
     fun recoveryFailure(): Pair<String,Boolean>? {
         if(closed.get() || captcha.waiting) return null
@@ -88,6 +89,7 @@ class CarrierProcess private constructor(private val process: Process, private v
         wdttLifecycle?.close(); wdttLifecycle = null
         wdttBootstrap?.close(); wdttBootstrap = null
         captcha.close()
+        turnAccount?.close(); turnAccount = null
         runCatching { process.outputStream.write("STOP\n".toByteArray()); process.outputStream.flush() }
         runCatching { process.outputStream.close() }
         // Let the Go wrapper shut down its Rust child before sending SIGTERM.
@@ -174,6 +176,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             // dispatcher hand-off. Keep ownership outside it so that process is closed too.
             var owner: CarrierProcess? = null
             var pendingBootstrap: WdttPlusBootstrapRelay? = null
+            var pendingAccount: TurnAccountHelper? = null
             try {
                 return withContext(Dispatchers.IO) {
                     require(apiLevel >= kind.minimumApi) { "Transport requires Android API ${kind.minimumApi}" }
@@ -187,7 +190,6 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val compatible=app.rawline.mobile.outbound.json.JsonInput.parseObject(privateJson).string("protocol_variant")=="compat"
                         check(!compatible || File(nativeDirectory,"libcsqtt_compat.so").canExecute()) { "CSQTT 2.1.9 transport is not installed" }
                     }
-                    if (kind == CarrierKind.MRTT) check(File(nativeDirectory, "libmrtt_client.so").canExecute()) { "MRTT transport client is not installed" }
                     if (kind == CarrierKind.SLIPSTREAM) {
                         check(File(nativeDirectory, "libslipstream.so").canExecute()) { "Slipstream transport client is not installed" }
                     }
@@ -222,6 +224,13 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val builder = ProcessBuilder(command)
                             .directory(if (launchConfig != null) sessionDirectory else nativeDirectory).redirectErrorStream(true)
                         if (launchConfig != null) builder.environment()["LD_LIBRARY_PATH"] = nativeDirectory.absolutePath
+                        if (launchConfig?.has("turn_account") == true) {
+                            val redact = CarrierLogRedactor(privateJson, bridgeCredentials)
+                            pendingAccount = TurnAccountHelper.start(nativeDirectory, config, timeoutMs) { line ->
+                                redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
+                            }
+                            pendingAccount!!.environment(builder.environment())
+                        }
                         builder.environment()["XDG_CACHE_HOME"] = privateDirectory.absolutePath
                         // The original CSQTT app caps the Rust client's worker pool the same way.
                         if (kind == CarrierKind.CSQTT) {
@@ -230,7 +239,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                             builder.environment()["CSQTT_DIAGNOSTICS"] = "1"
                         }
                         // Lifecycle events (stream count, panel restarts) for the watchdog; no addresses or hashes.
-                        if (kind == CarrierKind.MRTT) builder.environment()["MRTT_DIAGNOSTICS"] = "1"
+                        if (kind == CarrierKind.MRTT) {
+                            builder.environment()["MRTT_DIAGNOSTICS"] = "1"
+                            // MRTT 1.3 writes its private launch files with os.CreateTemp: inside this session.
+                            builder.environment()["TMPDIR"] = sessionDirectory.absolutePath
+                        }
                         // aivpn-client keeps its server descriptors under HOME and its control token under XDG_RUNTIME_DIR.
                         if (kind == CarrierKind.AIVPN) {
                             val state = File(privateDirectory, "aivpn")
@@ -244,6 +257,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val running = CarrierProcess(child, config,allowInteractions,kind,onStatus)
                         owner = running
                         running.wdttBootstrap=pendingBootstrap; pendingBootstrap=null
+                        running.turnAccount=pendingAccount; pendingAccount=null
                         onCreated?.invoke(running)
                         if (launchConfig != null) {
                             val start = android.util.Base64.encodeToString(launchConfig.getJSONObject("start").toString().toByteArray(Charsets.UTF_8),
@@ -336,6 +350,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                             throw error
                         }
                         pendingBootstrap?.close(); pendingBootstrap=null
+                        pendingAccount?.close(); pendingAccount=null
                         owner?.close()
                         config.parentFile?.deleteRecursively()
                         throw error
@@ -347,6 +362,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                     throw error
                 }
                 pendingBootstrap?.close()
+                pendingAccount?.close()
                 owner?.close()
                 throw error
             }
