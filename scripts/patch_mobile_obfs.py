@@ -9,8 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from patch_govpn import patch_govpn
-from patch_openconnect import patch_openconnect
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,8 +27,6 @@ def patch(core: Path):
     for source in (ROOT / "core-patches" / "obfs").glob("*.go"):
         shutil.copyfile(source, target / source.name)
     subprocess.check_call(["go", "get", "github.com/bclswl0827/govpn@v0.4.3"], cwd=core)
-    patch_govpn(core / ".rawline", cwd=core)
-    patch_openconnect(core / ".rawline", cwd=core)
     context = core / "mobile" / "context.go"
     if 'outbounds, endpoints := obfs.Registries()' in context.read_text():
         return
