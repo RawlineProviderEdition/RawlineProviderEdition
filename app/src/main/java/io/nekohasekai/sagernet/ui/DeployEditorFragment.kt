@@ -332,10 +332,14 @@ open class DeployEditorFragment : Fragment() {
         if(s.kind=="mrtt") {
             if(s["manualPorts"]=="true") {
                 field(access,s,"sshPort","Порт SSH",number=true)
-                row(access) { r -> field(r,s,"peerPort","UDP-порт",number=true,pair=true);field(r,s,"webPort","Порт API",number=true,pair=true) }
-                heading(access,"Порт API слушает только 127.0.0.1 на сервере: приложение подключается к нему через SSH.")
+                row(access) { r -> field(r,s,"peerPort","UDP-порт",number=true,pair=true);field(r,s,"adminPort","Порт API",number=true,pair=true) }
+                heading(access,"Приложение подключается к API сервера через SSH.")
             }
             field(access,s,"password","Пароль владельца")
+            // MRTT 1.3 gives TURN through MDTT when the direct address is blocked; empty: no MDTT.
+            field(access,s,"mdttDomain","Домен MDTT (необязательно)")
+            heading(access,"Домен MDTT нужен для выдачи TURN аккаунтов сервера: его NS-запись должна указывать на этот сервер.")
+            row(access) { r -> field(r,s,"dns1","DNS 1",pair=true);field(r,s,"dns2","DNS 2",pair=true) }
             switch(access,s,"docker","Установка в Docker")
         } else if(s.kind!="csqtt" && s.kind!="olcrtc" && s["manualPorts"]=="true") {
             row(access) { r -> field(r,s,"peerPort","Порт туннеля",number=true,pair=true);field(r,s,"wgPort","Порт WG",number=true,pair=true) }

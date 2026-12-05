@@ -1,9 +1,11 @@
 package app.rawline.mobile.outbound.types
 
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
-import app.rawline.mobile.bg.carrier.MaxAccount
 import app.rawline.mobile.outbound.json.*
 import app.rawline.mobile.outbound.link.*
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -11,139 +13,157 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The MRTT transport: its own client over VK, MAX or Jitsi. Rules and numbers are those of the original app
- * (UiUtils.kt, WorkerCountPolicy.kt, TunnelManager.startTunnel). It shares the hash fields and the one VK binding
- * of the client with the other VK transports; a link carries VK or Jitsi, MAX is private data of this client.
+ * MRTT 1.3: TURN of a bound VK or MAX account, the client's own (the account lab) or the server owner's (a server
+ * binding over MDTT). Links and modes follow the MRTT app (LegacyMrttLink, TurnBindings, TunnelManager) and the
+ * desktop's mrtt.cpp. A link imports with no account; one with server access uses the server's account.
  */
 class Mrtt:Qwdtt() {
     override val carrierKind get() = app.rawline.mobile.bg.carrier.CarrierKind.MRTT
-    var transport="vk"
-    var vkAccessToken=""
-    /** A link's group; empty takes the bound one. */
-    var maxGroup=""
-    var jitsiRoom=""
-    var jitsiSeats=0
-    var jitsiWorkers=DEFAULT_JITSI_WORKERS
+    /** vk or max: whose call gives TURN. */
+    var provider="vk"
+    /** The link's server access (sa): pin, bp, prov, dns, dk. With dns and dk the server's account can serve this profile. */
+    var serverAccess=""
+    /** A v3 link's server binding (ProfileTurnBindings JSON), as the app stores it. */
+    var binding=""
+    /** The server binding when the link has one; otherwise, or when switched off, the client's own account. */
+    var useServer=true
+    var clientPort=9000
     var turnTransport="udp"
     var srtpMode="auto"
-    var fingerprint="firefox"
-    var clientIds="8202606,6287487"
-    var mtu=1280
-    init { type="mrtt";serverPort=46000;workers=18;turnTcp=false;obfs="unified" }
-    override fun displayType()="MRTT ("+when(transport) { "max" -> "MAX";"jitsi" -> "Jitsi";else -> "VK" }+")"
-    private val anyCount get()=hashSource=="auto_js" || transport=="max"
+    init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
+    override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else "VK")+")"
+
     override fun parseFromJson(obj:JsonObject):Boolean {
         if(obj.string("type")!="mrtt") return false
-        val copy=obj.copy();copy["type"]="qwdtt"
-        if(!copy.contains("turn_tcp")) copy["turn_tcp"]=false
-        if(!super.parseFromJson(copy)) return false
-        hashSource=obj.string("hash_source").takeIf { it in listOf("manual","auto","auto_js") } ?: "manual"
-        transport=obj.string("transport").ifEmpty { "vk" }
-        vkAccessToken=obj.string("vk_access_token")
-        maxGroup=obj.string("max_group").trim()
-        jitsiRoom=obj.string("jitsi_room").trim().lowercase()
-        jitsiSeats=if(obj.contains("jitsi_seats")) obj.int("jitsi_seats").coerceIn(0,MAX_JITSI_WORKERS) else 0
-        jitsiWorkers=(if(obj.contains("jitsi_workers")) obj.int("jitsi_workers") else DEFAULT_JITSI_WORKERS).coerceIn(MIN_JITSI_WORKERS,MAX_JITSI_WORKERS)
+        name=obj.string("tag").ifEmpty { obj.string("name") }
+        server=obj.string("server").trim()
+        serverPort=if(obj.contains("server_port")) obj.int("server_port") else 46000
+        password=obj.string("password")
+        // Profiles of earlier versions name the provider "transport"; Jitsi is not MRTT 1.3's.
+        provider=obj.string("provider").ifEmpty { if(obj.string("transport")=="max") "max" else "vk" }
+        serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
+        binding=obj.string("binding")
+        useServer=if(obj.contains("use_server")) obj.bool("use_server") else true
+        workers=(if(obj.contains("workers")) obj.int("workers") else DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
+        clientPort=if(obj.contains("client_port")) obj.int("client_port") else 9000
+        diagKey=obj.string("diag_key")
         turnTransport=obj.string("turn_transport").ifEmpty { runCatching { app.rawline.mobile.database.DataStore.relayDefaultMrttTransport }.getOrDefault("udp") }
+            .let { if(it=="udp") "udp" else "tcp" }
         srtpMode=obj.string("srtp_mode").ifEmpty { "auto" }
-        fingerprint=obj.string("fingerprint").ifEmpty { "firefox" }
-        clientIds=obj.string("client_ids").ifEmpty { "8202606,6287487" }
-        customTurnIps=obj.string("custom_turn_ips")
-        mtu=if(obj.contains("mtu")) obj.int("mtu") else 1280
-        obfs="unified"
-        hashes=obj.array("hashes").strings().take(MAX_HASHES).map(VkCallHash::strip).filter { it.isNotEmpty() }
-        workers=normalizeWorkers(if(obj.contains("workers")) obj.int("workers") else 18,hashes.size,anyCount || hashSource=="auto")
-        return transport in listOf("vk","max","jitsi") && turnTransport in listOf("udp","tcp_tls") &&
-            srtpMode in listOf("auto","wrap","dtls") && vkAnonPath in listOf("vkcalls","legacy") && captchaMode in listOf("auto","wv","rjs") &&
-            mtu in listOf(1280,1400,1500) && (maxGroup.isEmpty() || validMaxGroup(maxGroup)) && (jitsiRoom.isEmpty() || validJitsiRoom(jitsiRoom)) &&
-            vkAccessToken.length<=4096 && vkAccessToken.none(Char::isWhitespace)
+        customTurnIps=obj.string("custom_turn_ips").trim()
+        deviceIdProvided=obj.string("device_id").isNotEmpty()
+        if(deviceIdProvided) deviceId=obj.string("device_id")
+        hashes=emptyList();hashSource="manual"
+        return server.isNotEmpty() && serverPort in 1..65535 && provider in listOf("vk","max") &&
+            password.toByteArray(Charsets.UTF_8).size<=256 && password.none { it=='|' || it.isISOControl() } &&
+            srtpMode in listOf("auto","wrap","dtls") && clientPort in 1..65535 && diagKey.length<=512 &&
+            serverAccess.length<=2048 && binding.length<=8192
     }
-    override fun parseFromLink(link:String):Boolean {
-        val decoded=parseLink(link) ?: return false
-        val json=jsonObjectOf("type" to "mrtt","tag" to decoded.host,"server" to decoded.host,"server_port" to decoded.port,"password" to decoded.password,
-            "hashes" to JsonArray.of(*decoded.hashes.toTypedArray()),"vk_access_token" to decoded.token,"max_group" to decoded.maxGroup,
-            "jitsi_room" to decoded.jitsiRoom,"jitsi_seats" to decoded.jitsiSeats,
-            // The transport comes from the link, VK when it names none; MAX is chosen by hand here.
-            "transport" to decoded.transport.ifEmpty { "vk" })
-        when {
-            decoded.token.isNotEmpty() -> json["hash_source"] = "auto_js"
-            decoded.hashes.isNotEmpty() || decoded.transport == "jitsi" || decoded.maxGroup.isNotEmpty() ->
-                json["hash_source"] = "manual"
+
+    override fun parseFromLink(link:String):Boolean = parseFromJson(importLink(link) ?: return false)
+
+    override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
+        "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
+        "client_port" to clientPort,"diag_key" to diagKey,"turn_transport" to turnTransport,"srtp_mode" to srtpMode,
+        "custom_turn_ips" to customTurnIps,"device_id" to deviceId)
+
+    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id")) it.remove(key) }
+
+    /** LegacyMrttLink.shareProfile of the app. */
+    override fun exportToLink():String {
+        val query=mutableListOf(if(binding.isEmpty()) "v=2" else "v=3","name="+encode(name.take(100)),"host="+encode(server),"peer=$serverPort",
+            "password="+encode(password),"client=$clientPort","workers=$workers")
+        if(diagKey.isNotEmpty()) query+="dk="+encode(diagKey)
+        if(serverAccess.isNotEmpty()) query+="sa="+encode(serverAccess)
+        if(binding.isNotEmpty()) query+="binding="+encode(binding)
+        return SCHEME+encrypt("connect?"+query.joinToString("&"))
+    }
+
+    fun hasServerBinding():Boolean {
+        if(binding.isNotEmpty()) return true
+        val access=jsonObject(serverAccess) ?: return false
+        return access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty()
+    }
+
+    /** TurnBindings.forProfile of the app: the link's binding for [wanted], else one derived from the config password. */
+    fun serverBinding(wanted:String):JsonObject {
+        val peer=Hosts.displayAddress(server,serverPort)
+        val grant:JsonObject
+        if(binding.isNotEmpty()) {
+            grant=bindingGrants(jsonObject(binding) ?: JsonObject()).lastOrNull { it.string("provider")==wanted }
+                ?: error("В этом профиле нет серверного доступа ${wanted.uppercase()}.")
+        } else {
+            val access=jsonObject(serverAccess) ?: JsonObject()
+            check(access.string("pin").startsWith("sha256/")) { "В ссылке нет отпечатка сертификата сервера. Попросите у владельца сервера новую ссылку на конфиг." }
+            val apiPort=(if(access.contains("bp")) access.int("bp") else BINDING_PORT).takeIf { it in 1..65535 } ?: BINDING_PORT
+            grant=jsonObjectOf("provider" to wanted,"peer" to peer,"url" to "https://${Hosts.displayAddress(server,apiPort)}/api/turn-binding",
+                "grant" to bindingGrant(wanted,password),"workers" to MAX_WORKERS,"pin" to access.string("pin"),"dns" to access.string("dns"),"dk" to access.string("dk"))
         }
-        return parseFromJson(json)
+        check(validGrant(grant,peer)) { "У привязки другой адрес или порт подключения." }
+        check(grant.string("dns").isNotEmpty() && grant.string("dk").isNotEmpty()) {
+            "Серверная привязка работает через MDTT. Попросите у владельца сервера новую ссылку на конфиг."
+        }
+        return grant
     }
-    override fun exportToJson()=super.exportToJson().also {
-        for(key in listOf("mode","raw_port","go_dns","device_id")) it.remove(key)
-        it["transport"]=transport;it["vk_access_token"]=vkAccessToken;it["max_group"]=maxGroup;it["jitsi_room"]=jitsiRoom
-        it["jitsi_seats"]=jitsiSeats;it["jitsi_workers"]=jitsiWorkers;it["turn_transport"]=turnTransport;it["srtp_mode"]=srtpMode
-        it["fingerprint"]=fingerprint;it["client_ids"]=clientIds;it["custom_turn_ips"]=customTurnIps;it["mtu"]=mtu
-        it["device_id"]=deviceId
-    }
-    override fun exportToLink():String = formatLink(server,serverPort,password,if(hashSource=="manual") hashes else emptyList(),
-        if(hashSource=="auto_js") vkAccessToken else "",maxGroup,jitsiRoom,jitsiSeats,transport)
+
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials):JsonObject {
         require(server.isNotBlank() && serverPort in 1..65535)
         require(validPassword(password)) { "MRTT: пароль без пробелов и «|», не длиннее 128 байт" }
-        val config=jsonObjectOf("backend" to "mrtt","peer" to Hosts.displayAddress(server,serverPort),"password" to password,"transport" to transport,
-            "device_id" to deviceId,"device_name" to android.os.Build.MODEL.orEmpty().replace('|',' ').take(64),"obfs" to "unified","turn_transport" to turnTransport,
-            "srtp_mode" to srtpMode,"fingerprint" to fingerprint,"client_ids" to clientIds,"custom_turn_ips" to customTurnIps,"captcha_mode" to captchaMode,
-            "vk_auth_mode" to vkAnonPath,"mtu" to mtu,"listen" to Hosts.displayAddress("127.0.0.1",udpPort),"socks" to Hosts.displayAddress("127.0.0.1",port),
+        val config=jsonObjectOf("peer" to Hosts.displayAddress(server,serverPort),"password" to password,"device_id" to deviceId,
+            "turn_transport" to turnTransport,"native_srtp" to srtpMode,"custom_turn_ips" to customTurnIps,"diag_key" to diagKey,
+            "network_dns" to JsonArray.of(*DnsTunnel.systemResolvers().toTypedArray()),
+            "listen" to Hosts.displayAddress("127.0.0.1",udpPort),"socks" to Hosts.displayAddress("127.0.0.1",port),
             "socks_user" to credentials.username,"socks_pass" to credentials.password)
-        when(transport) {
-            "jitsi" -> {
-                require(validJitsiRoom(jitsiRoom)) { "Вставьте ссылку на комнату Jitsi" }
-                config["jitsi_room"]=jitsiRoom
-                // A worker is a room participant: the seats the server named in the link, otherwise the own count.
-                config["workers"]=(if(jitsiSeats>0) jitsiSeats else jitsiWorkers).coerceIn(MIN_JITSI_WORKERS,MAX_JITSI_WORKERS)
-            }
-            "max" -> {
-                val account=MaxAccount.current() ?: error("Чтобы подключиться через MAX, привяжите MAX в разделе «Деплой протоколов»")
-                config["max_token"]=account.token
-                config["max_group"]=maxGroup.ifEmpty { account.group }
-                config["workers"]=normalizeWorkers(workers,0,true)
-            }
-            else -> {
-                require(hashSource=="auto_js" || hashes.size in 1..MAX_HASHES) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
-                require(hashes.distinct().size==hashes.size && hashes.all { h -> h.length>=16 && h.none { it==',' || it=='|' || it.isWhitespace() } })
-                config["hashes"]=JsonArray.of(*hashes.toTypedArray())
-                if(hashSource=="auto_js") {
-                    config["vk_hash_mode"]="auto_js";config["vk_auth_mode"]="auto_js";config["vk_access_token"]=vkAccessToken
-                }
-                config["workers"]=normalizeWorkers(workers,hashes.size,hashSource=="auto_js")
-            }
-        }
+        var limit=MAX_WORKERS
+        if(useServer && hasServerBinding()) {
+            val grant=runCatching { serverBinding(provider) }.getOrElse { throw IllegalArgumentException("MRTT: "+it.message) }
+            limit=if(grant.contains("workers")) grant.int("workers") else MAX_WORKERS
+            config["binding"]=jsonObjectOf("provider" to grant.string("provider"),"url" to grant.string("url"),"grant" to grant.string("grant"),
+                "pin" to grant.string("pin"),"dns" to grant.string("dns"),"dk" to grant.string("dk"))
+        } else config["turn_account"]=turnAccount ?: throw IllegalArgumentException("MRTT: привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов")
+        config["workers"]=workers.coerceIn(1,limit.coerceIn(1,MAX_WORKERS))
         return config
     }
-    class Link(val host:String,val port:Int,val password:String,val hashes:List<String>,val token:String,val maxGroup:String,
-        val jitsiRoom:String,val jitsiSeats:Int,val transport:String)
+
     companion object {
-        const val WORKERS_PER_GROUP=9
-        const val GROUPS_PER_HASH=3
-        const val MAX_HASHES=6
-        const val MAX_WORKERS=126
-        const val MIN_JITSI_WORKERS=3
-        const val MAX_JITSI_WORKERS=16
-        const val DEFAULT_JITSI_WORKERS=6
+        const val MAX_WORKERS=100
+        const val DEFAULT_WORKERS=9
+        const val BINDING_PORT=56002
         const val SCHEME="mrtt://"
         const val SUBSCRIPTION_SCHEME="mrttsub://"
-        private val JITSI_ROOM=Regex("^[a-z0-9.:-]+/[a-z0-9]{1,64}$")
-        private val MAX_GROUP=Regex("^-?[0-9]{1,64}$")
         private val key by lazy { SecretKeySpec(MessageDigest.getInstance("SHA-256").digest("mrtt-chiper-key".toByteArray()),"AES") }
-        fun maxWorkers(hashCount:Int,anyCount:Boolean)=if(anyCount) MAX_WORKERS/WORKERS_PER_GROUP*WORKERS_PER_GROUP
-            else minOf(MAX_WORKERS,hashCount.coerceIn(1,MAX_HASHES)*GROUPS_PER_HASH*WORKERS_PER_GROUP)
-        fun normalizeWorkers(requested:Int,hashCount:Int,anyCount:Boolean)=
-            requested.coerceIn(WORKERS_PER_GROUP,maxWorkers(hashCount,anyCount))/WORKERS_PER_GROUP*WORKERS_PER_GROUP
-        fun validJitsiRoom(value:String)=JITSI_ROOM.matches(value)
-        fun validMaxGroup(value:String)=MAX_GROUP.matches(value)
+        private val DNS_DOMAIN=Regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$")
+        private val GRANT=Regex("^[A-Za-z0-9_-]{43}$")
+        private val DNS_KEY=Regex("^[A-Za-z0-9+/=_-]{16,128}$")
+        private val KEYS=listOf("v","name","host","peer","password","client","workers","dk","sa","binding","hashes","token","max","jitsi","seats","transport")
+
         fun validPassword(value:String)=value.isNotEmpty() && value.toByteArray(Charsets.UTF_8).size<=128 && value.none { it=='|' || it.isWhitespace() || it.isISOControl() }
-        /** A conference link (https://meet.example.org/Room) as host/room; null when it is not one. */
-        fun parseJitsiRoom(raw:String):String? = raw.trim().removePrefix("https://").removePrefix("http://")
-            .substringBefore('?').substringBefore('#').trimEnd('/').lowercase().takeIf(::validJitsiRoom)
         fun generatePassword():String {
             val alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
             val random=java.security.SecureRandom()
             return (1..16).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
         }
+        /** bindingKey of the app and bindingSecret of the server: SHA-256 of the provider and the config password. */
+        fun bindingGrant(provider:String,password:String):String = Base64Strict.encode(MessageDigest.getInstance("SHA-256")
+            .digest(("mrtt-turn-binding\u0000$provider\u0000$password").toByteArray(Charsets.UTF_8)),urlSafe=true,padding=false)
+
+        private fun jsonObject(text:String):JsonObject? = if(text.isEmpty() || text.length>8192) null else JsonInput.parseObjectOrNull(text)
+        /** The grants of a v3 binding: {selected, bindings:[...]} or one grant. */
+        private fun bindingGrants(binding:JsonObject):List<JsonObject> =
+            if(binding.contains("bindings")) binding.array("bindings").filterIsInstance<JsonObject>() else listOf(binding)
+        /** TurnBindingConfig.parse of the app. */
+        internal fun validGrant(b:JsonObject,peer:String):Boolean {
+            val url=runCatching { URI(b.string("url")) }.getOrNull() ?: return false
+            val pin=b.string("pin");val dns=b.string("dns")
+            val workers=if(b.contains("workers")) b.int("workers") else 20
+            return b.string("provider") in listOf("vk","max") && b.string("peer")==peer && url.scheme=="https" && !url.host.isNullOrEmpty() &&
+                url.rawUserInfo==null && url.path=="/api/turn-binding" && url.rawQuery==null && url.rawFragment==null &&
+                GRANT.matches(b.string("grant")) &&
+                (pin.isEmpty() || (pin.startsWith("sha256/") && Base64Strict.decode(pin.substring(7))?.size==32)) &&
+                (dns.isEmpty() || (dns.length<=120 && DNS_DOMAIN.matches(dns) && DNS_KEY.matches(b.string("dk")))) &&
+                workers in 1..MAX_WORKERS
+        }
+
         /** Nonce (HMAC of the text) || AES-256-GCM ciphertext || tag, in url-safe base64 without padding. */
         fun encrypt(plain:String):String {
             val bytes=plain.toByteArray(Charsets.UTF_8)
@@ -160,81 +180,83 @@ class Mrtt:Qwdtt() {
                 String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8)
             }.getOrNull()
         }
-        private fun component(value:String)=runCatching { java.net.URLDecoder.decode(value.replace("+","%2B"),"UTF-8") }.getOrNull()
-        private val CONCATENATED=Regex("(?:^|[&;]|(?<=[a-zA-Z0-9_]))(v|host|peer|password|client|hashes|token|max|jitsi|seats|workers|transport)=([^&?]*?)(?=(?:v|host|peer|password|client|hashes|token|max|jitsi|seats|workers|transport)=|$)",RegexOption.IGNORE_CASE)
-        private fun query(raw:String):Map<String,String>? {
+        private fun encode(value:String)=URLEncoder.encode(value,"UTF-8")
+        /** URLDecoder of the app: "+" is a space, as URLEncoder writes it. */
+        private fun decode(value:String)=runCatching { URLDecoder.decode(value,"UTF-8") }.getOrNull()
+        /** parseRawQuery of the original: a repeated key is refused, concatenated parameters of older panels are still read. */
+        internal fun query(raw:String):Map<String,String>? {
             val text=raw.replace("&amp;","&")
             val result=linkedMapOf<String,String>()
             for(part in text.split(Regex("[&;]"))) {
                 val at=part.indexOf('=');if(at<=0) continue
-                val name=component(part.substring(0,at)) ?: continue
+                val name=decode(part.substring(0,at)) ?: continue
                 if(name in result) return null
                 result[name]=part.substring(at+1)
             }
             if(listOf("v","host","peer").all { it in result }) return result
             val found=linkedMapOf<String,String>()
-            for(match in CONCATENATED.findAll(text)) {
+            val matches=Regex("(${KEYS.joinToString("|")})=",RegexOption.IGNORE_CASE).findAll(text).toList()
+            for((index,match) in matches.withIndex()) {
                 val name=match.groupValues[1].lowercase()
                 if(name in found) return null
-                found[name]=match.groupValues[2]
+                val end=matches.getOrNull(index+1)?.range?.first ?: text.length
+                found[name]=text.substring(match.range.last+1,end)
             }
-            return found.takeIf { f -> listOf("v","host","peer").all { it in f } } ?: result.takeIf { it.isNotEmpty() }
-        }
-        /** parseMrttLink of the original: only the encrypted form, no nested links. */
-        fun withPeerPort(link: String, port: Int): String {
-            if (port !in 1..65535 || !link.startsWith(SCHEME, ignoreCase = true)) return link
-            val payload = decrypt(link.substring(SCHEME.length)) ?: return link
-            if (!payload.startsWith("connect?", ignoreCase = true)) return link
-            val match = Regex("(?:^|&)peer=([0-9]+)(?=&|$)").findAll(payload.substring(8)).singleOrNull() ?: return link
-            val value = match.groups[1] ?: return link
-            if (value.value.toIntOrNull() == port) return link
-            val corrected = payload.replaceRange(value.range.first + 8, value.range.last + 9, port.toString())
-            return SCHEME + encrypt(corrected)
+            return found.takeIf { f -> listOf("v","host","peer").all { it in f } }
         }
 
-        fun parseLink(raw:String):Link? {
+        fun withPeerPort(link:String,port:Int):String {
+            if(port !in 1..65535 || !link.startsWith(SCHEME,ignoreCase=true)) return link
+            val payload=decrypt(link.substring(SCHEME.length)) ?: return link
+            if(!payload.startsWith("connect?",ignoreCase=true)) return link
+            val match=Regex("(?:^|&)peer=([0-9]+)(?=&|$)").findAll(payload.substring(8)).singleOrNull() ?: return link
+            val value=match.groups[1] ?: return link
+            if(value.value.toIntOrNull()==port) return link
+            return SCHEME+encrypt(payload.replaceRange(value.range.first+8,value.range.last+9,port.toString()))
+        }
+
+        /**
+         * LegacyMrttLink.importProfile of the app, as the profile JSON; null for anything else. Older links' hashes,
+         * tokens and rooms are not MRTT 1.3's and are left out: such a profile runs on the client's own account.
+         */
+        fun importLink(raw:String):JsonObject? {
             val text=raw.trim()
-            if(!text.startsWith(SCHEME,ignoreCase=true)) return null
+            if(!text.startsWith(SCHEME,ignoreCase=true) || text.length>(1 shl 16)) return null
             val plain=decrypt(text.substring(SCHEME.length)) ?: return null
             if(plain.contains("://") || (!plain.contains("host=") && !plain.contains("connect?"))) return null
             val values=query(if(plain.startsWith("connect?",ignoreCase=true)) plain.substring(8) else plain) ?: return null
-            fun value(name:String)=values[name]?.let(::component)
-            if(value("v")!="2") return null
-            val host=value("host")?.takeIf { it.isNotBlank() } ?: return null
-            if(host=="0.0.0.0" || host=="127.0.0.1" || host.equals("localhost",true) || host=="::1" || host.any(Char::isWhitespace)) return null
-            val port=value("peer")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-            val password=value("password")?.trim().orEmpty()
-            if(password.any(Char::isWhitespace)) return null
-            var hashes=emptyList<String>()
-            values["hashes"]?.let { joined ->
-                val parts=joined.split('+')
-                if(parts.size !in 1..MAX_HASHES || parts.any { it.isEmpty() }) return null
-                hashes=parts.map { VkCallHash.strip(component(it).orEmpty()) }
-                if(hashes.any { it.length<16 || it.any(Char::isWhitespace) } || hashes.distinct().size!=hashes.size) return null
+            fun value(name:String)=values[name]?.let(::decode).orEmpty()
+            val version=value("v")
+            if(version!="2" && version!="3") return null
+            val host=value("host").removeSurrounding("[","]")
+            val port=value("peer").toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            if(host.isEmpty() || host in listOf("0.0.0.0","127.0.0.1","::1") || host.equals("localhost",true) || host.any { it.isWhitespace() || it in "/@?#" }) return null
+            val secret=value("password")
+            if(secret.toByteArray(Charsets.UTF_8).size>256 || secret.any { it=='|' || it.isISOControl() }) return null
+            val name=value("name").trim().take(100)
+            val obj=jsonObjectOf("type" to "mrtt","tag" to name.ifEmpty { "MRTT $host" },"server" to host,"server_port" to port,"password" to secret)
+            val access=value("sa").take(2048)
+            val accessJson=jsonObject(access)
+            if(accessJson!=null) obj["server_access"]=access
+            if(version=="3") {
+                val bindingText=value("binding")
+                val parsed=jsonObject(bindingText) ?: return null
+                val selected=if(parsed.contains("bindings")) parsed.string("selected") else parsed.string("provider")
+                val active=bindingGrants(parsed).lastOrNull { it.string("provider")==selected }?.let { validGrant(it,Hosts.displayAddress(host,port)) } ?: false
+                if(secret.isBlank() || !active) return null
+                obj["binding"]=bindingText
+                obj["provider"]=selected
+            } else {
+                val prov=accessJson?.string("prov").orEmpty()
+                obj["provider"]=if(prov=="vk" || prov=="max") prov else if("max" in values || value("transport")=="max") "max" else "vk"
             }
-            val token=if("token" in values) value("token")?.trim().orEmpty().also { if(it.isEmpty() || it.length>4096 || it.any(Char::isWhitespace)) return null } else ""
-            if(hashes.isNotEmpty() && token.isNotEmpty()) return null
-            val group=if("max" in values) value("max")?.trim().orEmpty().also { if(!validMaxGroup(it)) return null } else ""
-            if(group.isNotEmpty() && (hashes.isNotEmpty() || token.isNotEmpty())) return null
-            val room=if("jitsi" in values) value("jitsi")?.trim()?.lowercase().orEmpty().also { if(!validJitsiRoom(it)) return null } else ""
-            val seats=value("seats")?.toIntOrNull()?.coerceIn(1,MAX_JITSI_WORKERS) ?: 0
-            val transport=value("transport")?.trim()?.lowercase().orEmpty().takeIf { it=="vk" || it=="jitsi" }.orEmpty()
-            return Link(host,port,password,hashes,token,group,room,seats,transport)
+            if("workers" in values) obj["workers"]=(value("workers").toIntOrNull() ?: DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
+            value("client").toIntOrNull()?.takeIf { it in 1..65535 }?.let { obj["client_port"]=it }
+            obj["diag_key"]=value("dk").take(512)
+            return obj
         }
-        /** formatMrttLink of the original. */
-        fun formatLink(host:String,peer:Int,password:String,hashes:List<String>,token:String,maxGroup:String,jitsiRoom:String,jitsiSeats:Int,transport:String):String {
-            fun encode(value:String)=java.net.URLEncoder.encode(value,"UTF-8")
-            val query=mutableListOf("v=2","host=$host","peer=$peer","password="+encode(password))
-            if(maxGroup.isNotEmpty()) query+="max=$maxGroup"
-            else if(hashes.isNotEmpty()) query+="hashes="+hashes.joinToString("+")
-            else if(token.isNotEmpty()) query+="token=$token"
-            if(jitsiRoom.isNotEmpty()) {
-                query+="jitsi="+encode(jitsiRoom)
-                if(jitsiSeats>0) query+="seats=$jitsiSeats"
-            }
-            if(transport=="vk" || transport=="jitsi") query+="transport=$transport"
-            return SCHEME+encrypt("connect?"+query.joinToString("&"))
-        }
+        fun isLink(raw:String)=importLink(raw)!=null
+
         /** A subscription: one link with several configs. Only valid mrtt links enter: this is a trust boundary. */
         fun decodeSubscription(raw:String):List<Pair<String,String>>? {
             val text=raw.trim()
@@ -243,7 +265,7 @@ class Mrtt:Qwdtt() {
             if(json.int("v")!=1) return null
             val links=json.array("links").filterIsInstance<JsonObject>().mapIndexedNotNull { index,item ->
                 val link=item.string("link").trim()
-                if(parseLink(link)==null) null else item.string("name").ifBlank { "Ссылка ${index+1}" } to link
+                if(!isLink(link)) null else item.string("name").ifBlank { "Ссылка ${index+1}" } to link
             }
             return links.ifEmpty { null }
         }
