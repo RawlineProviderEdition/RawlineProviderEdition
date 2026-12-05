@@ -22,6 +22,16 @@ class PanelCommandsTest {
         assertFalse(local.contains("WDTT_DOMAIN"))
     }
 
+    @Test fun envPassesOnlyATypedMdttDomain() {
+        val env = PanelCommands.env(server("protocols" to "mrtt", "access" to "local", "mdttDomain" to "M.example.org", "mdttNs" to "ns.example.org"))
+        assertTrue(env, env.endsWith("WDTT_MDTT_DOMAIN='m.example.org' WDTT_MDTT_NS='ns.example.org'"))
+        // Absent, the installer keeps the domain it stored.
+        assertFalse(PanelCommands.env(server("protocols" to "mrtt", "access" to "local")).contains("WDTT_MDTT"))
+        assertTrue(PanelCommands.needsDnsPage(listOf("mrtt")) && !PanelCommands.needsDnsPage(listOf("wdtt")))
+        assertNotNull(PanelCommands.mdttError("t.example.org", "ns.example.org", "t.example.org"))
+        assertNull(PanelCommands.mdttError("m.example.org", "ns.example.org", "t.example.org"))
+    }
+
     @Test fun envRejectsWhatCouldReachTheShell() {
         val bad = listOf(
             arrayOf("protocols" to "wdtt;reboot", "access" to "local"),

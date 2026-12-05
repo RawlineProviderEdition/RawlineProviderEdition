@@ -27,6 +27,7 @@ internal class ChainRequest(
     /** The directly dialed hop detours here instead; an Xray one is bridged back into sing-box for it. */
     val tailDetour: String = "",
     val tailResolvesViaDns: Boolean = false,
+    val selectorMember: Boolean = false,
 )
 
 /** A group whose landing / front proxy a chain carries, by name. */
@@ -312,9 +313,11 @@ internal class ChainBuilder(
             state.error = scanError
             return ingressTag
         }
+        val carrierIds = if (req.selectorMember) state.selectorCarriers else state.requiredCarriers
+        hops.mapTo(carrierIds) { it.id }
 
         val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound,
-            hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.carrierKind?.tcpOnly == true })
+            hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true })
         if (warpError.isNotEmpty()) { state.error = warpError; return ingressTag }
 
         val last = hops.lastOrNull()
@@ -471,7 +474,7 @@ internal class ChainBuilder(
             }
             val obj = result.json
             obj["tag"] = tag
-            if (state.carrierPlans[hop.id]?.kind?.tcpOnly == true) obj["network"] = "tcp"
+            if (state.carrierPlans[hop.id]?.tcpOnly == true) obj["network"] = "tcp"
             if (idx == 0 || (opts.warpWrap && idx == 1)) {
                 val tunnelDns = when (val outbound = hop.outbound) {
                     is app.rawline.mobile.outbound.types.OpenConnect -> outbound.tunnel_dns

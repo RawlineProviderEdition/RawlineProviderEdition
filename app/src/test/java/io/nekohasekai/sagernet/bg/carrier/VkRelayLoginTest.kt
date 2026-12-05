@@ -16,4 +16,12 @@ class VkRelayLoginTest {
         assertEquals("default",VkRelayLogin.userAgent("default",1))
         assertTrue(VkRelayLogin.userAgent("default",2).contains("Windows NT"))
     }
+    @Test fun authorizeUrlIsTheOAuthVkComWindow() {
+        // oauth.vk.ru and revoke=1 show VK ID's «Продолжить как …», which ends with HTTP 405.
+        val uri = java.net.URI(VkRelayAccount.authorizeUrl("s"))
+        assertEquals("oauth.vk.com", uri.host)
+        assertEquals("https://oauth.vk.com/blank.html", java.net.URLDecoder.decode(uri.rawQuery.substringAfter("redirect_uri=").substringBefore('&'), "UTF-8"))
+        assertTrue(uri.query.contains("display=mobile") && uri.query.contains("client_id=6287487") && uri.query.contains("scope=messages"))
+        assertFalse(uri.query.contains("revoke"))
+    }
 }

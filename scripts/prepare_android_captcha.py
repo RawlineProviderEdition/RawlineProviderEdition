@@ -4,8 +4,11 @@ import sys
 root = Path(sys.argv[1])
 p = root / "creds.go"
 s = p.read_text(encoding="utf-8")
-start = "func requestWebViewCaptcha(streamID int, captchaErr *VkCaptchaError, mode string, timeout time.Duration) (string, error) {"
-assert s.count(start) == 1
+# Newer cores add a parent context to the signature; the patch goes after whichever line it is.
+assert s.count("func requestWebViewCaptcha(") == 1
+start = s[s.index("func requestWebViewCaptcha("):]
+start = start[:start.index("{\n") + 1]
+parents = "parents ...context.Context" in start
 # The original per-mode timeouts stay: auto 10 s, manual 60 s, selected 120 s.
 s = s.replace(start, start + '\n\tif runtime.GOOS == "android" && desktopProbeOnly && !desktopInteractiveProbe {\n\t\treturn "", errCaptchaInteractionRequired\n\t}')
 s = s.replace("if desktopBridgeMode {", 'if desktopBridgeMode && runtime.GOOS != "android" {', 1)
@@ -13,7 +16,8 @@ if '"runtime"' not in s:
     s = s.replace("import (", 'import (\n\t"runtime"', 1)
 old = "waitCtx, cancel := context.WithTimeout(context.Background(), timeout)"
 assert s.count(old) == 1
-s = s.replace(old, "parent := bridgeContext\n\tif parent == nil { parent = context.Background() }\n\twaitCtx, cancel := context.WithTimeout(parent, timeout)")
+s = s.replace(old, "parent := bridgeContext\n" + ("\tif len(parents) > 0 && parents[0] != nil { parent = parents[0] }\n" if parents else "") +
+    "\tif parent == nil { parent = context.Background() }\n\twaitCtx, cancel := context.WithTimeout(parent, timeout)")
 p.write_text(s, encoding="utf-8")
 
 # Preserve account TURN authorization in the private bridge configuration.

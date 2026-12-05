@@ -23,7 +23,6 @@
     <string name="sub_settings_sort_name">Sort alphabetically</string>
     <string name="sub_settings_sort_summary">Ping: fastest servers first after a group test. Alphabetical: on saving and updating the subscription.</string>
     <string name="sub_settings_presentation">Server display</string>
-    <string name="sub_settings_allow_collapse">Allow collapsing</string>
     <string name="sub_settings_hide_servers">Hide server settings</string>
     <string name="sub_settings_hide_servers_summary">Hide the server edit button for this subscription on the home screen.</string>
     <string name="sub_settings_ignore_filters">Ignore name filters</string>

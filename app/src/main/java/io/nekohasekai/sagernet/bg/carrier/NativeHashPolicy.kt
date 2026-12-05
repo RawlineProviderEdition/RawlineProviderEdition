@@ -7,8 +7,8 @@ import app.rawline.mobile.outbound.types.Mrtt
 import app.rawline.mobile.outbound.OutboundFactory
 
 object NativeHashPolicy {
-    /** All three clients can share the qWDTT account binding. CSQTT also accepts a link's own token. */
-    fun supportsAutomatic(profile: Qwdtt) = profile.type in listOf("qwdtt", "csqtt", "mrtt", "wdttplus")
+    /** These clients can share the created hashes. CSQTT also accepts a link's own token. MRTT 1.3 has no hashes. */
+    fun supportsAutomatic(profile: Qwdtt) = profile.type in listOf("qwdtt", "csqtt", "wdttplus")
 
     fun applyDefaultSource(profile: Qwdtt, source: String?) {
         if (!supportsAutomatic(profile) || profile.hashSourceChosen) return
@@ -26,16 +26,6 @@ object NativeHashPolicy {
     /** [picked]: the created hashes chosen for this server; none chosen takes the first ones and creates what is missing. */
     internal fun runtimeProfile(profile: Qwdtt, picked: List<String>, obtainHashes: (Int) -> List<String>, obtainToken: () -> String): Qwdtt {
         if (!supportsAutomatic(profile)) return profile
-        // MAX and Jitsi have no VK hashes; MRTT's Auto JS is its own launch-only token, as in CSQTT.
-        if(profile is Mrtt && profile.transport!="vk") return profile
-        if(profile is Mrtt && profile.hashSource=="auto_js") {
-            if(profile.vkAccessToken.isNotBlank()) return profile
-            val copy=Mrtt()
-            check(copy.parseFromJson(profile.exportToJson()))
-            copy.vkAccessToken=obtainToken()
-            check(copy.vkAccessToken.isNotBlank() && copy.vkAccessToken.length<=4096 && copy.vkAccessToken.none { it.isWhitespace() }) { "Не удалось получить токен привязанного аккаунта VK" }
-            return copy
-        }
         if(profile is Csqtt && profile.hashSource=="auto_js") {
             if(profile.vkAccessToken.isNotBlank()) return profile
             val copy=Csqtt()
@@ -101,11 +91,10 @@ object NativeHashPolicy {
                 // An updated token in the subscription wins; a locally entered one survives an absent one.
                 if(incoming.vkAccessToken.isBlank()) incoming.vkAccessToken=it.vkAccessToken
             }
+            // MRTT 1.3: the service and the TURN source are the user's choice, as the app keeps them per profile.
             if(incoming is Mrtt && it is Mrtt) {
-                incoming.turnTransport=it.turnTransport;incoming.srtpMode=it.srtpMode;incoming.vkAnonPath=it.vkAnonPath
-                incoming.fingerprint=it.fingerprint;incoming.clientIds=it.clientIds;incoming.customTurnIps=it.customTurnIps
-                incoming.mtu=it.mtu;incoming.jitsiWorkers=it.jitsiWorkers;incoming.transport=it.transport;incoming.maxGroup=it.maxGroup
-                if(incoming.vkAccessToken.isBlank()) incoming.vkAccessToken=it.vkAccessToken
+                incoming.turnTransport=it.turnTransport;incoming.srtpMode=it.srtpMode;incoming.customTurnIps=it.customTurnIps
+                incoming.provider=it.provider;incoming.useServer=it.useServer
             }
             if(incoming is WdttPlus && it is WdttPlus) {
                 incoming.tcpOnly=it.tcpOnly;incoming.turnSni=it.turnSni;incoming.rtMasque=it.rtMasque
@@ -115,7 +104,7 @@ object NativeHashPolicy {
             }
             incoming.workers=when(incoming) {
                 is Csqtt -> Csqtt.normalizeWorkers(it.workers)
-                is Mrtt -> Mrtt.normalizeWorkers(it.workers,incoming.hashes.size,incoming.hashSource!="manual" || incoming.transport=="max")
+                is Mrtt -> it.workers.coerceIn(1,Mrtt.MAX_WORKERS)
                 is WdttPlus -> WdttPlus.normalizeWorkers(it.workers,incoming.maxWorkers)
                 else -> preservedWorkers(it.workers,workerLimit(incoming))
             }
@@ -123,7 +112,7 @@ object NativeHashPolicy {
     }
     fun workerLimit(profile:Qwdtt):Int {
         if(profile is Csqtt) return 100
-        if(profile is Mrtt) return Mrtt.maxWorkers(profile.hashes.size,profile.hashSource!="manual" || profile.transport=="max")
+        if(profile is Mrtt) return Mrtt.MAX_WORKERS
         val slots=if(profile is WdttPlus) 4 else Qwdtt.MAX_HASHES
         val hashes=if(profile.hashSource=="auto") slots else profile.hashes.size.coerceIn(1,slots)
         // WDTT Plus groups 9 workers each up to 108 whatever the hash count.

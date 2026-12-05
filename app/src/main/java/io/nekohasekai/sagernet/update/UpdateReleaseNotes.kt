@@ -8,9 +8,10 @@ object UpdateReleaseNotes {
     const val END = "\n-->"
     private const val MAX_LENGTH = 256 * 1024
 
-    fun containsMetadata(body: String) = body.contains(START)
+    fun containsMetadata(body: String) = body.replace("\r\n", "\n").contains(START)
 
-    fun metadata(body: String): JSONObject? {
+    fun metadata(releaseBody: String): JSONObject? {
+        val body = releaseBody.replace("\r\n", "\n")
         val start = body.indexOf(START)
         if (start < 0) return null
         require(body.indexOf(START, start + START.length) < 0) { "Duplicate update metadata" }
@@ -20,7 +21,8 @@ object UpdateReleaseNotes {
         return JSONObject(body.substring(content, end))
     }
 
-    fun visible(body: String): String {
+    fun visible(releaseBody: String): String {
+        val body = releaseBody.replace("\r\n", "\n")
         val start = body.indexOf(START)
         if (start < 0) return body.trim()
         val end = body.indexOf(END, start + START.length)

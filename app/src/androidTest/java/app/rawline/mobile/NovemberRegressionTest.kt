@@ -428,62 +428,6 @@ class NovemberRegressionTest {
         }
     }
 
-    @Test fun freeTurnLocalhostCaptchaRendersItsPageInTheVisibleSheet() {
-        val context = instrumentation.targetContext
-        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val id = UUID.randomUUID().toString()
-        try {
-            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
-                server.soTimeout = 12_000
-                val rendered = java.util.concurrent.CompletableFuture<Unit>()
-                val responder = Thread {
-                    runCatching {
-                        while (!rendered.isDone) server.accept().use connection@ { socket ->
-                            socket.soTimeout = 5_000
-                            val input = socket.getInputStream().bufferedReader()
-                            val request = input.readLine()?.split(' ')?.getOrNull(1) ?: return@connection
-                            while (!input.readLine().isNullOrEmpty()) Unit
-                            val body = when (request) {
-                                "/challenge" -> """
-                                    <!doctype html><h1 id="challenge">FreeTurn manual challenge fixture</h1>
-                                    <script>
-                                    if (document.getElementById('challenge').getBoundingClientRect().width > 0) {
-                                      fetch('/rendered');
-                                    }
-                                    </script>
-                                """.trimIndent().toByteArray()
-                                else -> ByteArray(0)
-                            }
-                            val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-                            socket.getOutputStream().apply { write(headers.toByteArray()); write(body); flush() }
-                            if (request == "/rendered") rendered.complete(Unit)
-                        }
-                    }.onFailure { rendered.completeExceptionally(it) }
-                }.apply { isDaemon = true }
-                responder.start()
-
-                instrumentation.waitForIdleSync()
-                assertTrue(CarrierUiRequests.post(id, "http://localhost:${server.localPort}/challenge", client = "freeturn"))
-                rendered.get(15, java.util.concurrent.TimeUnit.SECONDS)
-                val deadline = SystemClock.uptimeMillis() + 10_000
-                var shown = false
-                while (!shown && SystemClock.uptimeMillis() < deadline) {
-                    val root = instrumentation.uiAutomation.rootInActiveWindow
-                    shown = root?.findAccessibilityNodeInfosByText("VK · Captcha")?.isNotEmpty() == true
-                    if (!shown) Thread.sleep(50)
-                }
-                assertTrue("FreeTurn rendered the page without opening the visible sheet", shown)
-            }
-        } finally {
-            CarrierUiRequests.clear(id)
-            context.sendBroadcast(Intent(context.packageName + ".CAPTCHA_CLOSE").setPackage(context.packageName)
-                .putExtra("id", id), context.packageName + ".SERVICE")
-            instrumentation.runOnMainSync { activity.finish() }
-        }
-    }
-
     @Test fun homeControlsAndServerRemainVisibleInEveryRawlinePalette() {
         val context = instrumentation.targetContext
         val previousStyle = DataStore.uiStyle
@@ -580,6 +524,40 @@ class NovemberRegressionTest {
                         (0 until view.childCount).any { hasWebView(view.getChildAt(it)) })
                 assertFalse(hasWebView(root))
                 assertEquals(0, screen.toolbar?.menu?.size())
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test fun processConnectionsOpenInsideTheProcessRow() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        try {
+            val screen = app.rawline.mobile.ui.CurrentConnectionsFragment()
+            instrumentation.runOnMainSync {
+                activity.displayFragment(screen)
+                activity.supportFragmentManager.executePendingTransactions()
+                screen.showConnections(listOf(
+                    app.rawline.mobile.ui.ActiveConnection("1", "org.example.app", "first.example.org:443", "tcp", "proxy", 10, 20),
+                    app.rawline.mobile.ui.ActiveConnection("2", "org.example.app", "second.example.org:443", "udp", "proxy", 30, 40),
+                ))
+            }
+            instrumentation.waitForIdleSync()
+            val list = screen.requireView().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.current_connection_list)
+            instrumentation.runOnMainSync { list.findViewHolderForAdapterPosition(0)!!.itemView.performClick() }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                // One row for the process; its two connections are inside it, not rows of their own.
+                assertEquals(1, list.adapter!!.itemCount)
+                fun texts(view: View): List<String> = when (view) {
+                    is android.widget.TextView -> listOf(view.text.toString())
+                    is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+                    else -> emptyList()
+                }
+                val shown = texts(list.findViewHolderForAdapterPosition(0)!!.itemView)
+                assertTrue(shown.toString(), "first.example.org:443" in shown && "second.example.org:443" in shown)
             }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

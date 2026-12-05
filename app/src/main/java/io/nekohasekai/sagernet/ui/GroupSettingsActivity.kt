@@ -752,7 +752,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 summaryProvider = null
                 summary = lockedLabel
             }
-            for (key in listOf(KEY_SKIP_AUTO_UPDATE, KEY_AUTO_UPDATE_MINUTES, KEY_SHOW_INFO_CARD, KEY_ALLOW_COLLAPSE, KEY_KEEP_WORKING,
+            for (key in listOf(KEY_SKIP_AUTO_UPDATE, KEY_AUTO_UPDATE_MINUTES, KEY_SHOW_INFO_CARD, KEY_KEEP_WORKING,
                 KEY_REMOVE_DUPLICATES, KEY_REMOVE_INSECURE, KEY_REMOVE_INVALID, KEY_URL_TEST, KEY_REMOVE_UNAVAILABLE,
                 KEY_IGNORE_FILTERS) + NAME_FILTERS.map { it.first })
                 findPreference<Preference>(key)?.isVisible = subscription && settings

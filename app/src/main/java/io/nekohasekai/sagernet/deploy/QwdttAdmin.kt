@@ -50,13 +50,23 @@ class QwdttAdmin(private val server: DeployServer) {
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).writeTimeout(8, TimeUnit.SECONDS).build()
     }
 
-    private fun url(path: String): String {
+    private fun url(path: String, local: Int = 0): String {
+        if (local > 0) return "https://127.0.0.1:$local$path"
         val host = server["host"].trim().let { if (it.contains(':') && !it.startsWith('[')) "[$it]" else it }
         return "https://$host:${server.port("adminPort")}$path"
     }
 
+    /** MRTT's API port is often filtered on the way to the VPS: the call goes through SSH to its loopback, still pinned. */
     private fun call(path: String, form: Map<String, String>?): JSONObject {
-        val request = Request.Builder().url(url(path)).header("Authorization", "Bearer " + server["adminToken"]).apply {
+        if (server.kind != "mrtt") return call(path, form, 0)
+        return SshSessions.use(server) { ssh ->
+            val local = ssh.setPortForwardingL("127.0.0.1", 0, "127.0.0.1", server.port("adminPort"))
+            try { call(path, form, local) } finally { runCatching { ssh.delPortForwardingL("127.0.0.1", local) } }
+        }
+    }
+
+    private fun call(path: String, form: Map<String, String>?, local: Int): JSONObject {
+        val request = Request.Builder().url(url(path, local)).header("Authorization", "Bearer " + server["adminToken"]).apply {
             if (form == null) get() else post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
         }.build()
         client.newCall(request).execute().use { response ->
@@ -86,7 +96,8 @@ class QwdttAdmin(private val server: DeployServer) {
 
     fun create(label: String, hashes: List<String>, days: Int, maxDevices: Int): Access = parse(call("/admin/passwords",
         buildMap {
-            put("vk_hash", hashes.joinToString(",")); put("days", days.toString()); put("max_devices", maxDevices.toString())
+            // MRTT configs have no hashes: their TURN is an account's.
+            if (server.kind != "mrtt") put("vk_hash", hashes.joinToString(",")); put("days", days.toString()); put("max_devices", maxDevices.toString())
             if (label.isNotBlank()) put("label", label)
         }))
 

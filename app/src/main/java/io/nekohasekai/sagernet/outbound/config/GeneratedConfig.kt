@@ -39,6 +39,7 @@ class GeneratedConfig(
     @JvmField val carrierPlans: List<app.rawline.mobile.bg.carrier.CarrierPlan> = emptyList(),
     @JvmField val routeRuleOrigins: List<RouteRuleOrigin> = emptyList(),
     @JvmField val outboundNames: Map<String, String> = emptyMap(),
+    @JvmField val optionalCarrierKeys: Set<String> = emptySet(),
 ) {
     val ok: Boolean get() = error == null
 

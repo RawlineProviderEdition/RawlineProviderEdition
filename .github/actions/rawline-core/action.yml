@@ -35,12 +35,12 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_mobile_trusttunnel.py', 'scripts/patch_mobile_socks.py', 'scripts/patch_mobile_xray_socks.py', 'core-patches/xray-socks/*.go', 'core-patches/socks/*.go', 'core-patches/trusttunnel/*.go', 'core-patches/mobile/*.go', 'core-patches/resolve/*.go', 'core-patches/providergeo/*.go', 'scripts/patch_mobile_warp.py', 'core-patches/warp/*.go', 'scripts/patch_mobile_obfs.py', 'core-patches/obfs/*.go') }}
+        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
     - name: Install Golang
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7
       with:
-        go-version: '1.27.0'
+        go-version: '1.27.2'
         cache: false
     - name: Go module cache
       if: steps.cache.outputs.cache-hit != 'true'
@@ -60,7 +60,7 @@ runs:
       run: |
         python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
         python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
-    - name: WireGuard obfuscators and Phobos SOCKS5
+    - name: WireGuard obfuscators, Phobos SOCKS5, IPsec and OpenConnect URL support
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
@@ -163,4 +163,4 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_mobile_trusttunnel.py', 'scripts/patch_mobile_socks.py', 'scripts/patch_mobile_xray_socks.py', 'core-patches/xray-socks/*.go', 'core-patches/socks/*.go', 'core-patches/trusttunnel/*.go', 'core-patches/mobile/*.go', 'core-patches/resolve/*.go', 'core-patches/providergeo/*.go', 'scripts/patch_mobile_warp.py', 'core-patches/warp/*.go', 'scripts/patch_mobile_obfs.py', 'core-patches/obfs/*.go') }}
+        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}

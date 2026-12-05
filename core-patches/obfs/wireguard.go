@@ -311,5 +311,6 @@ func Registries() (*outbound.Registry, *endpoint.Registry) {
 	outbounds, endpoints := include.OutboundRegistry(), include.EndpointRegistry()
 	Register(outbounds, endpoints)
 	karing.Register(outbounds)
+	registerIPsec(outbounds)
 	return outbounds, endpoints
 }

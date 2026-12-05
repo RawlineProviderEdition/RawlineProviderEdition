@@ -33,7 +33,11 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         val (all,regular)=profiles.partition { it.type in NATIVE_TYPES }
         // qWDTT and CSQTT both ask VK for credentials: one budget for the two, so a sweep stays below VK's limits.
         val (vk,native)=all.partition { it.type in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn") }
-        launch { super.run(regular) }
+        launch {
+            runIndependentProbes(regular, MAX_PARALLEL_PROBES, { session.cancelled }) { profile ->
+                super.run(listOf(profile))
+            }
+        }
         launch {
             runIndependentProbes(vk,MAX_PARALLEL_PROBES,{ session.cancelled },{ (it.outbound as? Qwdtt)?.probeSessionKey() },{ (it.outbound as? Qwdtt)?.vkCallKey() }) { profile ->
                 if(profile.type=="qwdtt") report(listOf(ping(profile))) else runRelay(profile)

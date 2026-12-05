@@ -354,7 +354,6 @@ class MobileHomeFragment : ToolbarFragment() {
                 background=tile(group.id==selected);isFocusable=true;isSelected=group.id==selected
                 tag=group.id
                 contentDescription=group.displayName()
-                androidx.appcompat.widget.TooltipCompat.setTooltipText(this,group.displayName())
                 addView(text(group.displayName(),14f).apply {
                     setPadding(0,0,0,0);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
@@ -909,7 +908,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 val header = LinearLayout(requireContext()).apply { gravity = Gravity.CENTER_VERTICAL; setTag(R.id.home_part,"tiles") }
                 fun headerIcon(icon: Int, description: String, callback: (View) -> Unit) = ImageButton(requireContext()).apply {
                     setImageResource(icon); imageTintList=android.content.res.ColorStateList.valueOf(foregroundColor); background = tile(); (if(MobileHomeLayout.compactTiles) dp(10) else dp(12)).let { setPadding(it,it,it,it) }
-                    contentDescription = description; androidx.appcompat.widget.TooltipCompat.setTooltipText(this,description); setOnClickListener { callback(it) }; MobileFeedback.apply(this)
+                    contentDescription = description; setOnClickListener { callback(it) }; MobileFeedback.apply(this)
                 }
                 val extended=extendedTiles()
                 updatesTile=null;homeTitle=null;modeSwitches=emptyMap();groupChip=null
@@ -1376,7 +1375,12 @@ class MobileHomeFragment : ToolbarFragment() {
                     setImageResource(R.drawable.ic_mobile_chevron); imageTintList=android.content.res.ColorStateList.valueOf(muted); rotation=if(signature.collapsed) 0f else 90f
                     visibility=View.GONE
                 }
-                val heading = LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL; setPaddingRelative(dp(12),0,0,0); isFocusable=true }
+                val heading = LinearLayout(requireContext()).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPaddingRelative(dp(12), 0, 0, 0)
+                    minimumHeight = dp(48)
+                    isFocusable = true
+                }
                 heading.addView(arrow,LinearLayout.LayoutParams(dp(20),dp(20)))
                 val names=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL; setPaddingRelative(dp(10),dp(8),dp(4),dp(8)) }
                 names.addView(text(group.displayName(), 17f).apply {
@@ -1384,7 +1388,6 @@ class MobileHomeFragment : ToolbarFragment() {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     maxLines = 3
                     breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
-                    if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = group.displayName()
                 })
                 if(group.isSubscription && group.subLastUpdate>0) names.addView(text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(group.subLastUpdate*1000)),10f,muted).apply { setPadding(0,dp(3),0,0) })
                 heading.addView(names,LinearLayout.LayoutParams(0,-2,1f))
@@ -2247,7 +2250,7 @@ class MobileHomeFragment : ToolbarFragment() {
             addView(protocols,ViewGroup.LayoutParams(-1,-2))
         },LinearLayout.LayoutParams(-1,0,1f))
         val nativeTypes = listOf("qwdtt" to "qWDTT", "csqtt" to "CSQTT", "mrtt" to "MRTT", "wdttplus" to "WDTT Plus", "freeturn" to "FreeTurn", "openflux" to "OpenFlux", "openfluxkey" to "OpenFlux Key", "olcrtc" to "olcRTC",
-            "masterdns" to "MasterDNS", "cottendns" to "CottenDNS", "soar" to "Soar", "vaydns" to "VayDNS", "dnstt" to "DNSTT", "slipstream" to "SlipStream", "s3bypass" to "S3 Bypass", "aivpn" to "AIVPN", "sstp" to "SSTP")
+            "masterdns" to "MasterDNS", "cottendns" to "CottenDNS", "soar" to "Soar", "vaydns" to "VayDNS", "dnstt" to "DNSTT", "slipstream" to "SlipStream", "s3bypass" to "S3 Bypass", "aivpn" to "AIVPN", "sstp" to "SSTP", "l2tp" to "L2TP/IPsec", "ikev2" to "IKEv2")
         // Keep the same editors and localized labels as the original manual-entry menu.
         val originalTypes = listOf(
             "autoselector" to R.string.action_auto_selector,

@@ -35,14 +35,14 @@ runs:
     - name: Install Go for native transports
       uses: actions/setup-go@v7
       with:
-        go-version: '1.27.0'
+        go-version: '1.27.4'
         cache: false
     - name: Cache qWDTT 1.4.5 clients
       id: qwdtt-cache
       uses: actions/cache@v6
       with:
         path: deployment/qwdtt145
-        key: qwdtt145-${{ hashFiles('nb4a.properties', 'scripts/build_qwdtt145.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/mrtt/mrtt_io_mobile.go') }}
+        key: qwdtt145-${{ hashFiles('nb4a.properties', 'scripts/build_qwdtt145.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'scripts/prepare_android_qwdtt.py', 'carriers/qwdtt/*.go') }}
     - name: Build qWDTT 1.4.5 clients from pinned source
       if: steps.qwdtt-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -60,7 +60,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: deployment/freeturn
-        key: freeturn-ndk28-${{ hashFiles('scripts/build_freeturn.sh', 'carriers/freeturn/*.go') }}
+        key: freeturn-ndk28-${{ hashFiles('scripts/build_freeturn.sh', 'carriers/freeturn/**/*.go') }}
     - name: Build FreeTurn clients from pinned source
       if: steps.freeturn-cache.outputs.cache-hit != 'true'
       shell: bash

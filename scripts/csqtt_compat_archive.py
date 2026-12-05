@@ -7,15 +7,13 @@ from pathlib import Path
 
 COMPAT_COMMIT = "446293aa2e873ac5323ef6fd2316d9b81d966c11"
 ABIS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
-BINARIES = {"libqwdtt.so", "libcsqtt_compat.so"}
+# The final libqwdtt.so is the qWDTT 1.4.5 build of the Android build action; this archive carries only the client.
+BINARIES = {"libcsqtt_compat.so"}
 
 
 def input_hashes(root):
-    names = ["scripts/build_csqtt_compat.sh", "scripts/prepare_android_captcha.py",
-             "scripts/prepare_mobile_carrier_socks.py", "scripts/prepare_csqtt_rebirth_bridge.py",
-             "scripts/prepare_csqtt_compat_bridge.py", "scripts/prepare_csqtt_compat.py",
+    names = ["scripts/build_csqtt_compat.sh", "scripts/prepare_csqtt_compat.py",
              "scripts/prepare_private_csqtt.py", "scripts/csqtt_compat_archive.py"]
-    names += sorted(p.relative_to(root).as_posix() for p in (root / "core-patches/carrier-socks/qwdtt").rglob("*.go"))
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
 
 

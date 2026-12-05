@@ -129,6 +129,8 @@ internal class PerAppDns(
 /** The per-build state of generate.cpp:180-207 that the sections share. */
 internal class BuildState(val forTest: Boolean, val ports: PortLease) {
     val carrierPlans = LinkedHashMap<Long, app.rawline.mobile.bg.carrier.CarrierPlan>()
+    val selectorCarriers = mutableSetOf<Long>()
+    val requiredCarriers = mutableSetOf<Long>()
     var singToXrayTransitioned = false
     var xrayToSingTransitioned = false
     var proxyUsesXray = false

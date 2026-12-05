@@ -69,12 +69,12 @@ def xml():
                 shell(*ui_dump_command)
                 return normalize_labels(shell('cat','/sdcard/vpn-smoke.xml'))
     return normalize_labels(value)
-def tap(label):
+def tap(label, settle=1):
     nodes=list(ET.fromstring(xml()).iter('node'))
     for node in nodes:
         if label in (node.get('text'), node.get('content-desc')):
             a,b,c,d = map(int,re.findall(r'\d+',node.attrib['bounds']))
-            shell('input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(1)
+            shell('input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(settle)
             return
     (out/'vpn-failed.xml').write_text(xml())
     (out/'vpn-failed.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
@@ -236,17 +236,23 @@ for cycle in range(2):
         saved_ping=profile_latency()
         previous=len(hits)
         response_delay=.3
-        tap('Check current connection')
+        tap('Check current connection', settle=0)
         for _ in range(30):
-            readings=[n.get('text') for n in ET.fromstring(xml()).iter('node') if re.fullmatch(r'[0-9]+ ms',n.get('text',''))]
-            if len(hits)>previous and len(readings)>=2: break
-            time.sleep(1)
-        else: raise AssertionError('Current connection result was not shown separately')
+            screen = xml()
+            check_text = next((node.get('text', '') for node in ET.fromstring(screen).iter('node')
+                               if node.get('resource-id', '').endswith(':id/current_connection_check')), '')
+            reading = re.fullmatch(r'Success: ([0-9]+) ms', check_text)
+            if len(hits) > previous and reading:
+                (out/'26-current-connection-ping.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
+                break
+        else:
+            (out/'vpn-current-ping-failed.xml').write_text(screen)
+            raise AssertionError(f'Current connection result was not shown after {len(hits) - previous} HTTP requests')
         assert profile_latency()==saved_ping, 'Current connection test overwrote profile latency'
-        assert any(int(value.split()[0])>=250 for value in readings), 'Current probe did not measure the controlled delay'
+        assert int(reading.group(1)) >= 250, 'Current probe did not measure the controlled delay'
         response_delay=0.0
-        (out/'26-current-connection-ping.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
-        tap('Settings');tap('TUN and proxy settings');tap('MTU');tap('1500')
+        # 1500 is selected by default; changing it without applying exercises the reload prompt.
+        tap('Settings');tap('TUN and proxy settings');tap('MTU');tap('9000')
         (out/'36-themed-reload-panel.png').write_bytes(subprocess.check_output([adb,'exec-out','screencap','-p']))
         assert 'Apply' in xml(),'Reload action disappeared'
         shell('input','keyevent','4');time.sleep(.3);shell('input','keyevent','4');time.sleep(1)

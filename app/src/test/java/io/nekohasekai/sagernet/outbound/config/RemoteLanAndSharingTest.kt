@@ -65,6 +65,13 @@ class RemoteLanAndSharingTest {
         assertEquals(listOf("1.1.1.1"),app.rawline.mobile.outbound.types.WireGuard().apply { parseFromJson(profile.exportToJson()) }.dns)
     }
 
+    @Test fun openConnectCamouflageSecretReachesTheServerUrl() {
+        // Issue 39: ocserv camouflage takes https://host/?secret; the core gets the query with the address.
+        val pasted = OpenConnect().apply { assertTrue(setServerUrl("https://my.vpn.info/?secret")) }
+        assertEquals("my.vpn.info/?secret", pasted.composeServer())
+        assertEquals("my.vpn.info/?secret", OpenConnect().apply { server = "my.vpn.info"; server_path = "?secret" }.composeServer())
+    }
+
     @Test fun openConnectAndOpenVpnDnsModesReachTheirEndpoint() {
         for(mode in listOf("none","prefer","strict")) for(type in listOf("openconnect","openvpn")) {
             val profile=if(type=="openconnect") OpenConnect().apply { server="vpn.example.org";tunnel_dns=mode }
@@ -117,8 +124,22 @@ class RemoteLanAndSharingTest {
             assertTrue(local>preferred)
         }
     }
-    @Test fun sstpReachesTheServersLanButKeepsThePhonesOwnNetwork() {
-        val profile=app.rawline.mobile.outbound.types.Sstp().apply { server="vpn.example.org";username="user";password="secret" }
+    @Test fun sstpAndIpsecReachTheServersLanButKeepThePhonesOwnNetwork() {
+        val profiles = listOf(
+            app.rawline.mobile.outbound.types.Sstp().apply { server = "vpn.example.org"; username = "user"; password = "secret" },
+            app.rawline.mobile.outbound.types.Ipsec(true).apply {
+                assertTrue(parseFromJson(jsonObjectOf("type" to "l2tp", "server" to "vpn.example.org",
+                    "username" to "user", "password" to "secret", "psk" to "test-key")))
+            },
+            app.rawline.mobile.outbound.types.Ipsec(false).apply {
+                assertTrue(parseFromJson(jsonObjectOf("type" to "ikev2", "server" to "vpn.example.org",
+                    "username" to "user", "password" to "secret")))
+            },
+        )
+        for (profile in profiles) checkLocalLanBypass(profile)
+    }
+
+    private fun checkLocalLanBypass(profile: app.rawline.mobile.outbound.Outbound) {
         val result=ConfigGenerator(ProfileProvider { profile },GeneratorSettings(vpnMode=true,localLanCidrs=listOf("192.168.31.0/24"))).build(1)
         assertNull(result.error)
         val config=JsonInput.parseObject(result.coreConfig)
@@ -144,7 +165,11 @@ class RemoteLanAndSharingTest {
         val restored = OpenConnect()
         assertTrue(restored.parseFromJson(profile.exportToJson()))
         assertEquals(expected, restored.composeServer())
-        assertFalse(profile.setServerUrl("https://vpn.example.org/group?unexpected=1"))
+        assertTrue(profile.setServerUrl("https://vpn.example.org/?0ret6rew"))
+        assertEquals("vpn.example.org/?0ret6rew", profile.build(BuildContext()).json.string("server"))
+        assertTrue(restored.parseFromJson(profile.exportToJson()))
+        assertEquals("vpn.example.org/?0ret6rew", restored.composeServer())
+        assertFalse(profile.setServerUrl("https://vpn.example.org/group#fragment"))
     }
     @Test fun explicitUserLanRoutePrecedesServerPreference() {
         val profile=OpenConnect().apply { server="vpn.example.org" }

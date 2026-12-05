@@ -20,12 +20,21 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Account credentials stay outside profiles, exports, backups and logs, shared with :bg. */
-object VkRelayAccount {
+/** The first VK account of the account lab; its file and keys are those of the single binding of earlier versions. */
+object VkRelayAccount : VkAccountStore("account") {
     const val DEFAULT_SOURCE = "vkRelayDefaultHashSource"
-    private const val ALIAS = "Rawline.vk.relay"
+    const val MAX_HASHES = 30
+}
+
+/**
+ * One VK account of the account lab ("account", "account-2".."account-9"), bound as MRTT binds it on the phone:
+ * the VK sign-in, then the OAuth token of client 6287487, and a device of its own for its calls.
+ * Credentials stay outside profiles, exports, backups and logs, shared with :bg.
+ */
+open class VkAccountStore(val slot: String) {
+    private val ALIAS = "Rawline.vk.relay"
     private val hashCreationLock = Any()
-    private fun storage() = AtomicFile(File(app.noBackupFilesDir,"vk-relay-account"))
+    private fun storage() = AtomicFile(File(app.noBackupFilesDir,if(slot=="account") "vk-relay-account" else "vk-relay-$slot"))
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS,null) as? SecretKey)?.let { return it }
@@ -51,6 +60,14 @@ object VkRelayAccount {
         write(session)
     }
     fun linked() = read().optJSONObject("cookies")?.toString()?.contains("remixsid=") == true
+    /** The device of this account's own calls (auth.anonymLogin with the call token), kept so VK sees one device. */
+    @Synchronized fun deviceId(): String {
+        val session=read()
+        session.optString("deviceId").takeIf { it.isNotBlank() }?.let { return it }
+        val id=java.util.UUID.randomUUID().toString()
+        writeCurrent(session.put("deviceId",id))
+        return id
+    }
     fun needsRelink() = read().optString("authClient") != "qwdtt-account-turn"
     fun sessionCookies(): Map<String,String> {
         val cookies=read().optJSONObject("cookies") ?: return emptyMap()
@@ -99,6 +116,8 @@ object VkRelayAccount {
     }
     suspend fun unlinkWithManualHashes() {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // Other bound VK accounts keep serving the profiles; only the last one switches them to manual hashes.
+            if(AccountLab.vkSlots().any { it!=slot && AccountLab.vk(it).linked() }) { unlink(); return@withContext }
             val groups = mutableSetOf<Long>()
             val db = SagerDatabase.instance
             db.runInTransaction {
@@ -117,24 +136,23 @@ object VkRelayAccount {
                     groups.add(profile.groupId)
                 }
             }
-            DataStore.configurationStore.putString(DEFAULT_SOURCE,"manual")
+            DataStore.configurationStore.putString(VkRelayAccount.DEFAULT_SOURCE,"manual")
             unlink()
             for(group in groups) GroupRepo.postReload(group)
         }
     }
-    // The login screen signs in on m.vk.ru; oauth.vk.com would not see that session and ask to sign in again.
-    fun authorizeUrl(state: String): String = "https://oauth.vk.ru/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&response_type=token&scope=messages&v=5.199&state=$state"
-    fun link(token: String,user: String,expiresIn: Long,cookies: Map<String,String>,userAgent: String) {
-        require(token.isNotBlank())
-        require(cookies.values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').isNotBlank() } })
-        val previous = read()
-        val account = JSONObject().put("token",token).put("user",user).put("cookies",JSONObject(cookies)).put("userAgent",userAgent)
-            .put("authClient","6287487")
-            .put("expires",if(expiresIn > 0) System.currentTimeMillis()+expiresIn*1000 else Long.MAX_VALUE)
-        if(user.isNotBlank() && previous.optString("user") == user && previous.optString("authClient") == "6287487") {
-            previous.optJSONArray("hashes")?.let { account.put("hashes",it) }
-        }
-        write(account)
+    // oauth.vk.ru shows VK ID's «Продолжить как …», which ends with HTTP 405: the oauth.vk.com window, as proxy-turn-vk-android.
+    fun authorizeUrl(state: String): String = "https://oauth.vk.com/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&response_type=token&scope=messages&state=$state&v=5.199"
+    /** MRTT's VkOwnerDialog: the session of the sign-in and the OAuth token taken right after it in the same window. */
+    @Synchronized fun bind(cookies: Map<String,String>,userAgent: String,token: String,user: String,expiresIn: Long) {
+        require(token.isNotBlank() && token.length<=4096 && token.none { it.isWhitespace() })
+        linkSession(cookies,userAgent)
+        val session=read()
+        if(session.optString("user").let { it.isNotBlank() && it!=user }) session.remove("name")
+        session.put("token",token).put("user",user)
+            .put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),expiresIn))
+        if(session.optString("deviceId").isBlank()) session.put("deviceId",java.util.UUID.randomUUID().toString())
+        write(session)
         refreshIdentity()
     }
     @Synchronized fun unlink() { storage().delete() }
@@ -170,7 +188,7 @@ object VkRelayAccount {
             if(fields != null) {
                 VkRelayOAuth.userId(next)?.let { session.put("user",it) }
                 session.put("token",fields.first)
-                session.put("expires",if(fields.second > 0) System.currentTimeMillis()+fields.second*1000 else Long.MAX_VALUE)
+                session.put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),fields.second))
                 writeCurrent(session)
                 return fields.first
             }
@@ -184,16 +202,36 @@ object VkRelayAccount {
         tokenForCalls(session, interactive).also { check(it.isNotBlank()) { "Откройте привязку VK для подтверждения входа" } }
     }
     // Without [interactive] an expired session fails at once instead of waiting for a sign-in nobody sees (a ping).
+    @Volatile private var webTokenFailedAt=0L
+    /** login.vk.ru, then login.vk.com: the web page's own token from the saved session, without a window. */
+    private fun webToken(session: JSONObject): String? {
+        val now=System.currentTimeMillis()
+        if(now-webTokenFailedAt < VkRelayOAuth.TOKEN_RETRY_MS) return null
+        val cookies=session.optJSONObject("cookies") ?: return null
+        for(domain in listOf("vk.ru","vk.com")) {
+            val header=cookies.optString("https://login.$domain")
+            if(header.isBlank()) continue
+            val token=try {
+                client.newCall(VkRelayRequests.webToken(domain,header,session.optString("userAgent"))).execute().use { VkRelayOAuth.webTokenFrom(it.body?.string().orEmpty()) }
+            } catch(_: java.io.IOException) { null }
+            if(token!=null) {
+                session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),0))
+                writeCurrent(session)
+                return token
+            }
+        }
+        webTokenFailedAt=System.currentTimeMillis()
+        return null
+    }
     private fun tokenForCalls(session: JSONObject, interactive: Boolean=true): String = VkRelayOAuth.obtainToken(
         session.optString("token"),session.optLong("expires"),System.currentTimeMillis(),
-        { refreshToken(session) }, { if(!interactive) null else VkTokenRequest.obtain()?.let { (token,expires) ->
-            session.put("token",token).put("expires",if(expires>0) System.currentTimeMillis()+expires*1000 else Long.MAX_VALUE)
+        { webToken(session) }, { refreshToken(session) }, { if(!interactive) null else VkTokenRequest.obtain(slot)?.let { (token,expires) ->
+            session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),expires))
             writeCurrent(session)
             token
         } }
     ).orEmpty()
 
-    const val MAX_HASHES = 30
     fun cachedHashes(): List<String> = read().optJSONArray("hashes")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
     /** Which created hashes a server's profiles use; kept here so they stay out of profiles, exports and share links. */
     fun selectionKey(type: String,server: String,port: Int) = "$type|$server:$port"
@@ -235,7 +273,7 @@ object VkRelayAccount {
     }
     fun hashes(count: Int, interactive: Boolean=true, onProgress: (List<String>) -> Unit={}): List<String> {
       synchronized(hashCreationLock) {
-        require(count in 1..MAX_HASHES)
+        require(count in 1..VkRelayAccount.MAX_HASHES)
         val session = read()
         check(session.optString("authClient") == "qwdtt-account-turn") { "Перепривяжите аккаунт VK: способ авторизации обновлён" }
         val cached = session.optJSONArray("hashes")

@@ -35,11 +35,14 @@ s=s.replace(old, old+'\n\tif runtime.GOOS == "android" { name = "libcsqtt_transp
 p.write_text(s,encoding='utf-8')
 PY
 python3 "$ROOT/scripts/prepare_android_captcha.py" "$SOURCE/Rawline/qwdtt"
+python3 scripts/prepare_android_qwdtt.py "$SOURCE/Rawline/qwdtt"
 (cd "$SOURCE/Rawline/qwdtt"; gofmt -w creds.go csqtt_bridge.go bridge_config.go vk_account.go; go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
 cp "$SOURCE/Rawline/qwdtt/LICENSE" "$OUT/qWDTT-LICENSE"
 # WDTT Plus: its own native client, built as its Gradle task builds libclient.so.
 WDTTPLUS=f706ccd373685bbde20cae33b2b7f400e8335ecc
 fetch_source "$SOURCE/wdttplus" https://github.com/Ivan4537/WDTT-Plus.git "$WDTTPLUS"
+# The bound VK account gives its TURN through the Rawline bridge, as on desktop.
+python3 "$SOURCE/Rawline/script/prepare_wdttplus_account.py" "$SOURCE/wdttplus/go_client"
 (cd "$SOURCE/wdttplus/go_client"; go build -buildvcs=false -trimpath -buildmode=pie \
   -ldflags='-s -w -checklinkname=0 -linkmode=external -extldflags=-Wl,-z,max-page-size=16384' -o "$OUT/libwdttplus.so" .)
 cp "$SOURCE/wdttplus/LICENSE" "$OUT/WDTT-Plus-LICENSE"
@@ -64,7 +67,7 @@ mkdir -p "$SOURCE/vaydns/cmd/rawline-dnstun"
 cp "$ROOT/carriers/dnstun/"*.go "$SOURCE/vaydns/cmd/rawline-dnstun/"
 (cd "$SOURCE/vaydns"; go get github.com/shadowsocks/go-shadowsocks2@v0.1.5; go build -trimpath -buildmode=pie -ldflags='-s -w' -o "$OUT/libdnstun.so" ./cmd/rawline-dnstun)
 cp "$SOURCE/vaydns/COPYING" "$OUT/VayDNS-LICENSE"
-MASTERDNS=4052a6b95e758adf2dc26fa1fe527457e58d627c
+MASTERDNS=7198b45b86c7def2e226e41bcca3eca8ca2ea502
 fetch_source "$SOURCE/masterdns" https://github.com/masterking32/MasterDnsVPN.git "$MASTERDNS"
 mkdir -p "$SOURCE/masterdns/cmd/rawline-masterdns"
 cp "$ROOT/carriers/masterdns/"*.go "$SOURCE/masterdns/cmd/rawline-masterdns/"
@@ -79,7 +82,7 @@ cp "$ROOT/carriers/s3bypass/"*.go "$SOURCE/fedarisha/main/rawline-s3bypass/"
 cp "$SOURCE/fedarisha/LICENSE" "$OUT/Xray-fedarisha-LICENSE"
 CSQTT=71712b07dbabe16fa43f5a248dc69e1ab9f3a270
 fetch_source "$SOURCE/csqtt" https://github.com/amurcanov/csqtt.git "$CSQTT"
-python3 "$SOURCE/Rawline/script/prepare_csqtt.py" "$SOURCE/csqtt"
+python3 "$ROOT/scripts/prepare_rawline_csqtt.py" "$SOURCE/csqtt"
 python3 "$ROOT/scripts/prepare_mobile_csqtt.py" "$SOURCE/csqtt"
 rustup toolchain install 1.97.1 --profile minimal
 rustup target add --toolchain 1.97.1 "$RUST"

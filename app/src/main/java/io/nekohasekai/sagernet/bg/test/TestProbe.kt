@@ -295,10 +295,11 @@ internal abstract class LatencySweep(protected val session: TestSession) {
             session.ensureSharedXrayAssets(generated.xrayConfig)
             coroutineScope {
                 for (probe in TestProbe.plan(generated)) launch {
-                    val failure = TestTags.holding(probe.reportedTags()) {
-                        // Cold native authorization must never consume the ordinary profiles' slots.
+                    // Scoped URL callbacks belong to one request, even when two boxes use the same tag.
+                    suspend fun measureProbe(): String? =
                         probeLanes.run(probe.carrierPlans.isNotEmpty()) { runProbe(probe, batch, results) }
-                    } ?: return@launch
+                    val failure = (if (session.kind == TestSpec.KIND_URL) measureProbe()
+                        else TestTags.holding(probe.reportedTags()) { measureProbe() }) ?: return@launch
                     val profileIds = probe.profileIds
                     if (profileIds.size > 1 && !session.cancelled) {
                         Logs.w("Test probe of ${profileIds.size} profiles could not start, testing it in halves: $failure")

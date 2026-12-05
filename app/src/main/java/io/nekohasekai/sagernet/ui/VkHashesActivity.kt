@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.bg.carrier.CarrierUiRequests
+import app.rawline.mobile.bg.carrier.AccountLab
 import app.rawline.mobile.bg.carrier.VkRelayAccount
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SagerDatabase
@@ -41,6 +42,7 @@ class VkHashesActivity : ServerScreenActivity() {
     private lateinit var status: TextView
     private lateinit var empty: TextView
     private lateinit var create: TextView
+    private lateinit var account: TextView
     private lateinit var selectAll: TextView
     private lateinit var applySelected: TextView
     private lateinit var deleteSelected: TextView
@@ -59,6 +61,8 @@ class VkHashesActivity : ServerScreenActivity() {
             setNavigationIcon(R.drawable.baseline_arrow_back_24); setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         }
         create = ui.button("Создать хеши", primary = true) { add() }
+        // The lab's "#": hashes belong to one VK account, chosen here when several are bound.
+        account = ui.button("") { chooseAccount() }
         val hint = ui.text("Отметьте хеши, чтобы применить их к профилям. В профиле с источником «Созданные в клиенте» их можно выбрать прямо в настройках.", 14f, MobilePalette.muted)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             visibility = View.GONE
@@ -68,6 +72,7 @@ class VkHashesActivity : ServerScreenActivity() {
         status = ui.text("", 14f, MobilePalette.muted).apply { visibility = View.GONE }
         val top = ui.column().apply {
             setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8))
+            addView(account, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
             addView(create, LinearLayout.LayoutParams(-1, -2))
             addView(hint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
             addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
@@ -127,7 +132,20 @@ class VkHashesActivity : ServerScreenActivity() {
         super.onDestroy()
     }
 
+    private fun chooseAccount() {
+        if (busy) return
+        val linked = AccountLab.linkedVk()
+        val names = linked.map { AccountLab.vk(it).displayName() }.toTypedArray()
+        MobileAlertDialogBuilder(this).setTitle("Аккаунт VK для хешей")
+            .setSingleChoiceItems(names, linked.indexOf(AccountLab.hashAccount().slot)) { dialog, which ->
+                AccountLab.setHashAccount(linked[which]); checked.clear(); dialog.dismiss(); reload()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun render() {
+        account.text = "Аккаунт: " + AccountLab.hashAccount().displayName()
+        account.visibility = if (AccountLab.linkedVk().size > 1) View.VISIBLE else View.GONE
+        account.isEnabled = !busy
         create.isEnabled = !busy && hashes.size < VkRelayAccount.MAX_HASHES
         selection.text = "Выбрано: ${checked.size} из ${hashes.size}"
         selectAll.text = if (hashes.isNotEmpty() && checked.size == hashes.size) "Снять выбор" else "Выбрать все"
@@ -151,7 +169,7 @@ class VkHashesActivity : ServerScreenActivity() {
     private fun reload(message: String? = null) {
         busy = true; render()
         lifecycleScope.launch {
-            val saved = withContext(Dispatchers.IO) { VkRelayAccount.cachedHashes() }
+            val saved = withContext(Dispatchers.IO) { AccountLab.hashAccount().cachedHashes() }
             hashes.clear(); hashes.addAll(saved); checked.retainAll(saved.toSet())
             busy = false; showProgress(null); render()
             message?.let { Toast.makeText(this@VkHashesActivity, it, Toast.LENGTH_LONG).show() }
@@ -184,7 +202,7 @@ class VkHashesActivity : ServerScreenActivity() {
             lifecycleScope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        VkRelayAccount.hashes(before + total) { created ->
+                        AccountLab.hashAccount().hashes(before + total) { created ->
                             runOnUiThread {
                                 hashes.clear(); hashes.addAll(created); render()
                                 showProgress("Создано ${created.size - before} из $total", created.size - before, total)
@@ -248,7 +266,7 @@ class VkHashesActivity : ServerScreenActivity() {
             .setPositiveButton("Удалить") { _, _ ->
                 busy = true; render(); showProgress("Удаление хешей…")
                 lifecycleScope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { VkRelayAccount.deleteHashes(drop) } }
+                    val result = withContext(Dispatchers.IO) { runCatching { AccountLab.hashAccount().deleteHashes(drop) } }
                     checked.removeAll(drop.toSet())
                     reload(result.fold({ unfinished ->
                         if (unfinished > 0) "Хеши удалены. Звонков, которые не удалось завершить в VK: $unfinished" else "Хеши удалены"

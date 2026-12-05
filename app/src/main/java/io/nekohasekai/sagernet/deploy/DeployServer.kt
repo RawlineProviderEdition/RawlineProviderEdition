@@ -37,7 +37,7 @@ class DeployServer(val json: JSONObject) {
     fun panelUrl(): String = "https://"+Hosts.displayAddress(get("host").ifBlank { "IP" },
         if(get("manualPorts")=="true") port("webPort") else 46002)+get("secretPath").takeIf { it.isNotBlank() }?.let { "/$it" }.orEmpty()
     fun editSignature(): String = json.keys().asSequence()
-        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","adminPin") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
+        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","adminPin","mdttKey") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
         .joinToString(";") { key -> val value=json.optString(key);"${key.length}:$key${value.length}:$value" }
     fun validateAddress() {
         require(get("host").matches(Regex("[A-Za-z0-9.:_-]+"))) { "Укажите IP или домен без схемы и порта" }
@@ -61,14 +61,19 @@ class DeployServer(val json: JSONObject) {
             "qwdtt" -> { port("wgPort"); port("rawPort"); port("adminPort"); port("directPort") }
             "wdttplus" -> { port("wgPort"); port("localPort") }
             "freeturn" -> port("wgPort")
+            "mrtt" -> port("adminPort")
             else -> port("webPort")
         }
         if(get("auth") == "key") require(get("key").isNotBlank()) { "Загрузите SSH-ключ" }
         else require(get("sshPassword").isNotBlank()) { "Введите пароль SSH" }
-        if(kind=="mrtt") require(port("peerPort")!=port("webPort")) { "Порт подключения и порт API должны различаться" }
+        if(kind=="mrtt") {
+            require(setOf(port("peerPort"),port("adminPort"),port("sshPort")).size==3) { "Порты MRTT, API и SSH должны различаться" }
+            require(get("mdttDomain").isEmpty() || (get("mdttDomain").length<=120 && get("mdttDomain").matches(Regex("""^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$""")))) { "Некорректный домен MDTT" }
+        }
         if(!install) return
         if(kind=="mrtt") {
             require(Mrtt.validPassword(get("password"))) { "Пароль владельца: без пробелов и «|», не длиннее 128 байт" }
+            require(get("adminToken").length>=32) { "Нет токена API: создайте сервер заново" }
             return
         }
         if(kind == "freeturn") {

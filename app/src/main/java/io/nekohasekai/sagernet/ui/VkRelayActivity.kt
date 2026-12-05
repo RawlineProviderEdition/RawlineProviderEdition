@@ -33,6 +33,7 @@ class VkRelayActivity : ThemedActivity() {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(bars.left,bars.top,bars.right,bars.bottom); insets
         }
         if(intent.getBooleanExtra("login",false)) {
+            val slot = intent.getStringExtra("slot")?.takeIf { it in app.rawline.mobile.bg.carrier.AccountLab.vkSlots() } ?: "account"
             val cookieDomains = listOf("vk.com","vk.ru","m.vk.com","m.vk.ru","login.vk.com","login.vk.ru","oauth.vk.com","oauth.vk.ru","id.vk.com","id.vk.ru")
             fun cookies(): Map<String,String> = cookieDomains.associate { host -> "https://$host" to CookieManager.getInstance().getCookie("https://$host").orEmpty() }
             var loginAttempt = 0
@@ -114,7 +115,7 @@ class VkRelayActivity : ThemedActivity() {
                             val sessionCookies=cookies()
                             val userAgent=view.settings.userAgentString
                             lifecycleScope.launch {
-                                val result=withContext(Dispatchers.IO) { runCatching { VkRelayAccount.linkSession(sessionCookies,userAgent) } }
+                                val result=withContext(Dispatchers.IO) { runCatching { app.rawline.mobile.bg.carrier.AccountLab.vk(slot).linkSession(sessionCookies,userAgent) } }
                                 if(result.isSuccess) { Toast.makeText(this@VkRelayActivity,"Аккаунт VK привязан",Toast.LENGTH_SHORT).show();finish() }
                                 else { completedLogin=false;Toast.makeText(this@VkRelayActivity,"Не удалось сохранить сессию VK",Toast.LENGTH_LONG).show() }
                             }
@@ -130,7 +131,11 @@ class VkRelayActivity : ThemedActivity() {
                         return !(host == "vk.ru" || host.endsWith(".vk.ru") || host == "vk.com" || host.endsWith(".vk.com"))
                     }
                 }
-                loadUrl(VkRelayLogin.startUrl(loginAttempt),VkRelayLogin.headers)
+                // Another lab account signs in without the WebView's current VK session; the bound ones keep their own copies.
+                if(intent.getBooleanExtra("fresh",false) && state==null) CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    if(!isFinishing && !isDestroyed) web?.loadUrl(VkRelayLogin.startUrl(loginAttempt),VkRelayLogin.headers)
+                } else loadUrl(VkRelayLogin.startUrl(loginAttempt),VkRelayLogin.headers)
             }
             content.addView(web,FrameLayout.LayoutParams(-1,-1))
         } else if(state == null) supportFragmentManager.beginTransaction().replace(content.id,Screen()).commit()
@@ -139,16 +144,13 @@ class VkRelayActivity : ThemedActivity() {
     class Screen : PreferenceFragmentCompat() {
         override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): android.animation.Animator? =
             MobileScreenMotion.create(this, nextAnim)
-        private var firstResume=true
-        private lateinit var accountGroup: PreferenceCategory
         override fun onCreatePreferences(state: Bundle?,rootKey: String?) { preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()); build() }
-        override fun onResume() { super.onResume();if(firstResume) firstResume=false else VkRelayPreferences.bind(this,accountGroup) }
         override fun onViewCreated(view: android.view.View,state: Bundle?) {
             super.onViewCreated(view,state);MobileSettingsStyle.apply(this,view)
         }
         private fun build() {
             preferenceScreen.removeAll()
-            // The deploy first, then the modes of new profiles, then the VK / MAX bindings and the call hashes.
+            // The deploy first, then the modes of new profiles; VK and MAX accounts live in the account lab.
             val deploy = PreferenceCategory(requireContext()).apply { title = "Управление серверами" }
             preferenceScreen.addPreference(deploy)
             // The panel installer, then each protocol's own deploy as before it.
@@ -180,9 +182,6 @@ class VkRelayActivity : ThemedActivity() {
             choice("CSQTT: транспорт TURN",listOf("udp","tcp_tls"),listOf("UDP (по умолчанию)","TCP/TLS"),{ DataStore.relayDefaultCsqttTransport }) { DataStore.relayDefaultCsqttTransport=it }
             choice("CSQTT: режим SRTP",listOf("auto","wrap","dtls"),listOf("Автоматически (по умолчанию)","WRAP-SRTP","DTLS-SRTP"),{ DataStore.relayDefaultCsqttSrtp }) { DataStore.relayDefaultCsqttSrtp=it }
             choice("MRTT: транспорт TURN",listOf("udp","tcp_tls"),listOf("UDP (по умолчанию)","TCP/TLS"),{ DataStore.relayDefaultMrttTransport }) { DataStore.relayDefaultMrttTransport=it }
-            val account = PreferenceCategory(requireContext()).apply { title = "Привязки VK и MAX, хеши" }
-            accountGroup=account
-            preferenceScreen.addPreference(account);VkRelayPreferences.bind(this,account)
         }
     }
 }

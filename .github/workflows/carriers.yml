@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.2'
           cache: false
       - name: Install NDK
         shell: bash
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.2'
           cache-dependency-path: carriers/sstp/go.sum
       - name: Install NDK
         run: |
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.4'
           cache: false
       - name: Install NDK
         run: |
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.2'
           cache: false
       - name: Install NDK
         run: |
@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.2'
           cache: false
       - name: Install NDK
         run: |
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.2'
           cache: false
       - name: Install NDK
         run: |

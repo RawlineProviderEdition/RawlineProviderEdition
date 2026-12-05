@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -48,7 +47,7 @@ object MrttDeploy {
     private fun step(id: String,percent: Int,step: String) = change(id) { it.copy(percent=percent,step=step) }
     private fun redact(server: DeployServer,text: String): String {
         var result = text
-        for(key in listOf("sshPassword","key","keyPassword","sudoPassword","password")) if(server[key].isNotBlank()) result = result.replace(server[key],"[скрыто]")
+        for(key in listOf("sshPassword","key","keyPassword","sudoPassword","password","adminToken")) if(server[key].isNotBlank()) result = result.replace(server[key],"[скрыто]")
         return result.replace(Regex("\\u001B\\[[0-9;]*[A-Za-z]"),"")
     }
     fun approve(id: String,approved: Boolean) { runs[id]?.trustReply?.complete(approved) }
@@ -64,7 +63,7 @@ object MrttDeploy {
     fun start(server: DeployServer,uninstall: Boolean) {
         if(running(server.id)) return
         val copy = DeployServer(JSONObject(server.json.toString()))
-        if(copy["manualPorts"]!="true") { copy["peerPort"]="46000"; copy["webPort"]="46002"; copy["sshPort"]="22" }
+        if(copy["manualPorts"]!="true") { copy["peerPort"]="46000"; copy["adminPort"]="56002"; copy["sshPort"]="22" }
         val run = Run(server.id)
         runs[server.id] = run
         titles.update { it+(server.id to server["name"].ifBlank { server["host"] }) }
@@ -149,7 +148,7 @@ object MrttDeploy {
                         val line = redact(server,pending.substringBefore('\n')); pending = pending.substringAfter('\n')
                         val stage = DeployProtocol.progress("mrtt",line)
                         if(stage!=null) change(run.id) { it.copy(percent=stage.first,step=stage.second,installerProgress=true) }
-                        else if(!line.startsWith("MRTT_DEPLOY_")) log(run.id,line)
+                        else if(!line.startsWith("MRTT_DEPLOY_") && !line.startsWith("MRTT_DNS_KEY|")) log(run.id,line)
                     }
                     if(output.length>1_000_000) output.delete(0,output.length-1_000_000)
                 }
@@ -163,49 +162,61 @@ object MrttDeploy {
         server.validate(!uninstall)
         val ssh = connect(run,server)
         val machine = exec(run,ssh,server,"uname -m",30_000,root = false).second.trim()
-        val asset = if(uninstall) "" else MrttBundle.serverAsset(machine)
-        step(run.id,5,"Подготовка файлов")
+        val arch = if(uninstall) "" else MrttBundle.arch(machine)
+        step(run.id,5,"Загрузка файлов сервера")
         val bundle = MrttBundle.load()
         currentCoroutineContext().ensureActive()
-        val sftp = ssh.openChannel("sftp") as ChannelSftp
-        sftp.connect(30_000)
+        // A private folder of the SSH user: SFTP writes there without root, deploy.sh reads it as root.
+        val dir = exec(run,ssh,server,"mktemp -d /tmp/mrtt-deploy.XXXXXXXX",30_000,root = false).second.trim()
+        require(dir.matches(Regex("""/tmp/mrtt-deploy\.[A-Za-z0-9]{8}"""))) { "Не удалось создать временную папку на VPS" }
         try {
-            fun upload(path: String,bytes: ByteArray) { sftp.put(bytes.inputStream(),path); sftp.chmod(384,path) }
-            upload("/tmp/deploy.sh",bundle.getValue("deploy.sh"))
+            val upload = linkedMapOf("deploy.sh" to bundle["deploy.sh"])
             if(!uninstall) {
-                step(run.id,10,"Загрузка нового сервера")
-                upload("/tmp/.mrtt-upload-server",bundle.getValue(asset))
-                val host = server["host"].trim()
-                val value = if(server["docker"]=="true") host else "\""+host.replace("\\","\\\\").replace("\"","\\\"")+"\""
-                upload("/tmp/.mrtt-upload-web.env","MRTT_PUBLIC_IP=$value\n".toByteArray())
-                upload("/tmp/.mrtt-upload-overrides.json",JSONObject().put("main_password",server["password"]).toString().toByteArray())
+                upload["mrtt-server"] = bundle["mrtt-server-linux-$arch"]
+                upload["mrtt-admin.token"] = server["adminToken"].toByteArray()
+                upload["mrtt-main.password"] = server["password"].toByteArray()
+                if(server["mdttDomain"].isNotEmpty()) upload["mdtt-server"] = bundle["mdtt-server-linux-$arch"]
             }
-        } finally { sftp.disconnect() }
-        if(uninstall) {
-            step(run.id,30,"Удаление через deploy.sh")
-            exec(run,ssh,server,"env MRTT_PEER_PORT=${server.port("peerPort")} MRTT_SSH_PORT=${server.port("sshPort")} bash /tmp/deploy.sh uninstall",5*60_000L)
-            // The cascade clients belong to MRTT and leave with it.
-            // shortcut: their iptables rules stay until a reboot, without the interface they act on nothing.
-            exec(run,ssh,server,"for u in /etc/systemd/system/mrtt-exit-*.service; do [ -e \"\$u\" ] || continue; systemctl disable --now \"\$(basename \"\$u\")\" >/dev/null 2>&1; rm -f \"\$u\"; done; rm -rf /etc/mrtt-exit /usr/local/lib/mrtt-exit-client; systemctl daemon-reload",60_000L)
-            server.recordUninstall(); DeployStore.save(server)
-            change(run.id) { it.copy(config="",configCleared=true) }
-            step(run.id,100,"Удаление завершено")
-            return
+            val sftp = ssh.openChannel("sftp") as ChannelSftp
+            sftp.connect(30_000)
+            try {
+                step(run.id,10,"Загрузка нового сервера")
+                for((name,bytes) in upload) {
+                    requireNotNull(bytes?.takeIf { it.isNotEmpty() }) { "В релизе MRTT нет файла $name" }
+                    sftp.put(bytes!!.inputStream(),"$dir/$name"); sftp.chmod(384,"$dir/$name")
+                }
+            } finally { sftp.disconnect() }
+            val environment = environment(server,dir)
+            if(uninstall) {
+                step(run.id,30,"Удаление через deploy.sh")
+                exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} uninstall",10*60_000L)
+                server.recordUninstall(); DeployStore.save(server)
+                change(run.id) { it.copy(config="",configCleared=true) }
+                step(run.id,100,"Удаление завершено")
+                return
+            }
+            step(run.id,15,"Установка сервера")
+            val result = exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} install",30*60_000L)
+            require(DeployProtocol.successful("mrtt",result.first,result.second)) { MrttBundle.failure(result.second) }
+            val pin = MrttBundle.pin(result.second)
+            require(pin.isNotEmpty()) { "Не получен TLS-отпечаток API" }
+            val key = MrttBundle.dnsKey(result.second).takeIf { server["mdttDomain"].isNotEmpty() }.orEmpty()
+            if(key.isEmpty()) MrttBundle.dnsError(result.second)?.let { log(run.id,"MDTT не установлен: $it") }
+            server["adminPin"] = pin; server["mdttKey"] = key; server["installed"] = "true"
+            val link = MrttAdmin.link(server,server["password"],server["name"],pin,key,"")
+            server.recordInstallation(link); DeployStore.save(server)
+            change(run.id) { it.copy(config=link) }
+            step(run.id,100,"Установка завершена")
+        } finally {
+            runCatching { exec(run,ssh,server,"rm -rf ${DeployProtocol.quote(dir)}",30_000L) }
         }
-        step(run.id,18,"Установка нового сервера")
-        val environment = "env MRTT_PEER_PORT=${server.port("peerPort")} MRTT_SSH_PORT=${server.port("sshPort")} MRTT_WEB_PORT=${server.port("webPort")} MRTT_PUBLIC_IP=${DeployProtocol.quote(server["host"].trim())} MRTT_DEPLOY_MODE=${if(server["docker"]=="true") "docker" else "systemd"}"
-        val result = exec(run,ssh,server,"$environment bash /tmp/deploy.sh install",30*60_000L)
-        require(DeployProtocol.successful("mrtt",result.first,result.second)) { MrttBundle.failure(result.first,result.second) }
-        // The owner's link is what this deployment gives; the server may still be starting its API.
-        server["installed"] = "true"
-        var link = ""
-        for(attempt in 1..10) {
-            link = runCatching { JSONArray(MrttAdmin(server).get("/api/links")).optJSONObject(0)?.optString("link").orEmpty() }.getOrDefault("")
-            if(link.isNotEmpty()) break
-            delay(1_000)
-        }
-        server.recordInstallation(link); DeployStore.save(server)
-        change(run.id) { it.copy(config=link) }
-        step(run.id,100,"Установка завершена")
+    }
+
+    /** What DeployTab.kt of the app passes to deploy.sh. */
+    internal fun environment(server: DeployServer,dir: String): String {
+        val dns = listOf(server["dns1"],server["dns2"]).filter { it.isNotBlank() }.joinToString(",").ifEmpty { "1.1.1.1,1.0.0.1" }
+        return "env MRTT_UPLOAD_DIR=${DeployProtocol.quote(dir)} MRTT_DNS_SERVERS=${DeployProtocol.quote(dns)} MRTT_DTLS_PORT=${server.port("peerPort")}" +
+            " MRTT_ADMIN_PORT=${server.port("adminPort")} MRTT_DOCKER=${if(server["docker"]=="true") "1" else "0"} MRTT_SSH_PORT=${server.port("sshPort")}" +
+            " MRTT_DNS_TUNNEL_DOMAIN=${DeployProtocol.quote(server["mdttDomain"])}"
     }
 }

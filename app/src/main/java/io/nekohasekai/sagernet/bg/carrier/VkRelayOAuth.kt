@@ -5,11 +5,26 @@ import java.net.URLDecoder
 
 /** Redirects stay on VK; tokens and cookies never reach an external redirect target. */
 internal object VkRelayOAuth {
-    fun obtainToken(cached: String, expires: Long, now: Long, http: () -> String?, web: () -> String?): String? {
-        if(validToken(cached) && expires>now+60_000) return cached
+    /**
+     * proxy-turn-vk-android 1.4.6: the cached token, then login.vk.*'s web_token (no window), then the OAuth chain over
+     * HTTP, and only last the oauth.vk.com window.
+     */
+    fun obtainToken(cached: String, expires: Long, now: Long, webToken: () -> String?, http: () -> String?, window: () -> String?): String? {
+        if(validToken(cached) && expires>now) return cached
+        val fromCookies=try { webToken() } catch(_: java.io.IOException) { null }
+        if(fromCookies!=null && validToken(fromCookies)) return fromCookies
         val refreshed=try { http() } catch(_: java.io.IOException) { null }
-        return refreshed?.takeIf(::validToken) ?: web()?.takeIf(::validToken)
+        return refreshed?.takeIf(::validToken) ?: window()?.takeIf(::validToken)
     }
+    /** data.access_token of login.vk.*'s act=web_token answer. */
+    fun webTokenFrom(body: String): String? = runCatching {
+        org.json.JSONObject(body).optJSONObject("data")?.optString("access_token")?.takeIf(::validToken)
+    }.getOrNull()
+    /** As proxy-turn-vk-android: a calls token is kept 30 min (VK's expires_in when shorter); a rejected one is replaced once. */
+    const val TOKEN_LIFETIME_MS = 30 * 60_000L
+    /** After a failed web_token the next try waits this long. */
+    const val TOKEN_RETRY_MS = 5 * 60_000L
+    fun tokenUntil(now: Long, expiresIn: Long): Long = now + if(expiresIn > 0) minOf(expiresIn*1000, TOKEN_LIFETIME_MS) else TOKEN_LIFETIME_MS
     private fun validToken(token: String) = token.isNotBlank() && token.length<=4096 && token.none { it.isWhitespace() || it.isISOControl() }
     fun trustedHttps(uri: URI): Boolean {
         val host = uri.host.orEmpty().lowercase()

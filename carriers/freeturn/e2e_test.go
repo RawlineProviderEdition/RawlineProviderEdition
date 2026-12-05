@@ -116,7 +116,7 @@ func TestSOCKSThroughServerAndWireGuard(t *testing.T) {
 	if err := os.WriteFile(file, []byte(fmt.Sprintf(`{"socks":"127.0.0.1:%d","socks_user":"u","socks_pass":"p","state_dir":%q,"core":{
 		"peer":"127.0.0.1:%d","clientId":"e2e-client","subUrl":"","provider":"direct","routes":false,
 		"turn":{"n":1,"transport":"tcp","host":"","port":""},"proxy":{"mode":"udp","listen":"127.0.0.1:%d"},
-		"vk":{"links":[""],"streamsPerCred":12,"manualCaptcha":false,"autoCaptcha":true,"advancedCaptcha":false,"platform":"mobile"},
+		"vk":{"links":[""],"streamsPerCred":12,"platform":"mobile"},
 		"obf":{"profile":"rtpopus3","key":"%s","timingMs":0},"dns":{"mode":"auto","servers":[]},"log":{"debug":false},
 		"tunnel":{"mode":"awg","config":"%s","mtu":1280}}}`, socksPort, dir, peerPort, freePort(t, "udp"), key, escaped)), 0o600); err != nil {
 		t.Fatal(err)

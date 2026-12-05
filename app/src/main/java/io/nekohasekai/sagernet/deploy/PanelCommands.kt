@@ -43,6 +43,8 @@ object PanelCommands {
     fun accessTitle(mode: String) = when (mode) { "nginx" -> "HTTPS через Nginx"; "caddy" -> "HTTPS через Caddy"; else -> "Локальный порт через SSH" }
     fun split(value: String) = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     fun hasDns(names: List<String>) = protocols.any { it.group == 1 && it.id in names }
+    /** MRTT asks only for its optional MDTT domain on the DNS screen. */
+    fun needsDnsPage(names: List<String>) = hasDns(names) || "mrtt" in names
     fun protocolTitles(names: List<String>) = protocols.filter { it.id in names }.joinToString(", ") { it.title }.ifEmpty { "нет" }
     fun isHostname(value: String) = hostname.matches(value)
 
@@ -86,6 +88,12 @@ object PanelCommands {
         for ((key, name) in listOf("dnsZone" to "WDTT_DNS_ZONE", "dnsNs" to "WDTT_DNS_NS")) {
             val value = server[key].lowercase()
             require(value.isEmpty() || isHostname(value)) { "Некорректное DNS-имя: $value" }
+            parts += name + "=" + quote(value)
+        }
+        // Only a typed domain is passed: the installer keeps the stored one when the variable is absent.
+        if (server["mdttDomain"].isNotEmpty()) for ((key, name) in listOf("mdttDomain" to "WDTT_MDTT_DOMAIN", "mdttNs" to "WDTT_MDTT_NS")) {
+            val value = server[key].lowercase()
+            require(isHostname(value)) { "Некорректное DNS-имя MDTT: $value" }
             parts += name + "=" + quote(value)
         }
         return parts.joinToString(" ")
@@ -166,6 +174,13 @@ object PanelCommands {
         ns.endsWith(".$zone") -> "NS-сервер должен быть вне зоны $zone"
         "slipstream" in names && zone.length > 18 -> "Для Slipstream зона не длиннее 18 символов"
         "soar" in names && zone.length > 26 -> "Для Soar зона не длиннее 26 символов"
+        else -> null
+    }
+
+    fun mdttError(domain: String, ns: String, zone: String): String? = when {
+        !isHostname(domain) || !isHostname(ns) -> "Укажите домен MDTT и его NS-сервер, например m.example.org и ns.example.org"
+        ns.endsWith(".$domain") -> "NS-сервер MDTT должен быть вне домена $domain"
+        domain == zone -> "Домен MDTT должен отличаться от зоны туннелей"
         else -> null
     }
 

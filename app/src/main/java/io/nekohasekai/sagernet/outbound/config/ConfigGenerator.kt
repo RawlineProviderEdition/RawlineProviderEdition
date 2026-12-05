@@ -118,7 +118,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val state = BuildState(forTest = false, ports)
         val remoteVpnTypes = listOf("openconnect", "openvpn")
         // SSTP advertises no routes: its peer's LAN is every private range except the phone's own network.
-        state.sstpRemoteLan = settings.vpnMode && profile.type == "sstp"
+        state.sstpRemoteLan = settings.vpnMode && profile.type in listOf("sstp", "l2tp", "ikev2")
         state.remotePrivateNetworks = state.sstpRemoteLan || settings.vpnMode &&
             (profile.type in remoteVpnTypes || (profile.type == "chain" &&
                 TypeAccess.chainHops(profile).firstOrNull()?.let { reads.get(it)?.type in remoteVpnTypes } == true))
@@ -168,6 +168,8 @@ class ConfigGenerator @JvmOverloads constructor(
             involvedProfileIds = reads.ids,
             autoSelector = state.autoSelector,
             carrierPlans = state.carrierPlans.values.toList(),
+            optionalCarrierKeys = state.selectorCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet() -
+                state.requiredCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet(),
             routeRuleOrigins = List(guardCount) { RouteRuleOrigin(RouteRuleOriginKind.PER_APP_GUARD) } + routeOrigins,
             outboundNames = buildMap {
                 for ((id, tag) in state.prerequisites.outboundMap) {
@@ -1068,6 +1070,7 @@ class ConfigGenerator @JvmOverloads constructor(
                     origin = planned.origin,
                     tailDetour = request.upstreamTag,
                     tailResolvesViaDns = request.upstreamResolvesViaDns,
+                    selectorMember = true,
                 ),
             )
             if (state.failed) return
@@ -1110,7 +1113,7 @@ class ConfigGenerator @JvmOverloads constructor(
             "watch_interval" to "${selector.watchIntervalSec}s",
             "active_size" to selector.activeSize,
             "sampling" to selector.sampling,
-            "tolerance" to selector.toleranceMs,
+            "tolerance" to if (!selector.prioritized() && !selector.balance) 0 else selector.toleranceMs,
             "expected" to selector.expected,
             "dial_retries" to selector.dialRetries,
             "interrupt_exist_connections" to selector.interruptOnSwitch,
@@ -1173,7 +1176,7 @@ class ConfigGenerator @JvmOverloads constructor(
     /** buildWarpInFrontOfSelector (:1779-1792): the group holds warp-bypass, so WARP is `proxy` dialing through it. */
     private fun buildWarpInFrontOfSelector(state: BuildState) {
         val warp = WarpHop.outbound(settings)
-        val error = WarpHop.adaptToTransport(warp, state.carrierPlans.values.any { it.kind.tcpOnly })
+        val error = WarpHop.adaptToTransport(warp, state.carrierPlans.values.any { it.tcpOnly })
         if (error.isNotEmpty()) { state.error = error; return }
         val result = warp.buildChecked(buildContext)
         if (!result.ok) {

@@ -72,3 +72,30 @@ func TestVP8DefaultsMatchOriginalClient(t *testing.T) {
 		t.Fatal("bridge credentials not passed to the listener")
 	}
 }
+
+func TestGhostlaneCallsUseVP8(t *testing.T) {
+	for _, provider := range []string{"vkcalls", "mtslink"} {
+		c := fixture()
+		c.Provider = provider
+		if _, err := makeClient(c); err == nil {
+			t.Fatalf("%s accepted a data channel", provider)
+		}
+		c.Transport = "vp8channel"
+		got, err := makeClient(c)
+		if err != nil || got.Provider != provider || got.RoomURL != c.Room {
+			t.Fatalf("%s VP8 configuration: %v", provider, err)
+		}
+	}
+}
+
+func TestKonturTalkUsesDataChannel(t *testing.T) {
+	c := fixture()
+	c.Provider, c.Room = "ktalk", "https://acme.ktalk.ru/abcdefghijkl"
+	if _, err := makeClient(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Transport = "vp8channel"
+	if _, err := makeClient(c); err == nil {
+		t.Fatal("Kontur Talk accepted a VP8 channel")
+	}
+}

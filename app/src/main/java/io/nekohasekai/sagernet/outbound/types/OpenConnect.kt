@@ -58,11 +58,10 @@ object OpenConnectChecks {
 
     private fun hexDigit(c: Char) = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 
-    /** The core parses [OpenConnect.composeServer] with net/url and refuses a query or fragment. */
     @JvmStatic
     fun openConnectServerPath(text: String): String {
         val path = text.trim()
-        if (path.contains('?') || path.contains('#')) return vtr(R.string.validation_oc_server_path_query)
+        if (path.contains('#')) return vtr(R.string.validation_oc_server_path_fragment)
         var i = path.indexOf('%')
         while (i >= 0) {
             if (i + 2 >= path.length || !hexDigit(path[i + 1]) || !hexDigit(path[i + 2])) {
@@ -847,18 +846,22 @@ class OpenConnect : Outbound("openconnect") {
     fun setServerUrl(url: String): Boolean {
         var text = VpnFileImport.trimmed(url)
         if (text.isEmpty()) return false
-        if (!text.contains("://")) {
+        val fullUrl = "://" in text
+        if (!fullUrl) {
             // A bare IPv6 literal has to be bracketed before QUrl will parse it.
             text = "https://" + OcImport.wrapIpv6Host(text)
         }
         val parsed = LinkParser.parse(text)
         val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return false
         if (!parsed.isValid || parsed.host.isEmpty() || parsed.scheme != "https" ||
-            uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null || parsed.port == 0) return false
+            uri.rawUserInfo != null || uri.rawFragment != null || parsed.port == 0) return false
         server = parsed.host
         if (parsed.port > 0) serverPort = parsed.port
+        else if (fullUrl) serverPort = OcImport.DEFAULT_PORT
         server_path = uri.rawPath.orEmpty()
-        if (server_path == "/") server_path = ""
+        val query = uri.rawQuery
+        if (query != null) server_path = server_path.ifEmpty { "/" } + "?" + query
+        else if (server_path == "/") server_path = ""
         return true
     }
 

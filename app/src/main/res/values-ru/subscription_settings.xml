@@ -23,7 +23,6 @@
     <string name="sub_settings_sort_name">Сортировать по алфавиту</string>
     <string name="sub_settings_sort_summary">Пинг: быстрые серверы сверху после общего теста. Алфавит: при сохранении и обновлении подписки.</string>
     <string name="sub_settings_presentation">Отображение серверов</string>
-    <string name="sub_settings_allow_collapse">Разрешить сворачивание</string>
     <string name="sub_settings_hide_servers">Скрывать настройки серверов</string>
     <string name="sub_settings_hide_servers_summary">Скрыть кнопку редактирования серверов этой подписки на главном экране.</string>
     <string name="sub_settings_ignore_filters">Не использовать фильтр имён</string>

@@ -5,6 +5,7 @@
     <Preference app:key="qmobileDns" app:widgetLayout="@layout/qmobile_preference_arrow" app:fragment="app.rawline.mobile.ui.settings.DnsSettingsFragment" app:title="@string/qmobile_dns" />
     <Preference app:key="qmobileRouting" app:widgetLayout="@layout/qmobile_preference_arrow" app:fragment="app.rawline.mobile.ui.settings.RoutingSettingsFragment" app:title="@string/qmobile_routes" />
     <Preference app:key="qmobileSubscription" app:widgetLayout="@layout/qmobile_preference_arrow" app:fragment="app.rawline.mobile.ui.settings.SubscriptionSettingsFragment" app:title="@string/qmobile_subscriptions" />
+    <Preference app:key="qmobileAccountLab" app:fragment="app.rawline.mobile.ui.AccountLabFragment" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="Лаборатория аккаунтов" />
     <Preference app:key="qmobileVkRelay" app:fragment="app.rawline.mobile.ui.VkRelayActivity$Screen" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="Деплой протоколов" />
     <Preference app:key="qmobileAppearance" app:fragment="app.rawline.mobile.ui.settings.AppearanceSettingsFragment" app:title="@string/settings_appearance" app:widgetLayout="@layout/qmobile_preference_arrow" />
     <Preference app:key="settingsBackup" app:widgetLayout="@layout/qmobile_preference_arrow" app:title="@string/qmobile_backup" />
