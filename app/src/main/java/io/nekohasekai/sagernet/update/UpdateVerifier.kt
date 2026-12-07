@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.R
+import app.rawline.mobile.ktx.Logs
 import java.io.File
 import java.security.MessageDigest
 
@@ -22,12 +23,27 @@ object UpdateVerifier {
         if (sha256(file) != expected.sha256) reject(context, R.string.update_error_sha256)
 
         val pm = context.packageManager
-        val archive = archiveInfo(pm, file) ?: reject(context, R.string.update_error_parse)
-        if (archive.packageName != context.packageName) reject(context, R.string.update_error_package)
-        val code = PackageInfoCompat.getLongVersionCode(archive)
+        // AOSP #159537841/#243324820: on Android 9-13, getPackageArchiveInfo() ignores GET_SIGNING_CERTIFICATES
+        // unless GET_SIGNATURES is also passed; on 32-bit armv7, in-process parsing can also fail mmap on large APKs.
+        val archive = archiveInfo(pm, file)
+        val manifestInfo = archive?.packageName?.takeIf { it.isNotEmpty() }?.let { pkg ->
+            ApkSignatureV2Verifier.ManifestInfo(pkg, PackageInfoCompat.getLongVersionCode(archive))
+        } ?: ApkSignatureV2Verifier.parseManifestInfo(file) ?: run {
+            Logs.w("UpdateVerifier: failed to parse APK manifest (${file.name}, ${file.length()} bytes)")
+            reject(context, R.string.update_error_parse)
+        }
+
+        if (manifestInfo.packageName != context.packageName) reject(context, R.string.update_error_package)
+        val code = manifestInfo.versionCode
         if (code != offer.versionCode || code <= BuildConfig.VERSION_CODE) reject(context, R.string.update_error_version)
 
-        val archiveSigners = signers(archive) ?: reject(context, R.string.update_error_parse)
+        val archiveSigners = archive?.let(::signers)
+            ?: ApkSignatureV2Verifier.verifySignersSha256(file, Build.VERSION.SDK_INT)
+            ?: run {
+                Logs.w("UpdateVerifier: failed to verify APK signers (${file.name}, sdk=${Build.VERSION.SDK_INT})")
+                reject(context, R.string.update_error_parse)
+            }
+
         val installedSigners = signers(installedInfo(pm, context.packageName))
         if (installedSigners == null || archiveSigners != installedSigners) reject(context, R.string.update_error_signature)
         val pin = BuildConfig.UPDATE_SIGNER_SHA256
@@ -54,16 +70,29 @@ object UpdateVerifier {
     private val signatureFlags
         @SuppressLint("InlinedApi")
         @Suppress("DEPRECATION")
-        get() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-
-    @Suppress("DEPRECATION")
-    private fun archiveInfo(pm: PackageManager, file: File): PackageInfo? =
-        if (Build.VERSION.SDK_INT >= 33) {
-            pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(signatureFlags.toLong()))
+        get() = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
         } else {
-            pm.getPackageArchiveInfo(file.path, signatureFlags)
+            PackageManager.GET_SIGNATURES
         }
 
+    @SuppressLint("PackageManagerGetSignatures")
+    @Suppress("DEPRECATION")
+    private fun archiveInfo(pm: PackageManager, file: File): PackageInfo? {
+        fun query(flags: Int): PackageInfo? = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageArchiveInfo(file.path, flags)
+            }
+        }.getOrNull()
+
+        return query(signatureFlags)
+            ?: (if (Build.VERSION.SDK_INT >= 28) query(PackageManager.GET_SIGNATURES) else null)
+            ?: query(0)
+    }
+
+    @SuppressLint("PackageManagerGetSignatures")
     @Suppress("DEPRECATION")
     private fun installedInfo(pm: PackageManager, packageName: String): PackageInfo =
         if (Build.VERSION.SDK_INT >= 33) {
@@ -75,7 +104,11 @@ object UpdateVerifier {
     /** SHA-256 digests of the certificates that signed the APK contents. */
     @Suppress("DEPRECATION")
     private fun signers(info: PackageInfo): Set<String>? {
-        val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+        val signatures = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: info.signatures
+        } else {
+            info.signatures
+        }
         return signatures?.mapTo(HashSet()) { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex() }
             ?.takeIf { it.isNotEmpty() }
     }
