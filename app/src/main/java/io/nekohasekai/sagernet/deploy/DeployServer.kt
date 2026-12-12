@@ -67,6 +67,9 @@ class DeployServer(val json: JSONObject) {
         if(get("auth") == "key") require(get("key").isNotBlank()) { "Загрузите SSH-ключ" }
         else require(get("sshPassword").isNotBlank()) { "Введите пароль SSH" }
         if(kind=="mrtt") {
+            if(get("manualPorts")=="true" && get("mrttRawPort").isNotBlank()) {
+                require(port("mrttRawPort") != port("peerPort")) { "UDP-порты RAW и MRTT должны различаться" }
+            }
             require(setOf(port("peerPort"),port("adminPort"),port("sshPort")).size==3) { "Порты MRTT, API и SSH должны различаться" }
             require(get("mdttDomain").isEmpty() || (get("mdttDomain").length<=120 && get("mdttDomain").matches(Regex("""^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$""")))) { "Некорректный домен MDTT" }
         }
@@ -99,7 +102,7 @@ class DeployServer(val json: JSONObject) {
         fun create(kind: String) = DeployServer(JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("kind",kind)).apply {
             set("name","");set("user","root");set("auth","password");set("sshPort","22")
             set("peerPort",if(kind == "csqtt" || kind == "mrtt") "46000" else "56000");set("localPort","9000");set("dns","")
-            set("wgPort","56001");set("directPort","56002");set("rawPort","56003");set("adminPort","56002");set("webPort","46002")
+            set("wgPort","56001");set("directPort","56002");set("rawPort","56003");if(kind=="mrtt") set("mrttRawPort","46003");set("adminPort","56002");set("webPort","46002")
             set("dns1","1.1.1.1");set("dns2","1.0.0.1");set("deviceId",java.util.UUID.randomUUID().toString())
             set("adminToken",java.util.UUID.randomUUID().toString()+java.util.UUID.randomUUID().toString())
             if(kind == "csqtt") set("secretPath",java.util.UUID.randomUUID().toString())

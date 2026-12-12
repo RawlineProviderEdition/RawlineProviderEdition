@@ -145,7 +145,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** config.ClientJSON of the core: its decoder refuses unknown fields, so only these reach it. */
     override fun privateConfig(port: Int, udpPort: Int, credentials: CarrierBridgeCredentials): JsonObject {
         require(isValid()) { "Проверьте параметры профиля FreeTurn" }
-        require(provider == "direct" || hashSource == "auto" || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
+        require(provider == "direct" || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
         // FreeTurn 5 joins calls only from a signed-in account: the profile's lab account, by default the first VK.
         require(provider == "direct" || vkToken.isNotEmpty()) { "FreeTurn: привяжите аккаунт VK в лаборатории аккаунтов" }
         require(wgConfig.isEmpty() || wgConfig.contains("[Interface]", true)) { "Проверьте конфигурацию WireGuard или AmneziaWG" }

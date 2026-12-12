@@ -51,6 +51,37 @@ class Custom : Outbound("custom") {
     /** QString2QJsonObject(config): an empty object when the text is not a JSON object. */
     fun configObject(): JsonObject = JsonInput.parseObject(config)
 
+    // Adapt only the runtime copy. Do not select one of multiple endpoints or users.
+    fun xrayRuntimeConfig(): JsonObject = configObject().also { root ->
+        fun flatten(out: JsonObject) {
+            val protocol = out.string("protocol").lowercase()
+            val key = when (protocol) {
+                "vless","vmess" -> "vnext"
+                "http","socks","trojan","shadowsocks" -> "servers"
+                else -> return
+            }
+            val settings = out.obj("settings")
+            val peers = settings.array(key)
+            if (peers.size != 1) return
+            val peer = (peers[0] as? JsonObject)?.copy() ?: return
+            if (peer.contains("users") && peer["users"] !is JsonArray) return
+            val users = peer.array("users")
+            if (users.size > 1 || (key == "vnext" && users.isEmpty())) return
+            val user = if (users.isEmpty()) JsonObject() else users[0] as? JsonObject ?: return
+            peer.remove("users")
+            val flat = settings.copy()
+            flat.remove(key)
+            for (part in listOf(peer,user)) for ((field,value) in part) {
+                if (flat.contains(field) && flat[field] != value) return
+                flat[field] = value
+            }
+            if (protocol == "vless" && !flat.contains("encryption")) flat["encryption"]="none"
+            out["settings"]=flat
+        }
+        if (subtype == CUSTOM_XRAY_OUTBOUND) flatten(root)
+        else for (item in root.array("outbounds")) if (item is JsonObject) flatten(item)
+    }
+
     /**
      * The desktop's strict QString2QJsonObject: the config only when [Validation.jsonObject] accepts it (comments count
      * as whitespace there), else an empty object; [configObject] would also read text the strict parser refuses.
@@ -269,7 +300,7 @@ class Custom : Outbound("custom") {
 
     /** custom.h:148-155: domain resolution is wired on at instance creation, not as sockopt.domainStrategy. */
     override fun buildXray(ctx: BuildContext): BuildResult =
-        if (subtype == CUSTOM_XRAY_OUTBOUND) BuildResult(configObject()) else BuildResult(JsonObject())
+        if (subtype == CUSTOM_XRAY_OUTBOUND) BuildResult(xrayRuntimeConfig()) else BuildResult(JsonObject())
 
     companion object {
         /** custom.h:10-13 */

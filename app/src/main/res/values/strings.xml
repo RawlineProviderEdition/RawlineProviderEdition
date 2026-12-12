@@ -1929,6 +1929,10 @@
     <string name="provider_routing_proxy_ips">Proxied IPs</string>
     <string name="provider_routing_block_sites">Blocked domains</string>
     <string name="provider_routing_block_ips">Blocked IPs</string>
+    <string name="mrtt_auth_max">MAX authorization…</string>
+    <string name="mrtt_bind_max">Requesting MAX binding via MDTT…</string>
+    <string name="mrtt_bind_vk">Requesting VK binding via MDTT…</string>
+    <string name="mrtt_auth_teams">Connecting to VK Teams…</string>
     <string name="qmobile_vk_authorizing">VK authorization…</string>
     <string name="qmobile_vk_captcha">VK confirmation…</string>
     <string name="qmobile_vk_waiting">Waiting for VK…</string>

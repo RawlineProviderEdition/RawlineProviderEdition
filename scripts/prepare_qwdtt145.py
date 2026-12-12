@@ -16,19 +16,6 @@ assert s.count(old) == 1
 s = s.replace(old, "parent := bridgeContext\n\tif len(parents) > 0 && parents[0] != nil { parent = parents[0] }\n\tif parent == nil { parent = context.Background() }\n\twaitCtx, cancel := context.WithTimeout(parent, timeout)")
 p.write_text(s, encoding="utf-8")
 
-# Preserve account TURN authorization in the private bridge configuration.
-p = root / "bridge_config.go"
-s = p.read_text(encoding="utf-8")
-marker = "type bridgeConfig struct {"
-assert s.count(marker) == 1
-s = s.replace(marker, marker + '\n\tVKAuth string `json:"vk_auth"`')
-marker = '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": "anonymous", "vk-anon-path": c.VKAnonPath,'
-assert s.count(marker) == 1
-s = s.replace(marker, '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": c.VKAuth, "vk-anon-path": c.VKAnonPath,')
-marker = '\tif c.Mode == "" {'
-assert s.count(marker) == 1
-s = s.replace(marker, '\tif c.VKAuth == "" { c.VKAuth = "anonymous" }\n\tif c.VKAuth != "anonymous" && c.VKAuth != "account" { return nil, fmt.Errorf("invalid VK account mode") }\n' + marker)
-p.write_text(s, encoding="utf-8")
 p = root / "csqtt_bridge.go"
 s = p.read_text(encoding="utf-8")
 a = s.index("\tgo func() {\n\t\tdefer cancel()\n\t\tscanner := bufio.NewScanner(os.Stdin)")

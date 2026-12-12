@@ -159,7 +159,7 @@ fun Fragment.startFilesForResult(
 
 fun Fragment.needReload() {
     if (DataStore.serviceState.started) {
-        snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
+        snackbar(getString(R.string.need_reload)).setDuration(8000).setAction(R.string.apply) {
             SagerNet.reloadService()
         }.show()
     }
@@ -167,7 +167,7 @@ fun Fragment.needReload() {
 
 fun ThemedActivity.needReload() {
     if (DataStore.serviceState.started) {
-        snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
+        snackbar(getString(R.string.need_reload)).setDuration(8000).setAction(R.string.apply) {
             SagerNet.reloadService()
         }.show()
     }

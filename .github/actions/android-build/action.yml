@@ -37,23 +37,23 @@ runs:
       with:
         go-version: '1.27.4'
         cache: false
-    - name: Cache qWDTT 1.4.5 clients
+    - name: Cache Rawline qWDTT clients with VK Teams
       id: qwdtt-cache
       uses: actions/cache@v6
       with:
         path: deployment/qwdtt145
         key: qwdtt145-${{ hashFiles('nb4a.properties', 'scripts/build_qwdtt145.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'scripts/prepare_android_qwdtt.py', 'carriers/qwdtt/*.go') }}
-    - name: Build qWDTT 1.4.5 clients from pinned source
+    - name: Build Rawline qWDTT clients with VK Teams from pinned source
       if: steps.qwdtt-cache.outputs.cache-hit != 'true'
       shell: bash
       run: bash scripts/build_qwdtt145.sh
-    - name: Stage qWDTT 1.4.5 clients
+    - name: Stage Rawline qWDTT clients with VK Teams
       shell: bash
       run: |
         for ABI in arm64-v8a armeabi-v7a x86_64; do
           test -s "deployment/qwdtt145/$ABI/libqwdtt.so"
           cp "deployment/qwdtt145/$ABI/libqwdtt.so" "deployment/carriers/$ABI/libqwdtt.so"
-          cp "deployment/qwdtt145/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/qWDTT-1.4.5-SOURCES.txt"
+          cp "deployment/qwdtt145/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt"
         done
     - name: Cache FreeTurn clients
       id: freeturn-cache

@@ -290,7 +290,16 @@ class MainActivity : ThemedActivity(),
     override fun onResume() {
         super.onResume()
         modeSwitchForeground = true
-        finishModeSwitch(DataStore.serviceState)
+        // Some launchers pause the activity while the notification shade is open.
+        // Reconcile missed callbacks before acting on a pending mode change.
+        val current = try {
+            connection.service?.let { BaseService.State.values().getOrNull(it.state) }
+        } catch (_: RemoteException) { null }
+        if (current != null && current != BaseService.State.Idle && current != DataStore.serviceState) {
+            changeState(current)
+        } else {
+            finishModeSwitch(DataStore.serviceState)
+        }
         MessageStore.setCurrentActivity(this)
         DataStore.serviceError.takeIf { it.isNotEmpty() }?.let(::showServiceError)
 

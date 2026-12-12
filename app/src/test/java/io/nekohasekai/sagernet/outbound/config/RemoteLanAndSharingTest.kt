@@ -36,6 +36,42 @@ class RemoteLanAndSharingTest {
         assertFalse(app.rawline.mobile.outbound.types.WireGuard().parseFromLink(config.replace("10.8.0.0/24", "invalid")))
     }
 
+    @Test fun wireGuardRoutesBrowsersByDomainAndAppsByPackage() {
+        val wg = app.rawline.mobile.outbound.types.WireGuard()
+        assertTrue(wg.parseFromLink("""
+            [Interface]
+            PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+            Address = 10.0.0.2/32
+            [Peer]
+            PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=
+            AllowedIPs = 0.0.0.0/0, ::/0
+            Endpoint = 192.0.2.1:51820
+        """.trimIndent()))
+        val route = app.rawline.mobile.route.RouteProfile.defaultProfile().apply {
+            default_outbound_id = app.rawline.mobile.route.OutboundIds.DIRECT
+            rules.add(app.rawline.mobile.route.RouteRule().apply {
+                domain_suffix.add("example.org")
+                outbound_id = app.rawline.mobile.route.OutboundIds.PROXY
+            })
+            rules.add(app.rawline.mobile.route.RouteRule().apply {
+                package_name.add("org.example.app")
+                outbound_id = app.rawline.mobile.route.OutboundIds.PROXY
+            })
+        }
+        for (block in listOf(false,true)) {
+            val result = ConfigGenerator(ProfileProvider { wg }, GeneratorSettings(vpnMode=true,blockQuic=block),
+                routing=RoutingInput(route,app.rawline.mobile.route.RuleSetCatalog(emptyList()))).build(1)
+            assertNull(result.error)
+            val config = JsonInput.parseObject(result.coreConfig).obj("route")
+            assertEquals("direct",config.string("final"))
+            val rules = config.array("rules").filterIsInstance<JsonObject>()
+            val sniff = rules.indexOfFirst { it.string("action")=="sniff" }
+            val site = rules.indexOfFirst { it.array("domain_suffix").contains("example.org") && it.string("outbound")=="proxy" }
+            assertTrue(sniff >= 0 && site > sniff)
+            assertTrue(rules.any { it.array("package_name").contains("org.example.app") && it.string("outbound")=="proxy" })
+        }
+    }
+
     @Test fun sstpServerDnsUsesItsAuthenticatedBridgeAndLeavesSavedDnsAlone() {
         val profile=app.rawline.mobile.outbound.types.Sstp().apply { server="vpn.example.org";username="user";password="secret" }
         val settings=GeneratorSettings(vpnMode=true,remoteDns="https://cloudflare-dns.com/dns-query")
@@ -112,6 +148,26 @@ class RemoteLanAndSharingTest {
                 assertFalse(rules.any { it.bool("ip_is_private") && it.string("outbound")=="proxy" && it.array("preferred_by").isEmpty() })
             }
     }
+    @Test fun connectedLanPrecedesBroadVpnIncludesOnlyWhenBypassIsOn() {
+        for (profile in listOf(OpenConnect().apply { server="vpn.example.org" },
+            app.rawline.mobile.outbound.types.OpenVpn().apply { server="vpn.example.org" })) {
+            for (bypass in listOf(true, false)) {
+                val settings = GeneratorSettings(vpnMode=true, bypassLan=bypass,
+                    localLanCidrs=listOf("192.168.31.0/24", "203.0.113.0/24", "0.0.0.0/0"))
+                val result = ConfigGenerator(ProfileProvider { profile }, settings).build(1)
+                assertNull(result.error)
+                val rules = JsonInput.parseObject(result.coreConfig).obj("route").array("rules").filterIsInstance<JsonObject>()
+                val local = rules.indexOfFirst { it.string("outbound") == "direct" && it.array("ip_cidr").contains("192.168.31.0/24") }
+                val vpn = rules.indexOfFirst { it.array("preferred_by").contains("proxy") }
+                assertTrue(vpn >= 0)
+                if (bypass) {
+                    assertTrue(local in 0 until vpn)
+                    assertEquals(1, rules[local].array("ip_cidr").size)
+                } else assertEquals(-1, local)
+            }
+        }
+    }
+
     @Test fun remoteLanUsesAdvertisedRoutesForOpenConnectAndOpenVpn() {
         for(profile in listOf(OpenConnect().apply { server="vpn.example.org" },
             app.rawline.mobile.outbound.types.OpenVpn().apply { server="vpn.example.org" })) {

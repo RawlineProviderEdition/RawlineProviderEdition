@@ -137,7 +137,7 @@ object DeployEngine {
         val machine = exec(ssh,server,"uname -m",30_000).second.trim()
         if(server.kind == "wdttplus") { runWdttPlus(ssh,server,uninstall,removeData,machine);return }
         if(server.kind == "freeturn") { runFreeturn(ssh,server,uninstall);return }
-        val source = if(server.kind == "qwdtt") Pair("https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.4.6/qwdtt-1.4.6-universal.apk","148b11e0d3a038a44b136864e972e9d1097c8c41db3d74a8cb54a15a94e88e15")
+        val source = if(server.kind == "qwdtt") Pair("https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.5.1/qwdtt-1.5.1-universal.apk","f2fd464e22083fa7e60c5d5fc83ab1596e2e35789e97ebe25fc9411c40ee5f9a")
             else Pair("https://github.com/ttrroyy/MRTT/releases/download/v2.5.0-legacy/CSQTT-universal.apk","bbc261eff2fce56b0ee774271416b0764b34ee16349e9e250ce3c8d45d660d0f")
         update(5,"Загрузка официального установщика")
         val apk = artifact(source.first,source.second)
@@ -260,8 +260,8 @@ object DeployEngine {
             else { update(5,"Создаю постоянную копию перед деплоем...");createPersistentSafetyBackup(server) }
         }
         update(6,"Загрузка официального установщика")
-        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v20/WDTT-Plus-v20-arm64-v8a-release.apk",
-            "918cc7ab477247ebdaca030c13c0d689ca1a9f59152217f8edf0484a943da0e3")
+        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v22/TARVIS-v22-arm64-v8a-release.apk",
+            "fdfbb40dbe697895e24ef226f3267ccd3b5a1bf4b63bc03709ce46b235a3cd36")
         val (script,binary) = ZipFile(apk).use { zip ->
             fun entry(name: String): ByteArray {
                 val item = zip.getEntry(name) ?: error("Нет файла установщика $name")
@@ -350,7 +350,7 @@ object DeployEngine {
             }
             val link = WdttPlus().apply {
                 this.server = server["host"]; serverPort = server.port("peerPort"); wgPort = server.port("wgPort"); localPort = server.port("localPort")
-                password = server["password"]; name = server["name"].ifBlank { "WDTT Plus" }
+                password = server["password"]; name = server["name"].ifBlank { "TARVIS (WDTT Plus)" }
             }.exportToLink()
             server.recordInstallation(link);DeployStore.save(server)
             state.update { it.copy(config=link) }

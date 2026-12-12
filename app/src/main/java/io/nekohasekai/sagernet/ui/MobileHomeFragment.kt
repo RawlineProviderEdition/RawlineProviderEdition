@@ -1670,10 +1670,11 @@ class MobileHomeFragment : ToolbarFragment() {
         // The row under the button holds nothing while disconnected: it gives its room to the list; the dock's speeds keep theirs.
         sheetSpeed?.visibility=if(state.connected) View.VISIBLE else if(sheetSpeed?.getTag(R.id.home_part)!=null) View.GONE else View.INVISIBLE
         if(!state.connected) { lastDown=0L;lastUp=0L }
-        val pendingMode = host().modeSwitch.pendingMode
+        val stopping = state == app.rawline.mobile.bg.BaseService.State.Stopping
         modeSwitches.forEach { (mode,switch) ->
-            switch.isChecked = (state.canStop || (pendingMode != null && state == app.rawline.mobile.bg.BaseService.State.Stopping)) &&
-                (pendingMode ?: DataStore.serviceMode) == mode
+            // Stopping still owns the old interface. Only Stopped confirms teardown.
+            switch.isChecked = (state.canStop || stopping) && DataStore.serviceMode == mode
+            switch.isEnabled = !stopping
         }
         val test=TestSessionClient.state.value
         val testing=test.running && test.kind==TestSpec.KIND_URL
@@ -1685,6 +1686,10 @@ class MobileHomeFragment : ToolbarFragment() {
         val stage=if(testing && test.testCurrent) null else snapshot?.stage
         val caption=if(state == app.rawline.mobile.bg.BaseService.State.Stopping) getString(R.string.stopping)
         else if(testing || state.canStop || state.connected) getString(when(stage) {
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.AUTH_MAX -> R.string.mrtt_auth_max
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.BIND_MAX -> R.string.mrtt_bind_max
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.BIND_VK -> R.string.mrtt_bind_vk
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.AUTH_TEAMS -> R.string.mrtt_auth_teams
             app.rawline.mobile.bg.carrier.NativeConnectionStage.AUTHORIZING -> R.string.qmobile_vk_authorizing
             app.rawline.mobile.bg.carrier.NativeConnectionStage.CAPTCHA -> R.string.qmobile_vk_captcha
             app.rawline.mobile.bg.carrier.NativeConnectionStage.WAITING_VK -> R.string.qmobile_vk_waiting
@@ -2249,7 +2254,7 @@ class MobileHomeFragment : ToolbarFragment() {
             isFillViewport=true
             addView(protocols,ViewGroup.LayoutParams(-1,-2))
         },LinearLayout.LayoutParams(-1,0,1f))
-        val nativeTypes = listOf("qwdtt" to "qWDTT", "csqtt" to "CSQTT", "mrtt" to "MRTT", "wdttplus" to "WDTT Plus", "freeturn" to "FreeTurn", "openflux" to "OpenFlux", "openfluxkey" to "OpenFlux Key", "olcrtc" to "olcRTC",
+        val nativeTypes = listOf("qwdtt" to "qWDTT", "csqtt" to "CSQTT", "mrtt" to "MRTT", "wdttplus" to "TARVIS (WDTT Plus)", "freeturn" to "FreeTurn", "openflux" to "OpenFlux", "openfluxkey" to "OpenFlux Key", "olcrtc" to "olcRTC",
             "masterdns" to "MasterDNS", "cottendns" to "CottenDNS", "soar" to "Soar", "vaydns" to "VayDNS", "dnstt" to "DNSTT", "slipstream" to "SlipStream", "s3bypass" to "S3 Bypass", "aivpn" to "AIVPN", "sstp" to "SSTP", "l2tp" to "L2TP/IPsec", "ikev2" to "IKEv2")
         // Keep the same editors and localized labels as the original manual-entry menu.
         val originalTypes = listOf(

@@ -1587,6 +1587,17 @@ class ConfigGenerator @JvmOverloads constructor(
             val primaryVpn = state.endpoints.filterIsInstance<JsonObject>().firstOrNull {
                 it.string("tag") == Tags.PROXY && it.string("type") in listOf("openconnect", "openvpn-client")
             }
+            if (primaryVpn != null && settings.bypassLan) {
+                // A server can include a range covering the local router. Keep explicit
+                // user rules first, then only the connected private subnet, then VPN routes.
+                val privateRanges = listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16").mapNotNull { Cidrs.parse(it) }
+                val local = settings.localLanCidrs.filter { cidr ->
+                    val prefix = Cidrs.parse(cidr) ?: return@filter false
+                    privateRanges.any { Cidrs.contains(it, prefix) } && !Cidrs.overlap(cidr, settings.tunIPv4Cidr)
+                }
+                if (local.isNotEmpty()) append(jsonObjectOf("ip_cidr" to JsonArray.of(*local.toTypedArray()),
+                    "action" to "route", "outbound" to Tags.DIRECT), RouteRuleOriginKind.REMOTE_NETWORK)
+            }
             if (primaryVpn != null) append(jsonObjectOf(
                 "ip_is_private" to true, "preferred_by" to JsonArray.of(Tags.PROXY),
                 "action" to "route", "outbound" to Tags.PROXY), RouteRuleOriginKind.REMOTE_NETWORK)
@@ -1694,6 +1705,15 @@ class ConfigGenerator @JvmOverloads constructor(
             // StartContext reads initial_path only without a cached copy, instead of failing the start on a fetch
             // (rule_set_remote.go:97-140); the updater then fetches such a set right away (rule_set_updater.go:45-50).
             ruleSet["initial_path"] = EMPTY_RULE_SET_PATH
+        }
+        if (settings.directPublicRuleSets && !settings.deferRuleSets) {
+            val uri = runCatching { java.net.URI(url) }.getOrNull()
+            if (uri != null && uri.scheme == "https" && uri.port in listOf(-1, 443) && uri.rawUserInfo == null &&
+                uri.rawQuery == null && uri.rawFragment == null && uri.rawPath?.endsWith(".srs") == true &&
+                uri.host in setOf("raw.githubusercontent.com", "cdn.jsdelivr.net", "testingcf.jsdelivr.net",
+                    "fastly.jsdelivr.net", "gcore.jsdelivr.net", "quantil.jsdelivr.net")) {
+                ruleSet["rawline_direct_first"] = true
+            }
         }
         if (downloadDetour.isNotEmpty()) ruleSet["http_client"] = jsonObjectOf("detour" to downloadDetour)
         return ruleSet

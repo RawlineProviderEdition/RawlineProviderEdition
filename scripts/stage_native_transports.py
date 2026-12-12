@@ -149,7 +149,7 @@ for item in sstp['archives']:
 
 assert 'mrtt' in lock, 'Build and pin MRTT before packaging this version'
 mrtt = lock['mrtt']
-# MRTT 1.3: its own go_client and MDTT client, prepared by Rawline's script/prepare_mrtt.py at the pin in the script.
+# MRTT 2.4: its own go_client and MDTT client, prepared by Rawline's script/prepare_mrtt.py at the pin in the script.
 assert {'scripts/build_mrtt.sh'} == set(mrtt['inputs']), 'Rebuild MRTT after adding or removing source files'
 for name, expected in mrtt['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild MRTT after changing ' + name
@@ -176,6 +176,30 @@ for item in mrtt['archives']:
     (license_dir / 'MRTT-LICENSE').write_bytes(files['MRTT-LICENSE'])
     (license_dir / 'MRTT-SOURCES.txt').write_bytes(files['SOURCES.txt'])
     print('Verified MRTT transport:', item['abi'])
+
+csqttr = lock['csqttr']
+assert set(csqttr['inputs']) == {'scripts/build_csqttr.sh', 'scripts/prepare_private_csqtt.py'}
+for name, expected in csqttr['inputs'].items():
+    assert hashlib.sha256((root / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() == expected, name
+assert sorted(item['abi'] for item in csqttr['archives']) == sorted(item['abi'] for item in lock['archives'])
+for item in csqttr['archives']:
+    with urllib.request.urlopen(item['url'], timeout=60) as response:
+        archive = response.read()
+    assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'CSQTTR archive checksum mismatch'
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
+        for member in tar.getmembers():
+            assert member.isfile() and member.name not in files
+            files[member.name] = tar.extractfile(member).read()
+    assert set(files) == {'libcsqttr.so', 'CSQTTR-LICENSE', 'SOURCES.txt', 'SHA256SUMS'}
+    assert files['SOURCES.txt'].decode() == item['sources']
+    binary = files['libcsqttr.so']
+    assert files['SHA256SUMS'].decode().split() == [hashlib.sha256(binary).hexdigest(), 'libcsqttr.so']
+    (root / 'deployment/carriers' / item['abi'] / 'libcsqttr.so').write_bytes(binary)
+    license_dir = root / 'app/src/main/assets/carrier-licenses' / item['abi']
+    (license_dir / 'CSQTTR-LICENSE').write_bytes(files['CSQTTR-LICENSE'])
+    (license_dir / 'CSQTTR-SOURCES.txt').write_bytes(files['SOURCES.txt'])
+    print('Verified CSQTTR transport:', item['abi'])
 
 # AIVPN and S3 Bypass: this archive adds libaivpn.so and replaces the transports archive's libs3bypass.so.
 assert 'aivpn' in lock, 'Build and pin AIVPN before packaging this version'

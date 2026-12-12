@@ -387,7 +387,7 @@ class BaseService {
             else startService(Intent(this, javaClass))
         }
 
-        suspend fun killProcesses(): Throwable? {
+        suspend fun killProcesses(keepTun: Boolean = false): Throwable? {
             val proxy = data.proxy
             val serviceId = Integer.toHexString(System.identityHashCode(data))
             val proxyId = proxy?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "none"
@@ -518,7 +518,7 @@ class BaseService {
                 }
 
                 try {
-                    killProcesses()?.let { recordCleanupFailure("process-cleanup", it) }
+                    killProcesses(keepNotification && !data.stopRequested)?.let { recordCleanupFailure("process-cleanup", it) }
                 } catch (error: Throwable) {
                     recordCleanupFailure("process-cleanup-boundary", error)
                 }
@@ -570,6 +570,7 @@ class BaseService {
                         "stage=stopped restart=$restart hasCleanupError=${cleanupError != null}"
                 )
                 if (!finishRestart) {
+                    (this as? VpnService)?.releasePendingTun()
                     DeferredRuleSets.serviceStopped()
                     AutoSelectorRuntime.serviceStopped()
                 }

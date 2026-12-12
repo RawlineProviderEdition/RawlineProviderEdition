@@ -84,7 +84,47 @@ open class VkAccountStore(val slot: String) {
         write(session)
     }
     fun userId() = read().optString("user")
-    fun displayName() = read().optString("name").ifBlank { "VK ID: ${userId()}" }
+    fun displayName() = read().optString("name").ifBlank {
+        uiInfo().displayName.takeIf { it.isNotBlank() }?.let { "VK ID: $it" } ?: "VK · №${AccountLab.vkSlots().indexOf(slot)+1}"
+    }
+    fun loginStatus(): String {
+        val session = read()
+        return when {
+            needsRelink() -> "Требуется повторный вход"
+            session.optLong("verifiedAt") == 0L -> "Вход не проверен"
+            session.optLong("expires") <= System.currentTimeMillis() -> "Требуется проверка входа"
+            else -> "Вход подтверждён"
+        }
+    }
+
+    /** Validate a proposed session before replacing any stored account. */
+    fun verifyAndLink(cookies: Map<String,String>, agent: String): String {
+        val previous = read()
+        val candidate = JSONObject().put("cookies", JSONObject(cookies)).put("userAgent",agent)
+            .put("authClient","qwdtt-account-turn")
+        val token = webToken(candidate, false) ?: refreshToken(candidate, false) ?: error("Подтвердите вход в VK")
+        val request = Request.Builder().url("https://api.vk.ru/method/users.get")
+            .post(FormBody.Builder().add("access_token", token).add("v","5.199").add("fields","photo_100").build()).build()
+        val person = client.newCall(request).execute().use {
+            check(it.isSuccessful)
+            JSONObject(it.body?.string().orEmpty()).getJSONArray("response").getJSONObject(0)
+        }
+        val id = person.getLong("id").also { check(it > 0) }.toString()
+        candidate.put("user",id).put("verifiedAt",System.currentTimeMillis())
+            .put("name", listOf(person.optString("first_name"),person.optString("last_name")).joinToString(" ").trim())
+            .put("avatar",person.optString("photo_100"))
+        synchronized(AccountLab) {
+            val ids = AccountLab.linkedVk().associateWith { AccountLab.vk(it).uiInfo().displayName }
+            AccountLab.checkVkIdentity(slot,id,ids)?.let { return it }
+            synchronized(this) {
+                check(previous.toString() == read().toString())
+                if (ids[slot] == id && previous.has("deviceId")) candidate.put("deviceId",previous.getString("deviceId"))
+                write(candidate)
+                webTokenFailedAt = 0L
+            }
+        }
+        return ""
+    }
     fun avatarUrl() = read().optString("avatar")
     data class UiInfo(val linked: Boolean,val needsRelink: Boolean,val displayName: String,val hashes: Int)
     fun uiInfo(): UiInfo {
@@ -159,7 +199,7 @@ open class VkAccountStore(val slot: String) {
     private val client = OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS)
         .readTimeout(20,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).build()
     // The background process reads an encrypted snapshot, never the UI process's CookieManager.
-    private fun refreshToken(session: JSONObject): String? {
+    private fun refreshToken(session: JSONObject, persist: Boolean = true): String? {
         val cookies = session.optJSONObject("cookies") ?: return null
         val state = java.util.UUID.randomUUID().toString()
         val http = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
@@ -189,7 +229,7 @@ open class VkAccountStore(val slot: String) {
                 VkRelayOAuth.userId(next)?.let { session.put("user",it) }
                 session.put("token",fields.first)
                 session.put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),fields.second))
-                writeCurrent(session)
+                if (persist) writeCurrent(session)
                 return fields.first
             }
             url = next
@@ -204,9 +244,9 @@ open class VkAccountStore(val slot: String) {
     // Without [interactive] an expired session fails at once instead of waiting for a sign-in nobody sees (a ping).
     @Volatile private var webTokenFailedAt=0L
     /** login.vk.ru, then login.vk.com: the web page's own token from the saved session, without a window. */
-    private fun webToken(session: JSONObject): String? {
+    private fun webToken(session: JSONObject, persist: Boolean = true): String? {
         val now=System.currentTimeMillis()
-        if(now-webTokenFailedAt < VkRelayOAuth.TOKEN_RETRY_MS) return null
+        if(persist && now-webTokenFailedAt < VkRelayOAuth.TOKEN_RETRY_MS) return null
         val cookies=session.optJSONObject("cookies") ?: return null
         for(domain in listOf("vk.ru","vk.com")) {
             val header=cookies.optString("https://login.$domain")
@@ -216,11 +256,11 @@ open class VkAccountStore(val slot: String) {
             } catch(_: java.io.IOException) { null }
             if(token!=null) {
                 session.put("token",token).put("expires",VkRelayOAuth.tokenUntil(System.currentTimeMillis(),0))
-                writeCurrent(session)
+                if (persist) writeCurrent(session)
                 return token
             }
         }
-        webTokenFailedAt=System.currentTimeMillis()
+        if (persist) webTokenFailedAt=System.currentTimeMillis()
         return null
     }
     private fun tokenForCalls(session: JSONObject, interactive: Boolean=true): String = VkRelayOAuth.obtainToken(

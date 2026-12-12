@@ -29,6 +29,13 @@ object AccountLab {
 
     class Entry(val id: String, val provider: String, val name: String)
 
+    internal fun checkVkIdentity(slot: String, id: String, linked: Map<String,String>): String? {
+        val current = linked[slot].orEmpty()
+        if (current.isNotBlank() && current != id) return "Войдите в прежний аккаунт VK ID $current"
+        if (current != id && id in linked.values) return "VK ID $id уже добавлен. Выберите его для повторного входа."
+        return null
+    }
+
     fun linkedVk() = vkSlots().filter { vk(it).linked() }
     fun linkedMax() = maxSlots().filter { MaxAccount.current(it) != null }
 
@@ -49,37 +56,41 @@ object AccountLab {
     }
     fun setHashAccount(slot: String) { DataStore.configurationStore.putString(HASH_ACCOUNT, slot) }
 
-    fun profileKey(type: String, server: String, port: Int) = "$type|$server:$port"
+    fun profileKey(type: String, server: String, port: Int, password: String = ""): String {
+        val endpoint = "$type|$server:$port"
+        if (password.isEmpty() || type !in listOf("mrtt", "qwdtt", "wdttplus", "csqtt")) return endpoint
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$endpoint\u0000$password".toByteArray())
+        return endpoint + "|" + digest.joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
 
     /** The profile's account: empty for the first bound one, a slot, or [HASHES]. */
-    fun profileAccount(type: String, server: String, port: Int): String = if (!app.rawline.mobile.SagerNet.hasApplication) "" else runCatching {
-        JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }).optString(profileKey(type, server, port))
+    fun profileAccount(type: String, server: String, port: Int, password: String = ""): String = if (!app.rawline.mobile.SagerNet.hasApplication) "" else runCatching {
+        val all = JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" })
+        all.optString(profileKey(type, server, port, password), all.optString(profileKey(type, server, port)))
     }.getOrDefault("")
 
-    @Synchronized fun setProfileAccount(type: String, server: String, port: Int, slot: String) {
+    @Synchronized fun setProfileAccount(type: String, server: String, port: Int, slot: String, password: String = "") {
         val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
-        if (slot.isEmpty()) all.remove(profileKey(type, server, port)) else all.put(profileKey(type, server, port), slot)
+        // An explicit default must override a previous endpoint-wide choice.
+        all.put(profileKey(type, server, port, password), slot)
         DataStore.configurationStore.putString(SELECTION, all.toString())
     }
 
-    /**
-     * RelayTurnAccount of the desktop: [HASHES] gives null (the profile's hashes), none chosen the first bound account
-     * of [provider]. A chosen account that was unbound is an error, and so is MRTT without any account.
-     */
+    // Legacy hash selections fall back to the first linked account.
     internal fun chooseSlot(type: String, chosen: String, linked: List<String>, provider: String): String? {
-        if (chosen == HASHES) return null
         val family = if (provider == "max") "max" else "account"
         // An account of the other service (MRTT switched from VK to MAX) counts as none chosen.
         val wanted = chosen.takeIf { it.startsWith(family) }.orEmpty()
         if (wanted.isEmpty()) return linked.firstOrNull()
-            ?: if (type == "mrtt") error("Привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов: профиль MRTT работает через него") else null
+            ?: error("Привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов для ${type.uppercase()}")
         check(wanted in linked) { "Аккаунт ${provider.uppercase()} профиля отвязан. Выберите другой аккаунт в профиле" }
         return wanted
     }
 
     /** The turn_account of a launch config, or null when the profile works by its hashes. */
-    fun turnAccount(type: String, server: String, port: Int, provider: String = "vk", interactive: Boolean = true): JsonObject? {
-        val slot = chooseSlot(type, profileAccount(type, server, port), if (provider == "max") linkedMax() else linkedVk(), provider) ?: return null
+    fun turnAccount(type: String, server: String, port: Int, provider: String = "vk", interactive: Boolean = true, password: String = ""): JsonObject? {
+        val slot = chooseSlot(type, profileAccount(type, server, port, password), if (provider == "max") linkedMax() else linkedVk(), provider) ?: return null
         return slotTurnAccount(slot, interactive)
     }
 

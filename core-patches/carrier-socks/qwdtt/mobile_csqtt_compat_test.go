@@ -12,6 +12,7 @@ func TestMobileSOCKSCSQTTLegacyRemainsDefaultAndCompatibilityIsExplicit(t *testi
 		{`{}`, "libcsqtt_transport.so"},
 		{`{"protocol_variant":"auto"}`, "libcsqtt_transport.so"},
 		{`{"protocol_variant":"legacy"}`, "libcsqtt_transport.so"},
+		{`{"protocol_variant":"csqttr"}`, "libcsqttr.so"},
 		{`{"protocol_variant":"compat"}`, "libcsqtt_compat.so"},
 		{`{"protocol_variant":"../../other"}`, ""},
 		{`not json`, ""},

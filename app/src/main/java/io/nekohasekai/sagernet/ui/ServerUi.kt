@@ -74,6 +74,25 @@ internal class ServerUi(private val context: Context) {
         isFocusable = true; setOnClickListener { click() }; MobileFeedback.apply(this)
     }
 
+    fun deviceRow(id: String, label: String = "", unlink: () -> Unit) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        val title = label.ifBlank { id }
+        addView(column().apply {
+            if (label.isNotBlank()) addView(text(label, 15f))
+            if (id.isNotBlank()) addView(text(id, 13f, if (label.isBlank()) MobilePalette.text else MobilePalette.muted, mono = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(iconButton(R.drawable.ic_navigation_close, "Отвязать устройство $title") {
+            MobileAlertDialogBuilder(context).setTitle("Отвязать устройство?")
+                .setMessage(listOf(label, id, "Место освободится. При следующем подключении устройство сможет привязаться снова, если есть свободное место.")
+                    .filter(String::isNotBlank).joinToString("\n"))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Отвязать") { _, _ -> unlink() }.show()
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+
     fun iconButton(icon: Int, description: String, click: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon); imageTintList = ColorStateList.valueOf(MobilePalette.text); background = null
         contentDescription = description; setPadding(dp(10), dp(10), dp(10), dp(10)); setOnClickListener { click() }

@@ -28,5 +28,5 @@ for ABI in arm64-v8a armeabi-v7a x86_64; do
     CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang" \
     go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
   "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$OUT/libqwdtt.so" | grep -q 'Type:.*DYN'
-  printf 'Rawline %s\nAndroid ABI %s\nqWDTT upstream 1.4.5\n' "$REF" "$ABI" > "$OUT/SOURCES.txt"
+  printf 'Rawline %s\nAndroid ABI %s\nRawline qWDTT bridge with VK Teams from qWDTT v1.5.1 (81179e5476d5a761872479383e82a7404f64beb0)\n' "$REF" "$ABI" > "$OUT/SOURCES.txt"
 done

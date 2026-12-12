@@ -44,6 +44,7 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
     var deviceId=UUID.randomUUID().toString()
     var deviceIdProvided=false
     /** The lab account's TURN for one launch (AccountLab.turnAccount): never stored, exported or shared. */
+    var teams=false
     var turnAccount: JsonObject?=null
     /** Imported from a plain wdtt://host:dtls:wg:local:pass link: shown as WDTT and shared in that form. */
     var wdttLink=false
@@ -160,8 +161,8 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
         require(password.isNotEmpty() && password.none { it=='|' || it=='\n' || it=='\r' })
         require(deviceId.isNotEmpty() && deviceId.none { it=='|' || it=='\n' || it=='\r' })
         val account=turnAccount
-        require(account!=null || hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
-        require((account!=null || hashSource == "auto" || hashes.size in 1..MAX_HASHES) && workers in 1..MAX_WORKERS)
+        require(teams || account!=null || hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
+        require((teams || account!=null || hashSource == "auto" || hashes.size in 1..MAX_HASHES) && workers in 1..MAX_WORKERS)
         require(mode in listOf("raw","wg") && obfs in listOf("audio","video"))
         require(vkAnonPath in listOf("vkcalls","legacy") && captchaMode in listOf("auto","wv","rjs"))
         return exportToJson().also {
@@ -172,7 +173,8 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
             it["diag_ports"]="dtls=$serverPort,raw=$rawPort,direct=$directPort"
             it["network_dns"]=JsonArray.of(*DnsTunnel.systemResolvers().toTypedArray())
             // The account's own calls give TURN; the bridge names one worker group per nine workers.
-            if(account!=null) { it["turn_account"]=account;it["hashes"]=JsonArray();it["hash_source"]="manual" }
+            if(teams) { it["vk_auth"]="teams";it["hashes"]=JsonArray() }
+            else if(account!=null) { it["turn_account"]=account;it["hashes"]=JsonArray();it["hash_source"]="manual" }
         }
     }
 }

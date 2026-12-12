@@ -6,7 +6,7 @@ on:
       client:
         description: Transport clients to build
         type: choice
-        options: [all, sstp, dns, freeturn, mrtt, aivpn]
+        options: [all, sstp, dns, freeturn, mrtt, csqttr, aivpn]
         default: all
 permissions:
   contents: read
@@ -113,6 +113,32 @@ jobs:
         with:
           name: Rawline-MRTT-${{ matrix.abi }}
           path: rawline-mrtt-*.tar.gz
+          if-no-files-found: error
+  csqttr:
+    if: inputs.client == 'csqttr'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends pkg-config cmake ninja-build perl gcc-multilib
+      - name: Install NDK
+        run: |
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build CSQTTR from the pinned source
+        run: bash scripts/build_csqttr.sh '${{ matrix.abi }}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Rawline-CSQTTR-${{ matrix.abi }}
+          path: rawline-csqttr-*.tar.gz
           if-no-files-found: error
   dns:
     if: inputs.client == 'dns'

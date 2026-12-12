@@ -89,6 +89,12 @@ object MobilePalette {
         else android.view.ContextThemeWrapper(context, app.rawline.mobile.R.style.MobileScrollbars)
 
     internal fun showScrollIndicator(view: android.view.View) = with(view) {
+        // Nougat can leave ScrollBarDrawable null on programmatically created
+        // NestedScrollViews. View.onDrawScrollBars then crashes while opening a group.
+        if (android.os.Build.VERSION.SDK_INT <= 25) {
+            isVerticalScrollBarEnabled = false
+            return@with
+        }
         isVerticalScrollBarEnabled = true
         isScrollbarFadingEnabled = false
         scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_INSET

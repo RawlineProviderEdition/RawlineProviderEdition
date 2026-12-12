@@ -46,13 +46,12 @@ python3 "$SOURCE/Rawline/script/prepare_wdttplus_account.py" "$SOURCE/wdttplus/g
 (cd "$SOURCE/wdttplus/go_client"; go build -buildvcs=false -trimpath -buildmode=pie \
   -ldflags='-s -w -checklinkname=0 -linkmode=external -extldflags=-Wl,-z,max-page-size=16384' -o "$OUT/libwdttplus.so" .)
 cp "$SOURCE/wdttplus/LICENSE" "$OUT/WDTT-Plus-LICENSE"
-OLC=f3ad8fb7c0d0fa981423f83269526fa94077c23d
-fetch_source "$SOURCE/olcrtc" https://github.com/openlibrecommunity/olcrtc.git "$OLC"
-mkdir -p "$SOURCE/olcrtc/cmd/rawline-olcrtc"
-cp "$ROOT/carriers/olcrtc/"*.go "$SOURCE/olcrtc/cmd/rawline-olcrtc/"
-(cd "$SOURCE/olcrtc"; GOOS= GOARCH= CGO_ENABLED=0 go test -count=1 ./cmd/rawline-olcrtc)
-(cd "$SOURCE/olcrtc"; go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libolcrtc.so" ./cmd/rawline-olcrtc)
-cp "$SOURCE/olcrtc/LICENSE" "$OUT/OLCRTC-LICENSE"
+env -u GOARCH -u GOOS -u GOARM -u CC -u CGO_ENABLED bash scripts/build_olcrtc.sh "$ABI"
+olc_dir="$ROOT/deployment/olcrtc/$ABI"
+(cd "$olc_dir"; sha256sum -c SHA256SUMS)
+OLC=$(sed -n 's/^olcRTC //p' "$olc_dir/SOURCES.txt")
+[[ "$OLC" =~ ^[0-9a-f]{40}$ ]]
+cp "$olc_dir/libolcrtc.so" "$olc_dir/OLCRTC-LICENSE" "$OUT/"
 # The client runs through OpenFlux's own mobile package, as the original Android app does.
 FLUX=f492a1a33b7581ad8f88118f97e0b866adda3cdc
 fetch_source "$SOURCE/openflux" https://github.com/p1neappleXpress/OpenFlux.git "$FLUX"

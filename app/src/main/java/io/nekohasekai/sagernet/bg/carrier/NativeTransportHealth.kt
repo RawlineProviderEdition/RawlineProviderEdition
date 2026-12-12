@@ -1,6 +1,6 @@
 package app.rawline.mobile.bg.carrier
 
-enum class NativeConnectionStage { PREPARING, AUTHORIZING, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING }
+enum class NativeConnectionStage { PREPARING, AUTHORIZING, AUTH_MAX, BIND_MAX, BIND_VK, AUTH_TEAMS, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING }
 
 /** Only public lifecycle markers are kept; URLs, hashes and captcha tokens are never status text. */
 internal class NativeTransportHealth(
@@ -91,4 +91,12 @@ internal class NativeTransportHealth(
         return clock() - zeroSince >= 90_000 &&
             (workers == 0 || (starting && credentialsFailed && transientFailure))
     }
+}
+
+internal fun mrttAuthorization(config: app.rawline.mobile.outbound.json.JsonObject): NativeConnectionStage = when {
+    config.bool("teams") -> NativeConnectionStage.AUTH_TEAMS
+    config.obj("binding").string("provider")=="max" -> NativeConnectionStage.BIND_MAX
+    config.contains("binding") -> NativeConnectionStage.BIND_VK
+    config.obj("turn_account").string("provider")=="max" -> NativeConnectionStage.AUTH_MAX
+    else -> NativeConnectionStage.AUTHORIZING
 }

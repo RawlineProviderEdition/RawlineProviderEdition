@@ -31,9 +31,9 @@ class WdttPlus : Qwdtt() {
     init { type = "wdttplus"; serverPort = 56000; workers = 18; mode = "wg" }
 
     override fun displayType() = when {
-        !legacy -> "WDTT Plus"
+        !legacy -> "TARVIS (WDTT Plus)"
         engine == "qwdtt" -> "WDTT · qWDTT (" + (if (mode == "raw") "RAW" else "WG") + ")"
-        else -> "WDTT Plus"
+        else -> "TARVIS (WDTT Plus)"
     }
 
     override fun parseFromJson(obj: JsonObject): Boolean {
@@ -140,15 +140,15 @@ class WdttPlus : Qwdtt() {
     }
 
     override fun privateConfig(port: Int, udpPort: Int, credentials: CarrierBridgeCredentials): JsonObject {
-        if (legacy && engine == "qwdtt") return asQwdtt().also { it.turnAccount = turnAccount }.privateConfig(port, udpPort, credentials)
+        if (legacy && engine == "qwdtt") return asQwdtt().also { it.turnAccount = turnAccount; it.teams=teams }.privateConfig(port, udpPort, credentials)
         val account = turnAccount
         require(server.isNotBlank() && serverPort in 1..65535)
         require(password.isNotEmpty() && password.none { it == '\n' || it == '\r' })
         require(deviceId.isNotEmpty() && deviceId.none { it == '\n' || it == '\r' })
-        require(account != null || hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
-        require((account != null || hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
+        require(teams || account != null || hashSource == "auto" || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
+        require((teams || account != null || hashSource == "auto" || hashes.size in 1..4) && workers in 9..108 && captchaMode in listOf("auto", "wv", "rjs"))
         // With the lab account, one worker group per nine workers, as the desktop bridge names them (accountGroups).
-        val calls = if (account != null) (1..((workers + 8) / 9).coerceIn(1, 4)).map { "account-group-$it" } else hashes
+        val calls = if (teams) emptyList() else if (account != null) (1..((workers + 8) / 9).coerceIn(1, 4)).map { "account-group-$it" } else hashes
         // Flags as WDTT Plus's TunnelManager passes them; Go boolean flags only as -flag=value.
         val args = mutableListOf(
             "-peer", Hosts.displayAddress(server, serverPort), "-startup-config-stdin=true",
@@ -160,6 +160,7 @@ class WdttPlus : Qwdtt() {
             "-device-id", deviceId, "-device-info", deviceInfo(),
             "-config-first-start=true",
         )
+        if (teams) args += "-vk-teams=true"
         if (turnSni.isNotBlank()) args += listOf("-turn-sni", turnSni)
         if (calls.size > 1) args += "-hash-fallback=true"
         args += listOf("-captcha-mode", captchaMode)

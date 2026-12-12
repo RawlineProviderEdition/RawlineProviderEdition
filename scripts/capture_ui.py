@@ -90,7 +90,9 @@ packages = [line.removeprefix('package:').strip() for line in shell('pm', 'list'
             if line.startswith('package:app.rawline.mobile')]
 assert len(packages) == 1, 'Expected one isolated Rawline installation'
 activity = packages[0] + '/app.rawline.mobile.ui.MainActivity'
-shell('pm', 'grant', packages[0], 'android.permission.POST_NOTIFICATIONS')
+api = int(shell('getprop', 'ro.build.version.sdk').strip())
+if api >= 33:
+    shell('pm', 'grant', packages[0], 'android.permission.POST_NOTIFICATIONS')
 shell('dumpsys', 'deviceidle', 'whitelist', '+' + packages[0])
 shell('am', 'force-stop', packages[0])
 shell('logcat', '-c')
@@ -99,39 +101,41 @@ shell('am', 'start', '-n', activity)
 time.sleep(8)
 screen_xml()
 capture('01-home-empty')
-shell('input','swipe','1','650','700','650','400')
-assert 'Configuration' not in screen_xml() and 'Sing-box dashboard' not in screen_xml(), 'Legacy navigation drawer opened'
-# An edge swipe can be Android's Back gesture on the home page; resume the app before checking its controls.
-shell('am','start','-n',activity);time.sleep(3)
+# The Nougat job exercises the group picker. Settings coverage runs on the current image.
+if api != 25:
+    shell('input','swipe','1','650','700','650','400')
+    assert 'Configuration' not in screen_xml() and 'Sing-box dashboard' not in screen_xml(), 'Legacy navigation drawer opened'
+    # An edge swipe can be Android's Back gesture on the home page; resume the app before checking its controls.
+    shell('am','start','-n',activity);time.sleep(3)
 
-tap_text('Settings')
-capture('03-settings')
-for label,name in [('TUN and proxy settings','27-tun-settings'),('Core settings','28-core-settings')]:
-    tap_text(label);capture(name)
-    if label=='TUN and proxy settings':
-        tap_text('MTU'); tap_text('Enter manually'); capture('30-custom-mtu')
-        assert 'OK' in screen_xml() and 'Cancel' in screen_xml(), 'Custom MTU actions missing'
-        tap_text('Cancel')
-    if label=='Core settings':
-        tap_text('Latency test URL');capture('29-ping-url-dialog')
-        assert 'OK' in screen_xml() and 'Cancel' in screen_xml(), 'Latency URL actions missing'
-        tap_text('Cancel')
+    tap_text('Settings')
+    capture('03-settings')
+    for label,name in [('TUN and proxy settings','27-tun-settings'),('Core settings','28-core-settings')]:
+        tap_text(label);capture(name)
+        if label=='TUN and proxy settings':
+            tap_text('MTU'); tap_text('Enter manually'); capture('30-custom-mtu')
+            assert 'OK' in screen_xml() and 'Cancel' in screen_xml(), 'Custom MTU actions missing'
+            tap_text('Cancel')
+        if label=='Core settings':
+            tap_text('Latency test URL');capture('29-ping-url-dialog')
+            assert 'OK' in screen_xml() and 'Cancel' in screen_xml(), 'Latency URL actions missing'
+            tap_text('Cancel')
+        shell('input','keyevent','4');time.sleep(2)
+        assert 'General settings' in screen_xml(), 'Settings back navigation returned to home'
+
+    tap_text('Backup and restore');tap_text('Локально');capture('32-backup-buttons')
+    assert 'Rawline Desktop' in screen_xml(), 'Desktop backup format label missing'
     shell('input','keyevent','4');time.sleep(2)
-    assert 'General settings' in screen_xml(), 'Settings back navigation returned to home'
+    shell('input','keyevent','4');time.sleep(2)
+    tap_text('Routing settings')
+    capture('02-routing')
+    assert 'AdBlock' in screen_xml(), 'Routing options missing'
+    tap_text('Routing profiles');capture('25-route-profiles')
+    shell('input','keyevent','4');time.sleep(2)
+    assert 'Routing profiles' in screen_xml(), 'Back from routes did not return to routing settings'
 
-tap_text('Backup and restore');tap_text('Локально');capture('32-backup-buttons')
-assert 'Rawline Desktop' in screen_xml(), 'Desktop backup format label missing'
-shell('input','keyevent','4');time.sleep(2)
-shell('input','keyevent','4');time.sleep(2)
-tap_text('Routing settings')
-capture('02-routing')
-assert 'AdBlock' in screen_xml(), 'Routing options missing'
-tap_text('Routing profiles');capture('25-route-profiles')
-shell('input','keyevent','4');time.sleep(2)
-assert 'Routing profiles' in screen_xml(), 'Back from routes did not return to routing settings'
-
-shell('input', 'keyevent', '4')
-time.sleep(2)
+    shell('input', 'keyevent', '4')
+    time.sleep(2)
 for label in ('Finland-demo', 'Sweden-demo', 'Germany-demo'):
     # Documentation-only TEST-NET address, never a real account or server.
     from urllib.parse import quote
@@ -217,6 +221,19 @@ assert 'Demo subscription description' not in screen_xml(), 'Description from th
 tap_text('Server list', first=True)
 tap_text('Demo subscription')
 assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
+
+if api == 25:
+    for _ in range(3):
+        tap_text('Demo subscription', first=True)
+        tap_text('Server list')
+        assert 'Finland-demo' in scroll_to_text('Finland-demo')
+        tap_text('Server list', first=True)
+        tap_text('Demo subscription')
+        assert 'Subscription-Finland' in scroll_to_text('Subscription-Finland')
+    capture('07-nougat-group-switch')
+    assert 'FATAL EXCEPTION' not in subprocess.check_output([adb, 'logcat', '-b', 'crash', '-d'], text=True)
+    print('PASS: Android 7.1 subscription switching')
+    raise SystemExit(0)
 
 def profile_bounds(label, tile=False):
     root = ET.fromstring(scroll_to_text(label))
@@ -321,19 +338,20 @@ for index,(name,link,slots) in enumerate(native_links):
     edit_profile(name);time.sleep(2)
     assert 'NativeTransportSettingsActivity' in shell('dumpsys','activity','activities')
     capture('33-native-editor-'+str(slots))
-    for slot in range(1,slots+1):
-        tap_text('Хэш VK '+str(slot))
-        dialog=screen_xml()
-        assert 'test_hash_123456789_'+str(slot) in dialog
-        assert 'OK' in dialog and 'Cancel' in dialog
-        if slot==1: capture('34-hash-dialog-'+str(slots))
-        tap_text('Cancel')
+    if slots:
+        value = screen_xml()
+        assert 'Аккаунт VK' in value and 'Хэш VK' not in value and 'test_hash_' not in value
+        tap_text('Аккаунт VK')
+        dialog = screen_xml()
+        assert ('VK Teams' in dialog) == (name == 'qwdtt-editor')
+        capture('34-account-dialog-'+str(slots))
+        shell('input','keyevent','4');time.sleep(1)
     if slots==0:
         value=screen_xml()
         assert 'Use VPN server DNS' in value and any(n.get('checked')=='true' for n in ET.fromstring(value).iter('node')), 'Imported SSTP server DNS checkbox is missing or unchecked'
         tap_text('Use VPN server DNS')
     else:
-        tap_text('Хэш VK 1')
+        tap_text('Название')
         node=next(n for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
         a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds']))
         shell('input','tap',str((a+c)//2),str((b+d)//2));shell('input','keyevent','123');shell('input','text','x');tap_text('OK')
@@ -346,9 +364,9 @@ for index,(name,link,slots) in enumerate(native_links):
         shell('input','keyevent','4');time.sleep(1)
     edit_profile(name)
     if slots:
-        tap_text('Хэш VK 1')
+        tap_text('Название')
         saved = next(n.get('text') for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
-        assert saved == 'test_hash_123456789_1', 'Back saved a draft without Apply'
+        assert saved == name, 'Back saved a draft without Apply'
         tap_text('Cancel')
     else:
         value = screen_xml()

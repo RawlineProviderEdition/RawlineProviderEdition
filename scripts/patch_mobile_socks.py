@@ -12,8 +12,8 @@ from pathlib import Path
 
 MODULE = "github.com/sagernet/sing"
 SOURCE = "github.com/throneproj/sing"
-VERSION = "v0.9.4-0.20261113121621-2ce66de7d09b"
-SUM = "h1:GAgVstp+5opgbk0ADLwxREJEdqLoHyAAIRSJjYY9Du0="
+VERSION = "v0.9.4-0.20261206125103-760e2b01c326"
+SUM = "h1:Ivnpfn1bTmZDYVghrr2XZtUNL233lp84+CR7uoS9lJ0="
 MOD_SUM = "h1:K3Owt3xPhHugvlnlPPxZJ/exXdaJfEPOTNorGk4AXjo="
 
 
@@ -71,7 +71,7 @@ def patch(core: Path):
         "\t\t\t\tauthenticatedSource, err = authenticatedLoopbackUDPSource(conn, request.Destination)\n"
         "\t\t\t\tif err != nil { return err }\n"
         "\t\t\t}\n\t\t\tvar (")
-    packet_conn = "\t\t\tserverConn := bufio.NewServerPacketConn(udpConn, M.SocksaddrFromNet(conn.RemoteAddr()).Unwrap().Addr)"
+    packet_conn = "\t\t\tserverConn := bufio.NewServerPacketConn(udpConn)"
     replace_once(handshake, packet_conn,
         "\t\t\tif authenticatedSource.IsValid() {\n"
         "\t\t\t\tudpConn = &sourceBoundPacketConn{PacketConn: udpConn, source: authenticatedSource}\n"

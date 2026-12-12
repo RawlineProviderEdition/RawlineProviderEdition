@@ -9,6 +9,7 @@ import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import org.junit.Assert.*
 import org.junit.Test
+import app.rawline.mobile.bg.carrier.*
 
 /** MRTT 1.5 links (LegacyMrttLink of the app), server bindings and the server bundle. */
 class MrttLinkTest {
@@ -50,6 +51,49 @@ class MrttLinkTest {
         val plain = "connect?v=3&host=vpn.example.com&peer=46000&password=p&binding=" + encode(grant)
         assertEquals("vk", Mrtt.importLink(link(plain))!!.string("provider"))
         assertNull(Mrtt.importLink(link(plain.replace("peer=46000", "peer=46001"))))
+    }
+    @Test fun v3AccountModeSurvivesSharingAndLatencyProbes() {
+        val peer = "vpn.example.com:46000"
+        val grants = listOf("vk","max").map { service ->
+            jsonObjectOf("provider" to service, "peer" to peer, "url" to "https://vpn.example.com:56002/api/turn-binding",
+                "grant" to Mrtt.bindingGrant(service,"p"), "pin" to pin, "dns" to "m.example.org", "dk" to key)
+        }
+        val binding = jsonObjectOf("selected" to "max", "server_selected" to false,
+            "bindings" to app.rawline.mobile.outbound.json.JsonArray.of(*grants.toTypedArray()))
+        val profile = Mrtt()
+        assertTrue(profile.parseFromLink(link("connect?v=3&host=vpn.example.com&peer=46000&password=p&binding="+encode(binding.toCompact()))))
+        assertFalse(profile.useServer)
+        assertEquals("max",profile.provider)
+        for (service in listOf("vk","max")) for (bound in listOf(false,true)) {
+            profile.provider=service
+            profile.useServer=bound
+            val copy=Mrtt()
+            assertTrue(copy.parseFromLink(profile.exportToLink()))
+            assertEquals(service,copy.provider)
+            assertEquals(bound,copy.useServer)
+            copy.turnAccount=jsonObjectOf("provider" to service,"token" to "fixture")
+            val config=copy.privateConfig(1080,1081,CarrierBridgeCredentials.fresh())
+            val probe=JsonInput.parseObject(NativeSessionPolicy.probeConfig(CarrierKind.MRTT,config.toCompact(),false))
+            val expected = when {
+                bound && service=="max" -> NativeConnectionStage.BIND_MAX
+                bound -> NativeConnectionStage.BIND_VK
+                service=="max" -> NativeConnectionStage.AUTH_MAX
+                else -> NativeConnectionStage.AUTHORIZING
+            }
+            for (runtime in listOf(config,probe)) {
+                assertEquals(expected,mrttAuthorization(runtime))
+                assertEquals(bound,runtime.contains("binding"))
+                assertEquals(!bound,runtime.contains("turn_account"))
+                assertEquals(service,runtime.obj(if(bound) "binding" else "turn_account").string("provider"))
+                assertFalse(runtime.contains("teams"))
+            }
+            assertTrue(NativeSessionPolicy.sharesRemoteSession(CarrierKind.MRTT,config.toCompact(),CarrierKind.MRTT,probe.toCompact()))
+        }
+        profile.provider="teams"
+        val guest=profile.privateConfig(1080,1081,CarrierBridgeCredentials.fresh())
+        assertTrue(guest.bool("teams"))
+        assertEquals(NativeConnectionStage.AUTH_TEAMS,mrttAuthorization(guest))
+        assertFalse(guest.contains("binding") || guest.contains("turn_account"))
     }
     @Test fun sharingADeployedClientUpdatesOnlyThePeerPort() {
         val stale = "connect?v=2&host=vpn.example.com&peer=43000&password=a%2Bb&future=%2B"
@@ -103,17 +147,49 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v1.5/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v2.4/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
         assertEquals("abc", files.getValue("deploy.sh").toString(Charsets.UTF_8))
+        val next = header.clone()
+        "mrtt-server-v2.4/second.sh".toByteArray().copyInto(next)
+        val data = header + ByteArray(512) + next + "xyz".toByteArray().copyOf(512)
+        val chosen = MrttBundle.untar(data.inputStream(), setOf("second.sh"))
+        assertEquals(setOf("second.sh"), chosen.keys)
+        assertEquals("xyz", chosen.getValue("second.sh").toString(Charsets.UTF_8))
+        assertThrows(java.io.EOFException::class.java) { MrttBundle.untar(header) }
     }
+    @Test fun maxBindingFromDeploymentSurvivesSubscriptionImport() {
+        val server = DeployServer(org.json.JSONObject().put("kind","mrtt").put("host","vpn.example.org")
+            .put("peerPort","46000").put("adminPort","46002").put("mdttDomain","m.example.org"))
+        val link = MrttAdmin.link(server,"secret","test",pin,key,"","max")
+        val sub = Mrtt.encodeSubscription("test",listOf("test" to link))
+        val profile = Mrtt().apply { assertTrue(parseFromLink(Mrtt.decodeSubscription(sub)!!.single().second)) }
+        val old = Mrtt().apply { name="test";provider="vk";useServer=false }
+        NativeHashPolicy.preserve(profile,listOf(old))
+        assertEquals("max",profile.provider)
+        assertTrue(profile.useServer)
+        assertSame(profile, CarrierPlan.withLabAccount(profile,false))
+        val unbound = Mrtt().apply { assertTrue(parseFromLink(MrttAdmin.link(server,"secret","test",pin,key,""))) }
+        assertFalse(unbound.useServer)
+        unbound.provider = "max"
+        val shared = Mrtt().apply { assertTrue(parseFromLink(unbound.exportToLink())) }
+        assertEquals("max",shared.provider)
+        assertFalse(shared.useServer)
+        assertEquals("https://vpn.example.org:46002/api/turn-binding",profile.serverBinding("max").string("url"))
+    }
+
     @Test fun deployLeavesTheRawPortOff() {
         // MRTT 1.5's -listen-raw (56003) is often the panel's WDTT port: like the PC, the deploy does not enable it.
         val server = DeployServer(org.json.JSONObject().put("kind", "mrtt").put("host", "vpn.example.com").put("peerPort", "46000").put("adminPort", "56002").put("sshPort", "22"))
         val env = app.rawline.mobile.deploy.MrttDeploy.environment(server, "/root/mrtt")
         assertTrue(env.contains("MRTT_DTLS_PORT=46000"))
         assertFalse(env.contains("MRTT_RAW_PORT"))
+        server["manualPorts"]="true"
+        server["mrttRawPort"]="46003"
+        assertTrue(app.rawline.mobile.deploy.MrttDeploy.environment(server,"/tmp").contains(" MRTT_RAW_PORT=46003 "))
+        server["mrttRawPort"]=""
+        assertFalse(app.rawline.mobile.deploy.MrttDeploy.environment(server,"/tmp").contains("MRTT_RAW_PORT"))
     }
 }

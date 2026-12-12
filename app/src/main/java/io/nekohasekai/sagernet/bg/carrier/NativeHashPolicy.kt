@@ -94,7 +94,12 @@ object NativeHashPolicy {
             // MRTT 1.3: the service and the TURN source are the user's choice, as the app keeps them per profile.
             if(incoming is Mrtt && it is Mrtt) {
                 incoming.turnTransport=it.turnTransport;incoming.srtpMode=it.srtpMode;incoming.customTurnIps=it.customTurnIps
-                incoming.provider=it.provider;incoming.useServer=it.useServer
+                // Do not carry client mode or a different service across a changed server grant.
+                if (incoming.server == it.server && incoming.serverPort == it.serverPort && incoming.password == it.password &&
+                    incoming.binding == it.binding && incoming.serverAccess == it.serverAccess) {
+                    incoming.provider=it.provider
+                    incoming.useServer=it.useServer
+                }
             }
             if(incoming is WdttPlus && it is WdttPlus) {
                 incoming.tcpOnly=it.tcpOnly;incoming.turnSni=it.turnSni;incoming.rtMasque=it.rtMasque

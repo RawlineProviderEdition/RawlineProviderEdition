@@ -118,6 +118,7 @@ object SettingsMapper {
             fakeIpDisableIpv6 = routeDns.fakeIpDisableIpv6,
             resolveDomainStrategy = DataStore.domainStrategy,
             rulesetMirror = DataStore.rulesetMirror,
+            directPublicRuleSets = !app.rawline.mobile.ktx.appRequestsViaProxy(),
             adblockEnable = DataStore.adblockEnable,
             enableDnsRouting = routeDns.enableDnsRouting,
             enableTunRouting = DataStore.enableTunRouting,
@@ -243,7 +244,7 @@ object SettingsMapper {
         private fun coreError(outbound: Outbound, ctx: BuildContext, logLevel: String): String? = try {
             when {
                 outbound.isXrayFullConfig() -> {
-                    val config = (outbound as Custom).configObject()
+                    val config = (outbound as Custom).xrayRuntimeConfig()
                     config.remove("inbounds")
                     try {
                         Mobile.checkXrayConfig(config.toCompact())

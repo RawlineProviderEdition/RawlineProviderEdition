@@ -11,14 +11,22 @@ class AccountLabTest {
         val linked = listOf("account-2", "account-5")
         assertEquals("account-2", AccountLab.chooseSlot("qwdtt", "", linked, "vk"))
         assertEquals("account-5", AccountLab.chooseSlot("qwdtt", "account-5", linked, "vk"))
-        assertNull(AccountLab.chooseSlot("qwdtt", AccountLab.HASHES, linked, "vk"))
-        // Without accounts the relay profile keeps its hashes; MRTT 1.3 has none and needs an account.
-        assertNull(AccountLab.chooseSlot("csqtt", "", emptyList(), "vk"))
+        assertEquals("account-2", AccountLab.chooseSlot("qwdtt", AccountLab.HASHES, linked, "vk"))
+        assertThrows(IllegalStateException::class.java) { AccountLab.chooseSlot("csqtt", "", emptyList(), "vk") }
         assertThrows(IllegalStateException::class.java) { AccountLab.chooseSlot("mrtt", "", emptyList(), "max") }
         // A chosen account that was unbound is an error, never a silent switch to another one.
         assertThrows(IllegalStateException::class.java) { AccountLab.chooseSlot("qwdtt", "account-3", linked, "vk") }
         // MRTT switched from VK to MAX: its VK choice counts as none.
         assertEquals("max", AccountLab.chooseSlot("mrtt", "account-2", listOf("max"), "max"))
+    }
+
+    @Test fun sameEndpointDifferentCredentialsDoNotShareAccountChoices() {
+        for (type in listOf("mrtt", "qwdtt", "wdttplus", "csqtt")) {
+            fun key(password: String) = AccountLab.profileKey(type, "vpn.example.com", 46000, password)
+            assertNotEquals(key("one-secret"), key("other-secret"))
+            assertFalse(key("one-secret").contains("one-secret"))
+            assertEquals(key("one-secret"), key("one-secret"))
+        }
     }
 
     @Test fun slotsAndKeys() {
@@ -42,9 +50,26 @@ class AccountLabTest {
         val hashless = Qwdtt().apply { server = "vpn.example.com"; password = "p"; hashes = emptyList(); hashSource = "manual" }
         assertNotNull((CarrierPlan.forValidation(hashless) as Qwdtt).turnAccount)
         val withHashes = Qwdtt().apply { server = "vpn.example.com"; password = "p"; hashes = listOf("a".repeat(16)) }
-        assertSame(withHashes, CarrierPlan.forValidation(withHashes))
+        val checkedQwdtt = CarrierPlan.forValidation(withHashes) as Qwdtt
+        assertNotSame(withHashes, checkedQwdtt)
+        assertEquals("validation", checkedQwdtt.turnAccount!!.string("token"))
+        assertNull(withHashes.turnAccount)
         val csqtt = Csqtt().apply { server = "vpn.example.com"; password = "p"; hashes = emptyList() }
-        assertSame(csqtt, CarrierPlan.forValidation(csqtt))
+        val checkedCsqtt = CarrierPlan.forValidation(csqtt) as Csqtt
+        assertNotSame(csqtt, checkedCsqtt)
+        assertEquals("validation", checkedCsqtt.vkAccessToken)
+        assertEquals("", csqtt.vkAccessToken)
+    }
+
+    @Test fun csqttrVersionSurvivesEncryptedShare() {
+        val profile = Csqtt()
+        assertTrue(profile.parseFromLink("csqtt://connect?v=2&host=192.0.2.1&peer=46000&password=test-password&csqtt_version=2.5.3"))
+        assertEquals("2.5.3", profile.version)
+        val restored = Csqtt()
+        assertTrue(restored.parseFromLink(profile.exportToLink()))
+        assertEquals(profile.version, restored.version)
+        assertEquals(profile.password, restored.password)
+        assertTrue(restored.displayType().startsWith("CSQTTR"))
     }
 
     @Test fun turnHelperAnnouncesOnlyALoopbackAddress() {
@@ -53,5 +78,12 @@ class AccountLabTest {
         assertNull(TurnAccountHelper.parse("TURN_ACCOUNT|http://192.0.2.1:40123/turn|$key"))
         assertNull(TurnAccountHelper.parse("TURN_ACCOUNT|http://127.0.0.1:40123/turn|short"))
         assertNull(TurnAccountHelper.parse("[qwdtt] TURN_ACCOUNT|http://127.0.0.1:1/turn|$key"))
+    }
+    @org.junit.Test fun verifiedVkAccountIdentity() {
+        val linked = mapOf("account" to "42")
+        org.junit.Assert.assertNotNull(AccountLab.checkVkIdentity("account-2","42",linked))
+        org.junit.Assert.assertNotNull(AccountLab.checkVkIdentity("account","37",linked))
+        org.junit.Assert.assertNull(AccountLab.checkVkIdentity("account","42",linked))
+        org.junit.Assert.assertNull(AccountLab.checkVkIdentity("account-2","37",linked))
     }
 }

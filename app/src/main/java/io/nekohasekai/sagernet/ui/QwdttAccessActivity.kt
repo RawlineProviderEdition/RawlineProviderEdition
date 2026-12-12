@@ -17,7 +17,6 @@ import app.rawline.mobile.R
 import app.rawline.mobile.deploy.DeployServer
 import app.rawline.mobile.deploy.DeployStore
 import app.rawline.mobile.deploy.QwdttAdmin
-import app.rawline.mobile.outbound.types.VkCallHash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,7 +34,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
     private lateinit var server: DeployServer
     private lateinit var admin: QwdttAdmin
     private var items: List<QwdttAdmin.Access> = emptyList()
-    /** An MRTT 1.3 server: the same admin API, and its configs get TURN from the server's own accounts. */
+    /** An MRTT 2.4 server: the same admin API, and its configs get TURN from the server's own accounts. */
     private val mrtt by lazy { server.kind == "mrtt" }
     private val mrttAdmin by lazy { app.rawline.mobile.deploy.MrttAdmin(server) }
     /** The server's accounts: id → provider. */
@@ -81,7 +80,12 @@ class QwdttAccessActivity : ServerScreenActivity() {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
             server = loaded; admin = QwdttAdmin(loaded); toolbar.subtitle = loaded["host"]
-            if (mrtt) { toolbar.title = "Конфиги MRTT"; accountsItem.isVisible = true }
+            if (mrtt) {
+                toolbar.title = "Конфиги MRTT"
+                accountsItem.isVisible = true
+                content.addView(ui.button("Управление трафиком · SOCKS5") { localProxy() }, 0)
+                content.addView(ui.button("Подписки MRTT") { subscriptions() }, 0)
+            }
             refresh()
         }
     }
@@ -155,7 +159,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
             .setPositiveButton("Удалить") { _, _ -> request(access.password, { admin.delete(access.password) }) { refresh() } }.show()
     }
 
-    /** Create or edit: name, VK hashes one per field (sent comma-joined), days and devices. */
+    /** Create or edit: name, days and devices. */
     private fun form(existing: QwdttAdmin.Access?) {
         if (mrtt && existing != null) request(existing.password, { mrttAdmin.binding(existing.password) }) { form(existing, it) }
         else form(existing, emptyMap())
@@ -185,31 +189,8 @@ class QwdttAccessActivity : ServerScreenActivity() {
                 else "С аккаунтом сервера конфиг получает TURN от сервера через MDTT; без него клиент работает через свой аккаунт VK или MAX.", 13f, MobilePalette.muted)
                 .apply { setPadding(0, ui.dp(8), 0, 0) })
         }
-        val hashTitle = ui.text("VK хеши", 14f, MobilePalette.muted).apply { setPadding(0, ui.dp(14), 0, 0) }
-        if (!mrtt) body.addView(hashTitle)
-        val hashBox = ui.column()
-        fun addHash(value: String) {
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val field = ui.input("VK хеш или ссылка на звонок", value)
-            row.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(ui.iconButton(R.drawable.ic_navigation_close, "Убрать хеш") { if (hashBox.childCount > 1) hashBox.removeView(row) else field.setText("") },
-                LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
-            hashBox.addView(row)
-        }
-        (existing?.hashes?.ifEmpty { null } ?: listOf("")).forEach(::addHash)
-        if (!mrtt) body.addView(hashBox)
-        if (!mrtt) body.addView(LinearLayout(this).apply {
-            addView(ui.textButton("+ Добавить хеш") { addHash("") })
-        })
-        if (!mrtt) ui.createdCallsButton(body, 16) { picked ->
-            val present = (0 until hashBox.childCount).map { ((hashBox.getChildAt(it) as LinearLayout).getChildAt(0) as android.widget.EditText).text.toString().let(VkCallHash::strip) }
-            for (hash in picked.filter { it !in present }) {
-                val empty = (0 until hashBox.childCount).map { (hashBox.getChildAt(it) as LinearLayout).getChildAt(0) as android.widget.EditText }.firstOrNull { it.text.isBlank() }
-                if (empty != null) empty.setText(hash) else addHash(hash)
-            }
-        }
         val left = ui.column(); val right = ui.column()
-        val days = ui.field(left, if (existing == null) "Дней" else "Продлить на дней (пусто — без изменений)", if (existing == null) "30" else "", number = true)
+        val days = ui.field(left, if (mrtt) "Дней (0 — бессрочно)" else if (existing == null) "Дней" else "Продлить на дней (пусто — без изменений)", if (existing == null) "30" else "", number = true)
         val devices = ui.field(right, "Устройств", (existing?.maxDevices ?: 1).toString(), number = true)
         body.addView(LinearLayout(this).apply {
             addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(8) })
@@ -217,33 +198,347 @@ class QwdttAccessActivity : ServerScreenActivity() {
         })
         body.addView(ui.gap(12))
         body.addView(ui.button(if (existing == null) "Создать" else "Сохранить", primary = true) {
-            val hashes = (0 until hashBox.childCount).mapNotNull { index ->
-                ((hashBox.getChildAt(index) as LinearLayout).getChildAt(0) as android.widget.EditText).text.toString()
-                    .let(VkCallHash::strip).takeIf { it.isNotEmpty() }
-            }.distinct()
             val maxDevices = devices.text.toString().toIntOrNull()?.takeIf { it in 1..100 }
                 ?: return@button Toast.makeText(this, "Устройств: от 1 до 100", Toast.LENGTH_SHORT).show()
             val dayCount = days.text.toString().toIntOrNull()
             val dayLimit = if (mrtt) 365 else 3650
-            if ((existing == null || days.text.isNotBlank()) && (dayCount == null || dayCount !in 1..dayLimit))
-                return@button Toast.makeText(this, "Дней: от 1 до $dayLimit", Toast.LENGTH_SHORT).show()
+            val minimum = if (mrtt) 0 else 1
+            if ((existing == null || days.text.isNotBlank()) && (dayCount == null || dayCount !in minimum..dayLimit))
+                return@button Toast.makeText(this, "Дней: от $minimum до $dayLimit", Toast.LENGTH_SHORT).show()
             sheet.dismiss()
             val rebind = mrtt && chosen.any { (provider, id) -> id != bound[provider].orEmpty() }
             val accounts = chosen.values.filter { it.isNotEmpty() }
             // A changed binding is issued for the days the config has left, as the desktop does.
             fun bindAfter(saved: QwdttAdmin.Access) {
                 if (!rebind || saved.password.isEmpty()) return
-                val left = ((saved.expiresAt - System.currentTimeMillis() / 1000 + 86399) / 86400).coerceIn(1, 365).toInt()
+                val left = if (saved.expiresAt == 0L) 365 else ((saved.expiresAt - System.currentTimeMillis() / 1000 + 86399) / 86400).coerceIn(1, 365).toInt()
                 mrttAdmin.bind(saved.password, accounts, left)
             }
-            if (existing == null) request(null, { admin.create(label.text.toString().trim(), hashes, dayCount!!, maxDevices).also(::bindAfter) }) { refresh(); details(it) }
-            else request(existing.password, { admin.update(existing.password, label.text.toString().trim(), if (mrtt) null else hashes, maxDevices, dayCount).also(::bindAfter) }) { refresh(); details(it) }
+            if (existing == null) request(null, { admin.create(label.text.toString().trim(), emptyList(), dayCount!!, maxDevices).also(::bindAfter) }) { refresh(); details(it) }
+            else request(existing.password, { admin.update(existing.password, label.text.toString().trim(), null, maxDevices, dayCount).also(::bindAfter) }) { refresh(); details(it) }
         })
         sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) }); sheet.show()
     }
 
     /** The access with its QR code, both share links, password and bound devices. */
-    private fun details(access: QwdttAdmin.Access) {
+    private fun newSubscription() {
+        request(null, { DeployStore.all().filter { it.kind == "mrtt" && it.id != server.id && it["adminToken"].isNotBlank() && it["adminPin"].isNotBlank() && it["host"].isNotBlank() && (it["adminPort"].toIntOrNull() ?: 0) in 1..65535 } }) { others ->
+            val sheet = MobileSheetDialog(this)
+            val body = ui.column(20)
+            body.addView(ui.text("Новая подписка MRTT", 20f, bold = true))
+            val title = ui.field(body, "Название")
+            val days = ui.field(body, "Дней (0 — бессрочно)", "30", number = true)
+            val limit = ui.field(body, "Устройств (0 — без ограничения)", "1", number = true)
+            var provider = "vk"
+            ui.dropdown(body, "Аккаунт", listOf("vk" to "VK", "max" to "MAX"), provider) { provider = it }
+            body.addView(ui.text("Устройства учитываются на ${admin.nodeAddress()}. Выберите конфиги для подписки.", 14f, MobilePalette.muted))
+            val selected = linkedMapOf<QwdttAdmin, MutableList<String>>()
+            fun showSources(node: QwdttAdmin, list: List<QwdttAdmin.Access>, parent: LinearLayout) {
+                val chosen = mutableListOf<String>()
+                selected[node] = chosen
+                parent.addView(ui.text(node.nodeAddress(), 16f, bold = true))
+                list.filterNot { it.deactivated }.forEachIndexed { index, item ->
+                    parent.addView(android.widget.CheckBox(this).apply {
+                        text = item.label.ifBlank { "Конфиг #${index + 1}" }
+                        setTextColor(MobilePalette.text)
+                        setOnCheckedChangeListener { _, checked ->
+                            if (checked) chosen.add(item.password) else chosen.remove(item.password)
+                        }
+                    })
+                }
+            }
+            showSources(admin, items, body)
+            for (other in others) {
+                val node = QwdttAdmin(other)
+                val group = ui.column()
+                body.addView(group)
+                group.addView(ui.textButton("Загрузить конфиги · ${node.nodeAddress()}") {
+                    group.getChildAt(0).isEnabled = false
+                    lifecycleScope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { node.list() } }
+                        if (!sheet.isShowing) return@launch
+                        result.onSuccess { group.removeAllViews(); showSources(node, it, group) }
+                            .onFailure {
+                                group.getChildAt(0).isEnabled = true
+                                Toast.makeText(this@QwdttAccessActivity, it.message, Toast.LENGTH_LONG).show()
+                            }
+                    }
+                })
+            }
+            body.addView(ui.button("Создать и включить", primary = true) {
+                val name = title.text.toString().trim()
+                val duration = days.text.toString().toIntOrNull() ?: -1
+                val count = limit.text.toString().toIntOrNull() ?: -1
+                val sources = selected.filterValues { it.isNotEmpty() }.mapValues { it.value.toList() }
+                if (name.isBlank() || duration !in 0..365 || count !in 0..10000 || admin !in sources) {
+                    Toast.makeText(this, "Проверьте поля и выберите конфиг текущего сервера", Toast.LENGTH_LONG).show()
+                } else {
+                    sheet.dismiss()
+                    request(null, { admin.createSubscription(name, provider, duration, count, sources) }) { subscriptions() }
+                }
+            })
+            sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+            sheet.show()
+        }
+    }
+
+    private fun subscriptions() {
+        request(null, { admin.mrttSubscriptions() }) { rows ->
+            val sheet = MobileSheetDialog(this)
+            val body = ui.column(20)
+            body.addView(ui.text("Подписки MRTT", 20f, bold = true))
+            body.addView(ui.textButton("Создать подписку") { sheet.dismiss(); newSubscription() })
+            if (rows.isEmpty()) body.addView(ui.text("На сервере нет подписок", 14f, MobilePalette.muted))
+            for (row in rows) {
+                body.addView(ui.gap(14))
+                body.addView(ui.text(row.name, 16f, bold = true))
+                if (row.nodes.isNotEmpty()) body.addView(ui.text(row.nodes.joinToString(", "), 14f, MobilePalette.muted))
+                val state = if (row.enabled) "Включена" else "Отключена"
+                val expiry = if (row.expires > 0) dates.format(Date(row.expires * 1000)) else "бессрочно"
+                body.addView(ui.text("$state · Устройств ${row.devices} / ${if (row.limit > 0) row.limit.toString() else "∞"} · $expiry", 14f, MobilePalette.muted))
+                for (member in row.members) {
+                    val title = member.label.ifBlank { server["host"] }
+                    body.addView(ui.button("Добавить в профили · $title") {
+                        sheet.dismiss()
+                        request(member.password, { mrttAdmin.link(member.password, title, member.diagKey) }) { addToProfiles(it, title) }
+                    })
+                }
+            }
+            sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+            sheet.show()
+        }
+    }
+
+    private fun localProxy(action: String = "", data: org.json.JSONObject? = null) {
+        request(null, { admin.localProxy(action, data) }) { state ->
+            val sheet = MobileSheetDialog(this)
+            val body = ui.column(20)
+            val active = state.optString("active_profile_id")
+            body.addView(ui.text("Направить в прокси", 20f, bold = true))
+            body.addView(ui.text("SOCKS5 на 127.0.0.1 сервера для всех клиентов MRTT. Частные адреса идут напрямую."))
+            fun submit(path: String, value: org.json.JSONObject) {
+                sheet.dismiss()
+                localProxy(path, value)
+            }
+            fun editProxy(profile: org.json.JSONObject) {
+                sheet.dismiss()
+                val editor = MobileSheetDialog(this)
+                val form = ui.column(20)
+                form.addView(ui.text("Локальный SOCKS5", 20f, bold = true))
+                val name = ui.field(form, "Название", profile.optString("name"))
+                val port = ui.field(form, "Порт", profile.optInt("port", 1080).toString(), number = true)
+                val user = ui.field(form, "Логин", profile.optString("username"))
+                val pass = ui.field(form, "Пароль", profile.optString("password"), secret = true)
+                form.addView(ui.button("Сохранить", primary = true) {
+                    val number = port.text.toString().toIntOrNull() ?: 0
+                    when {
+                        name.text.isBlank() -> name.error = "Укажите название"
+                        number !in 1..65535 -> port.error = "Допустимы порты 1–65535"
+                        user.text.isEmpty() != pass.text.isEmpty() -> pass.error = "Логин и пароль задаются вместе"
+                        else -> {
+                            editor.dismiss()
+                            localProxy("", org.json.JSONObject().put("id", profile.optString("id"))
+                                .put("name", name.text.toString().trim()).put("port", number)
+                                .put("username", user.text.toString()).put("password", pass.text.toString()))
+                        }
+                    }
+                })
+                editor.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(form) })
+                editor.show()
+            }
+            if (active.isEmpty()) body.addView(ui.text("Прокси выключен"))
+            else {
+                if (!state.optBoolean("port_listening", true)) body.addView(ui.text("Порт прокси недоступен. Проверьте SOCKS5 на сервере."))
+                body.addView(ui.textButton("Выключить прокси") { submit("/activate", org.json.JSONObject().put("id", "")) })
+            }
+            val profiles = state.optJSONArray("profiles")
+            for (i in 0 until (profiles?.length() ?: 0)) {
+                val item = profiles?.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                val label = item.optString("name") + " · 127.0.0.1:" + item.optInt("port")
+                body.addView(ui.text(if (id == active) "✓ $label" else label, 16f, bold = true))
+                body.addView(ui.textButton("Изменить") { editProxy(item) })
+                val ref = org.json.JSONObject().put("id", id)
+                if (id != active) {
+                    body.addView(ui.textButton("Направить в прокси") { submit("/activate", ref) })
+                    body.addView(ui.textButton("Удалить") {
+                        android.app.AlertDialog.Builder(this).setMessage("Удалить $label?")
+                            .setNegativeButton("Отмена", null).setPositiveButton("Удалить") { _, _ -> submit("/delete", ref) }.show()
+                    })
+                }
+            }
+            body.addView(ui.button("Добавить прокси") { editProxy(org.json.JSONObject()) })
+            sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+            sheet.show()
+        }
+    }
+
+    private fun newExit(access: QwdttAdmin.Access) {
+        val sheet = MobileSheetDialog(this)
+        val body = ui.column(20)
+        body.addView(ui.text("Новое исходящее MRTT", 20f, bold = true))
+        val name = ui.field(body, "Название")
+        val host = ui.field(body, "Адрес выхода")
+        val cascade = ui.column()
+        val port = ui.field(cascade, "Порт", "46000", number = true)
+        val password = ui.field(cascade, "Пароль конфига", secret = true)
+        val xray = ui.column().apply { visibility = View.GONE }
+        val outbound = ui.field(xray, "Исходящее Xray (JSON)", multiline = true)
+        var kind = "mrtt"
+        ui.dropdown(body, "Тип", listOf("mrtt" to "Каскад MRTT", "xray" to "Xray · VLESS, Hysteria 2, WARP MASQUE"), kind) {
+            kind = it
+            cascade.visibility = if (it == "mrtt") View.VISIBLE else View.GONE
+            xray.visibility = if (it == "xray") View.VISIBLE else View.GONE
+        }
+        body.addView(cascade)
+        body.addView(xray)
+        body.addView(ui.button("Добавить исходящее", primary = true) {
+            val label = name.text.toString().trim()
+            val address = host.text.toString().trim()
+            val number = port.text.toString().toIntOrNull() ?: 0
+            val secret = if (kind == "mrtt") password.text.toString() else outbound.text.toString()
+            if (label.isBlank() || address.isBlank() || secret.isBlank() || (kind == "mrtt" && number !in 1..65535) ||
+                (kind == "xray" && runCatching { org.json.JSONObject(secret) }.isFailure)) {
+                Toast.makeText(this, "Проверьте параметры исходящего", Toast.LENGTH_LONG).show()
+            } else {
+                sheet.dismiss()
+                request(access.password, { mrttAdmin.createExit(kind, label, address, number, secret) }) { routes(access) }
+            }
+        })
+        sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+        sheet.show()
+    }
+
+    private fun createRouting(access: QwdttAdmin.Access, exits: org.json.JSONArray?) {
+        val sheet = MobileSheetDialog(this)
+        val body = ui.column(20)
+        body.addView(ui.text("Новый профиль правил", 20f, bold = true))
+        val name = ui.field(body, "Название")
+        val options = mutableListOf("entry" to "Входная нода", "direct" to "Выход подключения", "block" to "Блокировать")
+        for (i in 0 until (exits?.length() ?: 0)) {
+            val row = exits?.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isNotBlank()) options.add(id to row.optString("name").ifBlank { id })
+        }
+        body.addView(ui.text("Правила проверяются сверху вниз. Адреса в одном правиле разделяйте запятой.", 14f, MobilePalette.muted))
+        val rows = ui.column()
+        body.addView(rows)
+        val rules = mutableListOf<() -> Pair<String, List<String>>>()
+        fun addRule() {
+            if (rules.size >= 64) return
+            val row = ui.column()
+            val input = ui.field(row, "Домены, IPv4 или CIDR")
+            var target = "entry"
+            ui.dropdown(row, "Действие", options, target) { target = it }
+            val read = { target to input.text.toString().lowercase(Locale.ROOT).split(',').map { it.trim() }.filter { it.isNotBlank() } }
+            rules.add(read)
+            row.addView(ui.textButton("Удалить правило", danger = true) {
+                rows.removeView(row)
+                rules.remove(read)
+            })
+            rows.addView(row)
+        }
+        addRule()
+        body.addView(ui.textButton("Добавить правило") { addRule() })
+        body.addView(ui.button("Создать", primary = true) {
+            val title = name.text.toString().trim()
+            val entries = rules.map { it() }
+            if (title.isBlank() || entries.any { it.second.size !in 1..64 }) {
+                Toast.makeText(this, "Укажите название и от 1 до 64 адресов в каждом правиле", Toast.LENGTH_LONG).show()
+            } else {
+                sheet.dismiss()
+                request(access.password, { mrttAdmin.createRouting(title, entries) }) { routes(access) }
+            }
+        })
+        sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+        sheet.show()
+    }
+
+    private fun routes(access: QwdttAdmin.Access) {
+        request(access.password, { mrttAdmin.routeOptions(access.password) }) { response ->
+            val sheet = MobileSheetDialog(this)
+            val body = ui.column(20)
+            body.addView(ui.text("Маршрутизация MRTT", 20f, bold = true))
+            fun addChoice(routing: Boolean) {
+                val options = mutableListOf("" to (if (routing) "Без правил" else "По умолчанию на сервере"))
+                if (!routing) options.add("direct" to "Входная нода")
+                val list = response.optJSONArray(if (routing) "routing_profiles" else "exits")
+                for (i in 0 until (list?.length() ?: 0)) {
+                    val item = list?.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    if (id.isBlank()) continue
+                    val name = item.optString("name").ifBlank { id }
+                    val kind = item.optString("kind")
+                    options.add(id to if (kind.isEmpty()) name else "$name · $kind")
+                }
+                val key = if (routing) "routing_configs" else "configs"
+                val selected = response.optJSONArray(key)?.optString(0).orEmpty()
+                ui.dropdown(body, if (routing) "Профиль правил" else "Выход подключения", options, selected) { id ->
+                    if (id != selected) {
+                        sheet.dismiss()
+                        request(access.password, { mrttAdmin.setRoute(access.password, routing, id) }) {
+                            Toast.makeText(this, "Маршрут сохранён на сервере", Toast.LENGTH_SHORT).show()
+                            routes(access)
+                        }
+                    }
+                }
+            }
+            addChoice(false)
+            body.addView(ui.textButton("Добавить исходящее") { sheet.dismiss(); newExit(access) })
+            addChoice(true)
+            body.addView(ui.textButton("Создать профиль правил") {
+                sheet.dismiss()
+                createRouting(access, response.optJSONArray("exits"))
+            })
+            val exits = response.optJSONArray("exits")
+            if (exits != null && exits.length() > 0) {
+                val url = ui.field(body, "Адрес проверки", "https://www.google.com/generate_204")
+                val result = ui.text("", 14f, MobilePalette.muted)
+                val buttons = ui.column()
+                fun probe(indices: List<Int>) {
+                    val target = url.text.toString().trim()
+                    buttons.isEnabled = false
+                    for (i in 0 until buttons.childCount) buttons.getChildAt(i).isEnabled = false
+                    result.text = "Проверка…"
+                    lifecycleScope.launch {
+                        try {
+                            val lines = mutableListOf<String>()
+                            for (i in indices) {
+                                if (!sheet.isShowing) break
+                                val entry = exits.optJSONObject(i) ?: continue
+                                val id = entry.optString("id")
+                                val title = entry.optString("name").ifBlank { id }
+                                val latency = withContext(Dispatchers.IO) {
+                                    runCatching { "${mrttAdmin.pingExit(id, target)} мс" }.getOrElse { "Нет ответа" }
+                                }
+                                lines.add("$title · $latency")
+                                result.text = lines.joinToString("\n")
+                            }
+                        } finally {
+                            buttons.isEnabled = true
+                            for (i in 0 until buttons.childCount) buttons.getChildAt(i).isEnabled = true
+                        }
+                    }
+                }
+                if (exits.length() > 1) buttons.addView(ui.textButton("Проверить все выходы") { probe((0 until exits.length()).toList()) })
+                for (i in 0 until exits.length()) {
+                    val entry = exits.optJSONObject(i) ?: continue
+                    val title = entry.optString("name").ifBlank { entry.optString("id") }
+                    buttons.addView(ui.textButton("Проверить · $title") { probe(listOf(i)) })
+                }
+                body.addView(result)
+                body.addView(buttons)
+            }
+            sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) })
+            sheet.show()
+        }
+    }
+
+    private fun details(access: QwdttAdmin.Access, resolvedLink: String? = null) {
+        if (mrtt && resolvedLink == null) {
+            request(access.password, { mrttAdmin.link(access.password, access.title, access.diagKey) }) { details(access, it) }
+            return
+        }
         val sheet = MobileSheetDialog(this)
         val body = ui.column(20).apply { setBackgroundColor(MobilePalette.surface) }
         body.addView(LinearLayout(this).apply {
@@ -252,7 +547,8 @@ class QwdttAccessActivity : ServerScreenActivity() {
             addView(ui.iconButton(R.drawable.ic_mobile_edit, "Изменить") { sheet.dismiss(); form(access) }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
         })
         if (mrtt) {
-            val link = mrttAdmin.link(access.password, access.title, access.diagKey)
+            val link = requireNotNull(resolvedLink)
+            body.addView(ui.button("Серверная маршрутизация и исходящие") { sheet.dismiss(); routes(access) })
             body.addView(ui.linkRow("Ссылка MRTT", link))
             body.addView(ui.qrRow(link))
             body.addView(ui.button("В мои профили") { addToProfiles(link, access.title + " · " + server["name"].ifBlank { server["host"] }) },
@@ -273,12 +569,8 @@ class QwdttAccessActivity : ServerScreenActivity() {
         if (access.deviceIds.isNotEmpty()) {
             body.addView(ui.text("Привязанные устройства", 14f, MobilePalette.muted).apply { setPadding(0, ui.dp(16), 0, ui.dp(4)) })
             access.deviceIds.forEach { device ->
-                body.addView(LinearLayout(this).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(ui.text(device, 13f, mono = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(ui.button("Отвязать") {
-                        sheet.dismiss(); request(access.password, { admin.unbind(access.password, device) }) { refresh(); details(it) }
-                    })
+                body.addView(ui.deviceRow(device) {
+                    sheet.dismiss(); request(access.password, { admin.unbind(access.password, device) }) { refresh(); details(it) }
                 })
             }
         }

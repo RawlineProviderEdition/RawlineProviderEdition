@@ -15,7 +15,7 @@ class Csqtt:Qwdtt() {
     /** The client the server speaks: "2.5.0" (2.5.0 and newer) or "2.1.9", the original device-bound protocol. */
     var version = "2.5.0"
     init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified" }
-    override fun displayType()=(if(version=="2.1.9") "CSQTT 2.1.9 (" else "CSQTT (")+turnTransport.uppercase()+")"
+    override fun displayType()=(if(version=="2.1.9") "CSQTT 2.1.9 (" else if(version=="2.5.3") "CSQTTR 2.5.3 (" else "CSQTT (")+turnTransport.uppercase()+")"
     override fun parseFromJson(obj:JsonObject):Boolean {
         if(obj.string("type")!="csqtt") return false
         val copy=obj.copy();copy["type"]="qwdtt"
@@ -44,12 +44,12 @@ class Csqtt:Qwdtt() {
         workers=normalizeWorkers(if(obj.contains("workers")) obj.int("workers") else 18)
         return obfs in listOf("audio","video","unified") && vkAnonPath in listOf("vkcalls","legacy","auto_js") &&
             captchaMode in listOf("auto","wv","rjs") && turnTransport in listOf("udp","tcp","tcp_tls") &&
-            srtpMode in listOf("auto","wrap","dtls") && version in listOf("2.5.0","2.1.9") && vkAccessToken.length <= 4096 && vkAccessToken.none(Char::isWhitespace)
+            srtpMode in listOf("auto","wrap","dtls") && version in listOf("2.5.0","2.1.9","2.5.3") && vkAccessToken.length <= 4096 && vkAccessToken.none(Char::isWhitespace)
     }
     override fun parseFromLink(link:String):Boolean {
         parseCsqttLink(link)?.let { decoded ->
             return parseFromJson(jsonObjectOf("type" to "csqtt", "server" to decoded.host,
-                "server_port" to decoded.port, "password" to decoded.password, "tag" to decoded.name,
+                "csqtt_version" to decoded.version, "server_port" to decoded.port, "password" to decoded.password, "tag" to decoded.name,
                 "hashes" to JsonArray.of(*decoded.hashes.toTypedArray()),
                 "vk_access_token" to decoded.vkAccessToken,
                 "hash_source" to if(decoded.vkAccessToken.isNotEmpty()) "auto_js" else "manual",
@@ -62,6 +62,7 @@ class Csqtt:Qwdtt() {
             if(q.valueFully("v")!="2" || url.port!=-1 || url.userName.isNotEmpty() || url.path.isNotEmpty()) return false
             obj["server"]=q.valueFully("host");obj["server_port"]=q.valueFully("peer").toIntOrNull() ?: return false
             obj["password"]=q.valueFully("password")
+            if(q.has("csqtt_version")) obj["csqtt_version"]=q.valueFully("csqtt_version")
             if(q.has("name")) obj["tag"]=q.valueFully("name") else if(q.has("remark")) obj["tag"]=q.valueFully("remark")
             if(q.has("device_id")) obj["device_id"]=q.valueFully("device_id")
             // An empty "hashes=" is a link without calls: the hashes are added in the client.
@@ -85,7 +86,7 @@ class Csqtt:Qwdtt() {
     }
     override fun exportToLink():String {
         return formatCsqttLink(server,serverPort,password,if(hashSource=="auto_js") emptyList() else hashes,
-            if(hashSource=="auto_js") vkAccessToken else "",name)
+            if(hashSource=="auto_js") vkAccessToken else "",name,version)
     }
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials):JsonObject {
         require(server.isNotBlank() && serverPort in 1..65535)
@@ -99,7 +100,7 @@ class Csqtt:Qwdtt() {
             // Like TunnelService in 2.5.0: every launch owns a new server session.
             it["generation"]=generation.updateAndGet { previous -> maxOf(previous+1,System.currentTimeMillis()/1000) }
             it["salt"]=java.util.UUID.randomUUID().toString().replace("-", "")
-            it["protocol_variant"]=if(version=="2.1.9") "compat" else "legacy"
+            it["protocol_variant"]=when(version) { "2.1.9" -> "compat"; "2.5.3" -> "csqttr"; else -> "legacy" }
             it["backend"]="csqtt";it["peer"]=Hosts.displayAddress(server,serverPort)
             it["listen"]=Hosts.displayAddress("127.0.0.1",udpPort);it["socks"]=Hosts.displayAddress("127.0.0.1",port)
             it["socks_user"]=credentials.username;it["socks_pass"]=credentials.password

@@ -57,7 +57,7 @@ class CarrierProcess private constructor(private val process: Process, private v
     private val startupFailure = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private val unavailableCall = AtomicBoolean(false)
     private class UnavailableCall:IllegalStateException("VK: выбранный хеш недоступен; звонок не найден")
-    private class TransientStartup:IllegalStateException("Временная ошибка авторизации VK; повторите подключение")
+    private class TransientStartup(message: String = "Временная ошибка авторизации VK; повторите подключение"):IllegalStateException(message)
     private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT,CarrierKind.MRTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; CarrierKind.OPENFLUX -> "openflux"; CarrierKind.OPENFLUXKEY -> "openfluxkey"; CarrierKind.FREETURN,CarrierKind.FREETURN_TCP -> "freeturn"; else -> "qwdtt" })
     private val health=NativeTransportHealth(
         minimumRecoveryPeak=if(kind==CarrierKind.CSQTT) 10 else if(kind==CarrierKind.MRTT) 1 else 9,
@@ -185,10 +185,12 @@ class CarrierProcess private constructor(private val process: Process, private v
                     val executable = File(nativeDirectory, kind.executable)
                     check(executable.isFile && executable.canExecute()) { "Transport client is not installed" }
                     if (kind == CarrierKind.CSQTT) {
-                        check(File(nativeDirectory, "libcsqtt_transport.so").canExecute()) { "CSQTT transport client is not installed" }
-                        // The profile picks the client: 2.5.0+ (legacy) or the original device-bound 2.1.9 (compat).
-                        val compatible=app.rawline.mobile.outbound.json.JsonInput.parseObject(privateJson).string("protocol_variant")=="compat"
-                        check(!compatible || File(nativeDirectory,"libcsqtt_compat.so").canExecute()) { "CSQTT 2.1.9 transport is not installed" }
+                        val binary = when(app.rawline.mobile.outbound.json.JsonInput.parseObject(privateJson).string("protocol_variant")) {
+                            "csqttr" -> "libcsqttr.so"
+                            "compat" -> "libcsqtt_compat.so"
+                            else -> "libcsqtt_transport.so"
+                        }
+                        check(File(nativeDirectory,binary).canExecute()) { "CSQTT transport is missing: $binary" }
                     }
                     if (kind == CarrierKind.SLIPSTREAM) {
                         check(File(nativeDirectory, "libslipstream.so").canExecute()) { "Slipstream transport client is not installed" }
@@ -206,6 +208,19 @@ class CarrierProcess private constructor(private val process: Process, private v
                         val command = if (launchConfig != null) {
                             val args = launchConfig.getJSONArray("args")
                             val flags = (0 until args.length()).map { args.getString(it) }
+                            if ("-vk-teams=true" in flags) {
+                                val state = File(app.rawline.mobile.ktx.app.noBackupFilesDir, "wdttplus/teams")
+                                check(state.isDirectory || state.mkdirs()) { "Cannot create private VK Teams state" }
+                                val start = launchConfig.getJSONObject("start")
+                                val peer = flags[flags.indexOf("-peer")+1]
+                                val device = flags[flags.indexOf("-device-id")+1]
+                                val password = start.getString("connection_password")
+                                fun digest(value: String) = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+                                val id = digest("wdttplus/teams/id\u0000$peer\u0000$device\u0000$password").take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+                                val secret = digest("wdttplus/teams/key\u0000$device\u0000$password\u0000$peer")
+                                start.put("teams_store",File(state,"$id.enc").absolutePath)
+                                start.put("teams_key",android.util.Base64.encodeToString(secret,android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+                            }
                             val masque = if ("-rt-masque=true" in flags) {
                                 val state = File(app.rawline.mobile.ktx.app.noBackupFilesDir,"wdttplus")
                                 check(state.isDirectory || state.mkdirs()) { "Cannot create private WDTT Plus state" }
@@ -294,13 +309,20 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 send(command)
                             }
                         }
-                        runCatching { onStatus(if (kind in listOf(CarrierKind.QWDTT, CarrierKind.CSQTT, CarrierKind.MRTT, CarrierKind.WDTTPLUS, CarrierKind.FREETURN, CarrierKind.FREETURN_TCP)) NativeConnectionStage.AUTHORIZING else NativeConnectionStage.CONNECTING) }
+                        val authStage = if (kind == CarrierKind.MRTT)
+                            mrttAuthorization(app.rawline.mobile.outbound.json.JsonInput.parseObject(privateJson))
+                        else NativeConnectionStage.AUTHORIZING
+                        runCatching { onStatus(if (kind in listOf(CarrierKind.QWDTT, CarrierKind.CSQTT, CarrierKind.MRTT, CarrierKind.WDTTPLUS, CarrierKind.FREETURN, CarrierKind.FREETURN_TCP)) authStage else NativeConnectionStage.CONNECTING) }
                         val redactor = CarrierLogRedactor(privateJson, bridgeCredentials)
                         val totalWorkers = configuredWorkers(kind, privateJson)
                         moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Starting native transport")
                         val outputReader=Thread({ runCatching { child.inputStream.bufferedReader().use { input ->
                             input.forEachLine { line ->
-                                runCatching { onStatus(running.health.accept(line)) }
+                                runCatching {
+                                    val stage = running.health.accept(line)
+                                    onStatus(if (kind == CarrierKind.MRTT && (stage == NativeConnectionStage.AUTHORIZING ||
+                                        stage == NativeConnectionStage.PREPARING || stage == NativeConnectionStage.WAITING_VK)) authStage else stage)
+                                }
                                 if (totalWorkers > 0) running.health.activeWorkers()?.let { runCatching { onWorkers(it.coerceAtMost(totalWorkers), totalWorkers) } }
                                 running.captcha.accept(line)
                                 if(NativeSessionPolicy.unavailableCall(line)) running.unavailableCall.set(true)
@@ -332,7 +354,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 running.startupFailure.get()?.let { throw IllegalStateException(it) }
                                 if(kind==CarrierKind.QWDTT && running.unavailableCall.get()) throw UnavailableCall()
                                 if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure) throw TransientStartup()
-                                error(running.startupFailure.get() ?: "${kind.name} stopped before becoming ready (exit code $exitCode)")
+                                val reason = "${kind.name} stopped before becoming ready (exit code $exitCode)"
+                                // An interface change can terminate the child before it reports its health.
+                                // Explicit configuration/credential failures were handled above.
+                                if (kind == CarrierKind.CSQTT && exitCode == 1) throw TransientStartup(reason)
+                                error(reason)
                             }
                             if (socksReady(socksPort, bridgeCredentials)) {
                                 moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Native transport ready")

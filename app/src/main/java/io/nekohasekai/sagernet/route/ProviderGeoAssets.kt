@@ -94,7 +94,10 @@ object ProviderGeoAssets {
                     }
                 }
             } catch (error: Exception) {
-                if (!forTest) throw error
+                if (!forTest) {
+                    status(0, Status(error = error.readableMessage))
+                    throw error
+                }
                 Logs.w("Provider $kind.dat is not available, the test goes without its rules: ${error.readableMessage}")
                 result = withoutGeoRules(result, kind)
                 continue
@@ -241,7 +244,8 @@ object ProviderGeoAssets {
     private fun download(gid: Long, document: JsonObject, kind: String, force: Boolean): File {
         val source = file(document,kind)
         val cachedValid = !force && isCachedGeoValid(source, MAX_GEO_BYTES) { Mobile.validateGeoFile(it.absolutePath) }
-        if (!force && cachedValid && System.currentTimeMillis() - source.lastModified() < 7 * 86400000L) return source
+        // Refresh stale databases during subscription updates. A connection can use a validated local copy immediately.
+        if (!force && cachedValid && (gid == 0L || System.currentTimeMillis() - source.lastModified() < 7 * 86400000L)) return source
         val address = url(document,kind)
         val viaProxy = serviceConnected()
         val skipDns = viaProxy || hasActiveVpnTransport()
@@ -302,6 +306,15 @@ object ProviderGeoAssets {
     }
     @Synchronized
     fun resolve(profile: RouteProfile, document: JsonObject, catalog: RuleSetCatalog, localOnly: Boolean = false): RuleSetCatalog {
+        return try {
+            resolveRules(profile, document, catalog, localOnly)
+        } catch (error: Exception) {
+            if (!localOnly) status(0, Status(error = error.readableMessage))
+            throw error
+        }
+    }
+
+    private fun resolveRules(profile: RouteProfile, document: JsonObject, catalog: RuleSetCatalog, localOnly: Boolean): RuleSetCatalog {
         val entries = catalog.names().map { it to catalog.urlOf(it)!! }.toMutableList()
         val dir = File(app.filesDir, "provider-geodata")
         if (!localOnly) dir.mkdirs()

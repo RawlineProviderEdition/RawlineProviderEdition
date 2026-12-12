@@ -16,10 +16,8 @@ import kotlinx.coroutines.withContext
 import moe.matsuri.nb4a.ui.SimpleMenuPreference
 import app.rawline.mobile.ui.AnchoredTextPreference
 import app.rawline.mobile.ui.HashTextPreference
-import app.rawline.mobile.bg.carrier.CarrierHashCheck
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import app.rawline.mobile.R
 
 /** MasterDnsVPN client keys with a field of their own (the original client_config); empty keeps the engine's default. */
@@ -32,43 +30,14 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
     private fun cache(path: String) = "native.$path"
     private var document = JsonObject()
     private val fields = linkedMapOf<String, Any>()
-    private var hashCheck: CarrierHashCheck? = null
-    private var hashCheckJob: Job? = null
-    private var captchaController: app.rawline.mobile.ui.MobileCaptchaController? = null
-    private var resetHashResults: (() -> Unit)? = null
-    /** The profile's lab account: empty for the first bound one, a slot, or AccountLab.HASHES; null where the type has none. */
+    /** The profile's lab account: empty for the first bound one, a slot, or Teams; null where the type has none. */
     private var accountChoice: String? = null
-    /** A lab account gives this profile its calls; otherwise its hashes do. */
-    private fun accountMode() = accountChoice != app.rawline.mobile.bg.carrier.AccountLab.HASHES && app.rawline.mobile.bg.carrier.AccountLab.linkedVk().isNotEmpty()
+
     /** FreeTurn's calls, one per line or comma, as its client reads them. */
     private fun freeturnCalls() = document.string("links").split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
     /** Six fields as CSQTT has; a profile that came with more calls keeps a field for each. */
     private fun freeturnSlots() = maxOf(6, freeturnCalls().size)
 
-    private fun stopHashCheck() {
-        val session=hashCheck
-        hashCheck=null
-        session?.close()
-        hashCheckJob?.cancel();hashCheckJob=null
-    }
-
-    override fun onStop() {
-        stopHashCheck()
-        resetHashResults?.invoke()
-        super.onStop()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        captchaController=app.rawline.mobile.ui.MobileCaptchaController(this)
-    }
-
-    override fun onDestroy() {
-        stopHashCheck()
-        resetHashResults=null
-        captchaController?.close()
-        super.onDestroy()
-    }
 
     override fun Outbound.init() {
         if(this is app.rawline.mobile.outbound.types.Qwdtt && DataStore.editingId == 0L) {
@@ -124,7 +93,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 document["backend"]=backend
             }
         }
-        if (type in listOf("l2tp", "ikev2") && !document.contains("server_port")) document["server_port"] = 500
+        if (type in listOf("l2tp", "ikev2")) {
+            if (!document.contains("server")) document["server"] = ""
+            if (!document.contains("server_port")) document["server_port"] = 500
+        }
         if(type == "sstp") {
             for((key,value) in mapOf("server" to "","server_port" to 443,"username" to "","password" to "","sni" to "","allow_insecure" to false,"use_server_dns" to false))
                 if(!document.contains(key)) document[key]=value
@@ -171,10 +143,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             DataStore.profileCacheStore.putString(cache("options"),rest.toCompact())
         }
         val order = when(type) {
-            "qwdtt" -> listOf("name","server","server_port","mode","password","hash_source") + (1..app.rawline.mobile.outbound.types.Qwdtt.MAX_HASHES).map { "hash_$it" } + listOf("raw_port","direct_port","diag_key","workers","turn_tcp","custom_turn_ips","vk_anon_path","captcha_mode","obfs","go_dns","device_id")
+            "qwdtt" -> listOf("name","server","server_port","mode","password","raw_port","direct_port","diag_key","workers","turn_tcp","custom_turn_ips","obfs","go_dns","device_id")
             "mrtt" -> listOf("name","server","server_port","password","provider","use_server","workers","turn_transport","srtp_mode","custom_turn_ips")
-            "csqtt" -> listOf("name","server","server_port","csqtt_version","password","hash_source","vk_access_token") + (1..6).map { "hash_$it" } + listOf("workers","turn_transport","srtp_mode","vk_anon_path","captcha_mode","obfs","fingerprint","client_ids","custom_turn_ips","device_id")
-            "wdttplus" -> listOf("name","server","server_port","engine","mode","raw_port","wg_port","local_port","password","hash_source") + (1..if (document.bool("legacy")) 6 else 4).map { "hash_$it" } + listOf("workers","captcha_mode","tcp_only","turn_sni","rt_masque","rt_masque_server_bootstrap","device_id")
+            "csqtt" -> listOf("name","server","server_port","csqtt_version","password","workers","turn_transport","srtp_mode","obfs","fingerprint","client_ids","custom_turn_ips","device_id")
+            "wdttplus" -> listOf("name","server","server_port","engine","mode","raw_port","wg_port","local_port","password","workers","tcp_only","turn_sni","rt_masque","rt_masque_server_bootstrap","device_id")
             "openflux" -> listOf("name","secret") + openFluxKinds.map { "transport_$it" } + listOf("context")
             "dnstt" -> listOf("name","domain","pubkey","resolvers") + backendFields
             "vaydns" -> listOf("name","domain","pubkey","resolvers","record_type","dnstt_compat","clientid_size","idle_timeout","keepalive") + backendFields
@@ -184,7 +156,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "sstp" -> listOf("name","server","server_port","username","password","sni","allow_insecure","use_server_dns")
             "l2tp" -> listOf("name", "server", "server_port", "username", "password", "psk")
             "ikev2" -> listOf("name", "server", "server_port", "username", "password", "psk", "local_id", "remote_id", "ca")
-            "freeturn" -> listOf("name","server","server_port","provider","hash_source") + (1..freeturnSlots()).map { "hash_$it" } + listOf("wg_config","tunnel_mode","bond","relay_transport","threads","streams_per_cred",
+            "freeturn" -> listOf("name","server","server_port","provider") + (1..freeturnSlots()).map { "hash_$it" } + listOf("wg_config","tunnel_mode","bond","relay_transport","threads","streams_per_cred",
                 "obf_profile","obf_key","obf_timing","client_id","dns_mode","dns_servers","turn_host")
             "openfluxkey" -> listOf("name","transport","doc_url","key_token","e2e_encryption")
             "aivpn" -> listOf("name","key","mask","polymorphic","adaptive_level","dns")
@@ -198,13 +170,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             for(i in 1..freeturnSlots()) {
                 fields["hash_$i"]=calls.getOrElse(i-1) { "" }
                 DataStore.profileCacheStore.putString(cache("hash_$i"),calls.getOrElse(i-1) { "" })
-            }
-        }
-        if(type in listOf("qwdtt","csqtt","wdttplus")) {
-            val hashes=document.array("hashes").strings()
-            for(i in 1..order.count { it.matches(Regex("hash_[0-9]+")) }) {
-                fields["hash_$i"]=hashes.getOrElse(i-1) { "" }
-                DataStore.profileCacheStore.putString(cache("hash_$i"),hashes.getOrElse(i-1) { "" })
             }
         }
         if(type=="openflux") for(kind in openFluxKinds) {
@@ -259,13 +224,11 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 options[key]=when(text) { "true" -> true; "false" -> false; else -> text.toLongOrNull() ?: throw IllegalArgumentException("MasterDNS: в поле $key нужно число") }
             }
         }
+        // The form edits name, MRTT stores the display name in tag.
+        if (type=="mrtt") result["tag"]=result.string("name")
+        if(type=="freeturn") result["hash_source"]="manual"
         if(type=="freeturn")
             result["links"]=fields.keys.filter { it.startsWith("hash_") && it != "hash_source" }.map { DataStore.profileCacheStore.getString(cache(it))?.trim().orEmpty() }.filter { it.isNotEmpty() }.joinToString("\n")
-        if(type in listOf("qwdtt","csqtt","wdttplus")) {
-            result["hashes"]=JsonArray.of(*fields.keys.filter { it.startsWith("hash_") && it != "hash_source" }.map { DataStore.profileCacheStore.getString(cache(it))?.trim().orEmpty() }.filter { it.isNotEmpty() }.toTypedArray())
-            // Hand-edited slots win over the subscription's on the next refresh.
-            if(result.array("hashes").strings()!=document.array("hashes").strings()) result["manual_hashes_override"]=true
-        }
         if(type=="olcrtc") {
             val transport=DataStore.profileCacheStore.getString(cache("transport")).orEmpty()
             val options=result.obj("options")
@@ -309,10 +272,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         // The account is the launch's: the check stands in for it.
         if(candidate is app.rawline.mobile.outbound.types.Mrtt) candidate.turnAccount=jsonObjectOf("provider" to candidate.provider,"token" to "validation")
         if(candidate is app.rawline.mobile.outbound.types.Freeturn) candidate.vkToken="validation"
-        (candidate as NativeCarrier).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
+        if (candidate is NativeCarrier) app.rawline.mobile.bg.carrier.CarrierPlan.forValidation(candidate).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
         require(parseFromJson(result))
-        if(accountChoice!=null) app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type,result.string("server").trim(),
-            if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!)
+        if(accountChoice!=null && result.string("provider")!="teams" && !(this is app.rawline.mobile.outbound.types.Mrtt && useServer && hasServerBinding())) app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type,result.string("server").trim(),
+            if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!,result.string("password"))
     }
 
     override suspend fun saveAndExit() {
@@ -375,7 +338,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "congestion_control" to listOf("bbr","dcubic"), "encryption" to listOf("0","1","2","3","4","5"),
             "configPreset" to app.rawline.mobile.outbound.types.DnsTunnel.COTTEN_PRESETS,
             "method" to listOf("chacha20-ietf-poly1305","aes-256-gcm","aes-128-gcm"),
-            "engine" to listOf("wdttplus","qwdtt"), "csqtt_version" to listOf("2.5.0","2.1.9"),
+            "engine" to listOf("wdttplus","qwdtt"), "csqtt_version" to listOf("2.5.0","2.5.3","2.1.9"),
             "tunnel_mode" to listOf("udp","tcp"), "relay_transport" to listOf("tcp","udp"),
             "obf_profile" to app.rawline.mobile.outbound.types.Freeturn.OBF_PROFILES, "dns_mode" to listOf("auto","plain","doh"))
         if(editingOutbound.type=="freeturn") choices["provider"]=listOf("vk","direct")
@@ -383,7 +346,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf("Вручную","Созданные в клиенте"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
             "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link","DION","SaluteJazz","MAX","Kontur Talk"),"obfs" to listOf("Аудио","Видео"),
-            "engine" to listOf("WDTT Plus","qWDTT"),"csqtt_version" to listOf("2.5.0 и новее","2.1.9"),
+            "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTT 2.1.9"),
             "tunnel_mode" to listOf("UDP: встроенный WireGuard","TCP: первое звено цепочки"),"relay_transport" to listOf("TCP/TLS","UDP"),
             "dns_mode" to listOf("Автоматически","UDP/53","DNS-over-HTTPS"))
         if(editingOutbound.type=="freeturn") captions["provider"]=listOf("Через TURN звонка VK","Напрямую к серверу")
@@ -408,8 +371,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             captions["transport"]=listOf("Яндекс Документы","Яндекс Волга","MAX","Яндекс Доски","Mail.ru","МТС Линк","Телемост","Cups.online","Авито","Яндекс Документы, несколько")
         }
         if(editingOutbound.type=="mrtt") {
-            choices["provider"]=listOf("vk","max")
-            captions["provider"]=listOf("VK","MAX")
+            choices["provider"]=listOf("vk","max","teams")
+            captions["provider"]=listOf("VK","MAX","VK Teams (без аккаунта)")
             choices["turn_transport"]=listOf("udp","tcp")
             captions["turn_transport"]=listOf("UDP","TCP")
             choices["srtp_mode"]=listOf("auto","wrap","dtls")
@@ -430,17 +393,12 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             choices["fingerprint"]=listOf("firefox","chrome","safari","edge","opera")
         }
         val editors=linkedMapOf<String,Preference>()
-        val checkButton=Preference(requireContext()).apply {
-            title="Проверить хеши";isPersistent=false;setIcon(R.drawable.ic_mobile_hash)
-        }
-        val hashPick=Preference(requireContext()).apply {
-            title="Хеши из созданных";isPersistent=false;setIcon(R.drawable.ic_mobile_hash);isVisible=false
-        }
         val lab=app.rawline.mobile.bg.carrier.AccountLab
         val accountType=editingOutbound.type
         fun cachedServer()=DataStore.profileCacheStore.getString(cache("server")).orEmpty().trim()
+        fun cachedPassword()=DataStore.profileCacheStore.getString(cache("password")).orEmpty()
         fun cachedPort()=DataStore.profileCacheStore.getString(cache("server_port"))?.toIntOrNull() ?: 0
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=lab.profileAccount(accountType,cachedServer(),cachedPort())
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword())
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
         fun accountProvider()=if(accountType=="mrtt" && DataStore.profileCacheStore.getString(cache("provider"))=="max") "max" else "vk"
         /** The picker's choices: the first bound account, each bound one, and the hashes where the type has them. */
@@ -448,62 +406,46 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val provider=accountProvider()
             val first="" to "Первый аккаунт ${provider.uppercase()} (по умолчанию)"
             val bound=lab.accounts().filter { it.provider==provider }.map { it.id to it.name }
-            val hashes=if(accountType in listOf("qwdtt","csqtt","wdttplus")) listOf(lab.HASHES to "Режим хешей") else emptyList()
-            return listOf(first)+bound+hashes
+            return listOf(first)+bound+if(accountType in listOf("qwdtt","wdttplus")) listOf("teams" to "VK Teams (без аккаунта)") else emptyList()
         }
         fun refreshAccountPick() {
             if(accountChoice==null) return
             val provider=accountProvider()
             accountPick.title=if(provider=="max") "Аккаунт MAX" else "Аккаунт VK"
             val options=accountOptions()
-            val linked=options.size>1+(if(accountType in listOf("qwdtt","csqtt","wdttplus")) 1 else 0)
-            val choice=accountChoice!!.takeIf { it==lab.HASHES || it.startsWith(if(provider=="max") "max" else "account") }.orEmpty()
+            val choice=accountChoice!!.takeIf { it=="teams" || it.startsWith(if(provider=="max") "max" else "account") }.orEmpty()
             accountPick.summary=when {
-                choice==lab.HASHES -> "Режим хешей: звонок по хешам профиля"
-                !linked -> if(accountType in listOf("qwdtt","csqtt","wdttplus")) "Аккаунтов нет: профиль работает по хешам. Привяжите аккаунт в лаборатории аккаунтов"
-                    else "Аккаунтов нет: привяжите ${provider.uppercase()} в лаборатории аккаунтов"
+                choice=="teams" -> "VK Teams (без аккаунта)"
+                options.none { it.first.startsWith("account") || it.first.startsWith("max") } -> "Привяжите ${provider.uppercase()} в лаборатории аккаунтов"
                 else -> options.firstOrNull { it.first==choice }?.second ?: "Аккаунт отвязан: выберите другой"
             }
         }
-        fun hashSelectionKey()=app.rawline.mobile.bg.carrier.AccountLab.hashAccount().selectionKey(editingOutbound.type,
-            DataStore.profileCacheStore.getString(cache("server")).orEmpty().trim(),DataStore.profileCacheStore.getString(cache("server_port"))?.toIntOrNull() ?: 0)
-        fun refreshHashPick() {
-            val created=app.rawline.mobile.bg.carrier.AccountLab.hashAccount().cachedHashes().size
-            val selected=app.rawline.mobile.bg.carrier.AccountLab.hashAccount().selectedHashes(hashSelectionKey()).size
-            hashPick.summary=if(selected>0) "Выбрано: $selected из $created" else if(created>0) "Не выбраны: берутся первые, недостающие создаются. Создано: $created" else "Хешей пока нет: нажмите, чтобы создать"
-        }
         fun refreshEditors() {
             val source=DataStore.profileCacheStore.getString(cache("hash_source"))
-            val automatic = source in listOf("auto","auto_js")
-            hashPick.isVisible=source=="auto" && editingOutbound.type!="freeturn"
-            if(hashPick.isVisible) refreshHashPick()
+            val automatic = editingOutbound.type in listOf("qwdtt","csqtt","wdttplus") || (editingOutbound.type=="freeturn" && DataStore.profileCacheStore.getString(cache("provider"))=="direct")
             editors["vk_access_token"]?.isVisible=source=="auto_js"
             (editors["vk_access_token"] as? EditTextPreference)?.dialogMessage="Необязательно: если поле пустое, токен берётся из общей привязки VK в разделе «Деплой протоколов»."
             editors["rt_masque_server_bootstrap"]?.isEnabled=DataStore.profileCacheStore.getString(cache("rt_masque")) == "true"
             editors.filterKeys { it.startsWith("hash_") && it != "hash_source" }.values.forEach { it.isVisible = !automatic }
-            checkButton.isVisible=!automatic && editingOutbound.type!="freeturn"
-            checkButton.isEnabled=hashCheck!=null || fields.keys.any { it.startsWith("hash_") && it!="hash_source" && !DataStore.profileCacheStore.getString(cache(it)).isNullOrBlank() }
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
             // A plain WDTT link: qWDTT's mode and RAW port matter only on the qWDTT engine.
             if(editingOutbound.type=="wdttplus") {
-                val qwdttEngine=DataStore.profileCacheStore.getString(cache("engine"))=="qwdtt"
+                editors["engine"]?.isVisible=document.bool("legacy")
+                val qwdttEngine=document.bool("legacy") && DataStore.profileCacheStore.getString(cache("engine"))=="qwdtt"
                 editors["mode"]?.isVisible=qwdttEngine;editors["raw_port"]?.isVisible=qwdttEngine
                 val legacy = (editingOutbound as app.rawline.mobile.outbound.types.WdttPlus).legacy
                 for (i in 5..6) editors["hash_$i"]?.isVisible = !automatic && legacy && qwdttEngine
             }
             if(editingOutbound.type=="mrtt") {
                 // The server's account only where the link carries a server binding (MDTT).
-                editors["use_server"]?.isVisible=(editingOutbound as app.rawline.mobile.outbound.types.Mrtt).hasServerBinding()
-                (editors["workers"] as? ListPreference)?.apply {
-                    entries=(1..app.rawline.mobile.outbound.types.Mrtt.MAX_WORKERS).map(Int::toString).toTypedArray();entryValues=entries
-                    value=(DataStore.profileCacheStore.getString(cache("workers"))?.toIntOrNull() ?: app.rawline.mobile.outbound.types.Mrtt.DEFAULT_WORKERS)
-                        .coerceIn(1,app.rawline.mobile.outbound.types.Mrtt.MAX_WORKERS).toString()
-                }
+                val teams=DataStore.profileCacheStore.getString(cache("provider"))=="teams"
+                val canUseServer=!teams && (editingOutbound as app.rawline.mobile.outbound.types.Mrtt).hasServerBinding()
+                accountPick.isVisible=!teams && !(canUseServer && DataStore.profileCacheStore.getString(cache("use_server")).toBoolean())
+                editors["use_server"]?.isVisible=canUseServer
             }
             // With a lab account the call is the account's: the hashes matter only in the hash mode.
-            if(editingOutbound.type in listOf("qwdtt","csqtt","wdttplus") && accountMode()) {
-                hashPick.isVisible=false;checkButton.isVisible=false
-                for((key,editor) in editors) if(key.startsWith("hash_") || key in listOf("vk_access_token","vk_anon_path","captcha_mode")) editor.isVisible=false
+            if(editingOutbound.type in listOf("qwdtt","csqtt","wdttplus")) {
+                for((key,editor) in editors) if(key.startsWith("hash_") || key in listOf("vk_access_token")) editor.isVisible=false
             }
             refreshAccountPick()
             if(editingOutbound.type in listOf("qwdtt","csqtt","wdttplus")) {
@@ -537,7 +479,18 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     // With a data store the framework re-reads a non-persistent switch on attach and finds only the default value.
                     isChecked = DataStore.profileCacheStore.getString(cache(path)).toBoolean()
                     setDefaultValue(isChecked)
-                    setOnPreferenceChangeListener { _, next -> DataStore.profileCacheStore.putString(cache(path), next.toString()); true }
+                    setOnPreferenceChangeListener { _, next -> DataStore.profileCacheStore.putString(cache(path), next.toString()); refreshEditors(); true }
+                }
+                key=="workers" && editingOutbound.type=="mrtt" -> androidx.preference.SeekBarPreference(requireContext()).apply {
+                    isPersistent=false
+                    min=1
+                    max=app.rawline.mobile.outbound.types.Mrtt.MAX_WORKERS
+                    seekBarIncrement=1
+                    showSeekBarValue=true
+                    val initial=(DataStore.profileCacheStore.getString(cache(path))?.toIntOrNull()
+                        ?: app.rawline.mobile.outbound.types.Mrtt.DEFAULT_WORKERS).coerceIn(min,max)
+                    setDefaultValue(initial)
+                    this.value=initial
                 }
                 choices.containsKey(key) || key=="workers" -> SimpleMenuPreference(requireContext()).apply {
                     if(key == "hash_source") optionEnabled = { index -> index != 1 || (editingOutbound.type in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn") && app.rawline.mobile.bg.carrier.AccountLab.hashAccount().linked() && !app.rawline.mobile.bg.carrier.AccountLab.hashAccount().needsRelink()) }
@@ -581,7 +534,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             preference.key = cache(path)
             preference.title = when {
                 path=="transport_direct" -> "Сервер (адрес:порт)"
-                path.startsWith("hash_") && path != "hash_source" -> "Хэш VK " + path.removePrefix("hash_")
+                path.startsWith("hash_") && path != "hash_source" -> "Ссылка на звонок VK " + path.removePrefix("hash_")
                 path=="transport_yandex" -> "Документ Яндекс"
                 path=="transport_mailru" -> "Документ Mail.ru"
                 path=="transport_cupsonline" -> "Документ Cups.online"
@@ -660,10 +613,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             editors[path]=preference
             preferenceScreen.addPreference(preference)
             if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) preferenceScreen.addPreference(accountPick)
-            if(path=="hash_source") preferenceScreen.addPreference(hashPick)
-            if(editingOutbound.type!="freeturn" && path=="hash_"+fields.keys.count { it.matches(Regex("hash_[0-9]+")) }) {
-                preferenceScreen.addPreference(checkButton)
-            }
         }
         accountPick.setOnPreferenceClickListener {
             val options=accountOptions()
@@ -671,110 +620,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext()).setTitle(accountPick.title)
                 .setSingleChoiceItems(options.map { it.second }.toTypedArray(),current) { dialog,which ->
                     accountChoice=options[which].first
-                    lab.setProfileAccount(accountType,cachedServer(),cachedPort(),accountChoice!!)
+                    lab.setProfileAccount(accountType,cachedServer(),cachedPort(),accountChoice!!,cachedPassword())
                     dialog.dismiss();refreshEditors()
                 }.setNegativeButton(android.R.string.cancel,null).show()
-            true
-        }
-        hashPick.setOnPreferenceClickListener {
-            val account=app.rawline.mobile.bg.carrier.AccountLab.hashAccount()
-            val created=account.cachedHashes()
-            val generator={ startActivity(android.content.Intent(requireContext(),app.rawline.mobile.ui.VkHashesActivity::class.java)) }
-            if(created.isEmpty()) { generator();return@setOnPreferenceClickListener true }
-            val wdtt = editingOutbound as? app.rawline.mobile.outbound.types.WdttPlus
-            val slots = if (wdtt != null && (!wdtt.legacy ||
-                DataStore.profileCacheStore.getString(cache("engine")) != "qwdtt")) 4 else 6
-            val key=hashSelectionKey()
-            val current=account.selectedHashes(key)
-            val density=resources.displayMetrics.density
-            fun dp(value:Int)=(value*density).toInt()
-            val boxes=created.map { hash ->
-                android.widget.CheckBox(requireContext()).apply {
-                    text=hash;isChecked=hash in current;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.MIDDLE
-                    typeface=android.graphics.Typeface.MONOSPACE;textSize=14f;minimumHeight=dp(48)
-                    setTextColor(app.rawline.mobile.ui.MobilePalette.text)
-                }
-            }
-            val counter=android.widget.TextView(requireContext()).apply { textSize=13f;setTextColor(app.rawline.mobile.ui.MobilePalette.muted) }
-            fun recount() { counter.text="Выбрано: ${boxes.count { it.isChecked }} из $slots" }
-            for(box in boxes) box.setOnCheckedChangeListener { view,on ->
-                if(on && boxes.count { it.isChecked }>slots) view.isChecked=false
-                recount()
-            }
-            recount()
-            val rows=android.widget.LinearLayout(requireContext()).apply {
-                orientation=android.widget.LinearLayout.VERTICAL;boxes.forEach { addView(it,android.widget.LinearLayout.LayoutParams(-1,-2)) }
-            }
-            val body=android.widget.LinearLayout(requireContext()).apply {
-                orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(20),dp(4),dp(20),0)
-                addView(counter,android.widget.LinearLayout.LayoutParams(-1,-2))
-                // Five rows at most: the list scrolls and the dialog's buttons stay on screen.
-                addView(android.widget.ScrollView(requireContext()).apply { addView(rows) },android.widget.LinearLayout.LayoutParams(-1,dp(48)*created.size.coerceAtMost(5)+dp(8)))
-                addView(android.widget.TextView(requireContext()).apply {
-                    text="Создать ещё";textSize=15f;gravity=android.view.Gravity.CENTER_VERTICAL;minimumHeight=dp(44)
-                    setTextColor(app.rawline.mobile.ui.MobilePalette.accent(requireContext()));setTypeface(typeface,android.graphics.Typeface.BOLD)
-                    setOnClickListener { generator() }
-                },android.widget.LinearLayout.LayoutParams(-1,-2))
-            }
-            app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext()).setTitle("Хеши профиля").setView(body)
-                .setNegativeButton(android.R.string.cancel,null)
-                .setPositiveButton(android.R.string.ok) { _,_ ->
-                    runCatching { account.selectHashes(key,created.filterIndexed { index,_ -> boxes[index].isChecked }) }
-                    refreshHashPick()
-                }.show()
-            true
-        }
-        val results=linkedMapOf<Int,String>()
-        fun showResults() {
-            for((slot,status) in results) (editors["hash_$slot"] as? HashTextPreference)?.setCheckStatus(status)
-        }
-        fun unlockHashes() {
-            editors.filterKeys { it.startsWith("hash_") }.values.forEach { it.isEnabled=true }
-            checkButton.title="Проверить хеши"
-            refreshEditors()
-        }
-        resetHashResults={
-            results.clear()
-            editors.values.filterIsInstance<HashTextPreference>().forEach { it.setCheckStatus(null) }
-            unlockHashes()
-        }
-        checkButton.setOnPreferenceClickListener {
-            val active=hashCheck
-            if(active!=null) {
-                stopHashCheck()
-                results.replaceAll { _, status -> if(status in listOf("В очереди","Проверяется…")) "Остановлено" else status }
-                showResults();unlockHashes()
-            } else {
-                val hashes=fields.keys.filter { it.startsWith("hash_") && it!="hash_source" }.mapNotNull { path ->
-                    DataStore.profileCacheStore.getString(cache(path))?.let(VkCallHash::strip)?.takeIf { it.isNotEmpty() }?.let { path.removePrefix("hash_").toInt() to it }
-                }
-                if(hashes.any { !it.second.matches(Regex("[A-Za-z0-9_-]{16,512}")) }) {
-                    Toast.makeText(this@NativeTransportSettingsActivity,"Некорректный хеш VK",Toast.LENGTH_SHORT).show()
-                } else if(hashes.isNotEmpty()) {
-                    val session=CarrierHashCheck();hashCheck=session
-                    checkButton.title="Стоп"
-                    editors.filterKeys { it.startsWith("hash_") }.values.forEach { it.isEnabled=false }
-                    results.clear();hashes.forEach { results[it.first]="В очереди" };showResults()
-                    val captchaMode=DataStore.profileCacheStore.getString(cache("captcha_mode")) ?: "auto"
-                    val anonPath=DataStore.profileCacheStore.getString(cache("vk_anon_path")) ?: "vkcalls"
-                    val dns=DataStore.profileCacheStore.getString(cache("go_dns"))?.takeIf { it.isNotBlank() } ?: "yandex"
-                    val deviceId=DataStore.profileCacheStore.getString(cache("device_id"))
-                        ?.takeIf { it.isNotBlank() } ?: (editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.deviceId.orEmpty()
-                    hashCheckJob=lifecycleScope.launch {
-                        try {
-                            val update: (Int,String) -> Unit = { slot,status -> runOnUiThread { if(hashCheck===session) { results[slot]=status;showResults() } } }
-                            withContext(Dispatchers.IO) {
-                                // Each client checks its hashes its own way, as its original app does.
-                                if(editingOutbound.type=="csqtt") session.runCsqtt(this@NativeTransportSettingsActivity,hashes,update)
-                                else if(editingOutbound.type=="wdttplus") session.runWdttPlus(this@NativeTransportSettingsActivity,hashes,captchaMode,update)
-                                else session.run(this@NativeTransportSettingsActivity,hashes,captchaMode,anonPath,dns,deviceId,update)
-                            }
-                        } catch(error: kotlinx.coroutines.CancellationException) { throw error }
-                        catch(_: Exception) { if(hashCheck===session) { results.replaceAll { _,status -> if(status in listOf("В очереди","Проверяется…")) "Ошибка проверки" else status };showResults() } }
-                        finally { if(hashCheck===session) { session.close();hashCheck=null;hashCheckJob=null;unlockHashes() } }
-                    }
-                }
-            }
             true
         }
         refreshEditors()
@@ -790,15 +638,21 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     summary="Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}"+
                         if(status.currentBound) ". Это устройство привязано" else ". Это устройство не привязано"
                     if(!status.currentBound) return@launch
-                    app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext()).setTitle("Отвязать устройство")
-                        .setMessage("Отвязать это устройство от пароля? Место на сервере освободится, а следующее подключение привяжет устройство снова, если место будет свободно.")
-                        .setPositiveButton("Отвязать") { _,_ ->
+                    val ui = app.rawline.mobile.ui.ServerUi(requireContext())
+                    val content = ui.column(20)
+                    val dialog = app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext())
+                        .setTitle("Устройства на сервере").setView(content)
+                        .setNegativeButton(android.R.string.cancel, null).create()
+                    content.addView(ui.text("Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}", 14f))
+                    content.addView(ui.deviceRow("", "Это устройство") {
+                            dialog.dismiss()
                             lifecycleScope.launch {
                                 val ok=withContext(Dispatchers.IO) { app.rawline.mobile.deploy.QwdttProfileApi.unbind(qwdtt) }
                                 Toast.makeText(requireContext(),if(ok) "Устройство отвязано" else "Не удалось отвязать устройство",Toast.LENGTH_SHORT).show()
                                 if(ok) summary="Это устройство отвязано"
                             }
-                        }.setNegativeButton(android.R.string.cancel,null).show()
+                    })
+                    dialog.show()
                 }
                 true
             }

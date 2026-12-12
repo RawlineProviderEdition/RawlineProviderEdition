@@ -31,7 +31,7 @@ class Mrtt:Qwdtt() {
     var turnTransport="udp"
     var srtpMode="auto"
     init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
-    override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else "VK")+")"
+    override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else if(provider=="teams") "VK Teams" else "VK")+")"
 
     override fun parseFromJson(obj:JsonObject):Boolean {
         if(obj.string("type")!="mrtt") return false
@@ -43,7 +43,12 @@ class Mrtt:Qwdtt() {
         provider=obj.string("provider").ifEmpty { if(obj.string("transport")=="max") "max" else "vk" }
         serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
         binding=obj.string("binding")
-        useServer=if(obj.contains("use_server")) obj.bool("use_server") else true
+        val saved=jsonObject(binding)
+        useServer=when {
+            obj.contains("use_server") -> obj.bool("use_server")
+            saved?.contains("server_selected")==true -> saved.bool("server_selected")
+            else -> true
+        }
         workers=(if(obj.contains("workers")) obj.int("workers") else DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
         clientPort=if(obj.contains("client_port")) obj.int("client_port") else 9000
         diagKey=obj.string("diag_key")
@@ -54,7 +59,7 @@ class Mrtt:Qwdtt() {
         deviceIdProvided=obj.string("device_id").isNotEmpty()
         if(deviceIdProvided) deviceId=obj.string("device_id")
         hashes=emptyList();hashSource="manual"
-        return server.isNotEmpty() && serverPort in 1..65535 && provider in listOf("vk","max") &&
+        return server.isNotEmpty() && serverPort in 1..65535 && provider in listOf("vk","max","teams") &&
             password.toByteArray(Charsets.UTF_8).size<=256 && password.none { it=='|' || it.isISOControl() } &&
             srtpMode in listOf("auto","wrap","dtls") && clientPort in 1..65535 && diagKey.length<=512 &&
             serverAccess.length<=2048 && binding.length<=8192
@@ -74,8 +79,21 @@ class Mrtt:Qwdtt() {
         val query=mutableListOf(if(binding.isEmpty()) "v=2" else "v=3","name="+encode(name.take(100)),"host="+encode(server),"peer=$serverPort",
             "password="+encode(password),"client=$clientPort","workers=$workers")
         if(diagKey.isNotEmpty()) query+="dk="+encode(diagKey)
-        if(serverAccess.isNotEmpty()) query+="sa="+encode(serverAccess)
-        if(binding.isNotEmpty()) query+="binding="+encode(binding)
+        if(serverAccess.isNotEmpty()) {
+            val access = jsonObject(serverAccess)
+            if(binding.isEmpty() && access != null && provider != "teams") {
+                if(provider == "max" || access.contains("prov")) access["prov"] = provider
+                if(!useServer || access.contains("server_selected")) access["server_selected"] = useServer
+                query+="sa="+encode(access.toCompact())
+            } else query+="sa="+encode(serverAccess)
+        }
+        if(binding.isNotEmpty()) {
+            val saved=requireNotNull(jsonObject(binding))
+            if(saved.contains("bindings") && bindingGrants(saved).any { it.string("provider")==provider })
+                saved["selected"]=provider
+            saved["server_selected"]=useServer && provider!="teams"
+            query+="binding="+encode(saved.toCompact())
+        }
         return SCHEME+encrypt("connect?"+query.joinToString("&"))
     }
 
@@ -115,7 +133,8 @@ class Mrtt:Qwdtt() {
             "listen" to Hosts.displayAddress("127.0.0.1",udpPort),"socks" to Hosts.displayAddress("127.0.0.1",port),
             "socks_user" to credentials.username,"socks_pass" to credentials.password)
         var limit=MAX_WORKERS
-        if(useServer && hasServerBinding()) {
+        if(provider=="teams") config["teams"]=true
+        else if(useServer && hasServerBinding()) {
             val grant=runCatching { serverBinding(provider) }.getOrElse { throw IllegalArgumentException("MRTT: "+it.message) }
             limit=if(grant.contains("workers")) grant.int("workers") else MAX_WORKERS
             config["binding"]=jsonObjectOf("provider" to grant.string("provider"),"url" to grant.string("url"),"grant" to grant.string("grant"),
@@ -245,8 +264,10 @@ class Mrtt:Qwdtt() {
                 val active=bindingGrants(parsed).lastOrNull { it.string("provider")==selected }?.let { validGrant(it,Hosts.displayAddress(host,port)) } ?: false
                 if(secret.isBlank() || !active) return null
                 obj["binding"]=bindingText
+                if(parsed.contains("server_selected")) obj["use_server"]=parsed.bool("server_selected")
                 obj["provider"]=selected
             } else {
+                if (accessJson?.contains("server_selected") == true) obj["use_server"] = accessJson.bool("server_selected")
                 val prov=accessJson?.string("prov").orEmpty()
                 obj["provider"]=if(prov=="vk" || prov=="max") prov else if("max" in values || value("transport")=="max") "max" else "vk"
             }

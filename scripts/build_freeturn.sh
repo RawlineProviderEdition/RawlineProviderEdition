@@ -2,7 +2,7 @@
 set -euo pipefail
 ABI=${1:?Android ABI is required}
 ROOT=$(pwd)
-FREETURN=ece7da66058b07a11b8c945a1aa80c6368ec27ac
+FREETURN=f254ba7ba83985fd30452254fc314df9b096dac9
 GVISOR=v0.0.0-20260906120324-45bde0d1defa
 case "$ABI" in
   arm64-v8a) ARCH=arm64; CLANG=aarch64-linux-android ;;

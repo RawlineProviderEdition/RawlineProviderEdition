@@ -164,7 +164,12 @@ object MrttDeploy {
         val machine = exec(run,ssh,server,"uname -m",30_000,root = false).second.trim()
         val arch = if(uninstall) "" else MrttBundle.arch(machine)
         step(run.id,5,"Загрузка файлов сервера")
-        val bundle = MrttBundle.load()
+        val files = mutableListOf("deploy.sh")
+        if (!uninstall) {
+            files.add("mrtt-server-linux-$arch")
+            if (server["mdttDomain"].isNotEmpty()) files.add("mdtt-server-linux-$arch")
+        }
+        val bundle = MrttBundle.load(*files.toTypedArray())
         currentCoroutineContext().ensureActive()
         // A private folder of the SSH user: SFTP writes there without root, deploy.sh reads it as root.
         val dir = exec(run,ssh,server,"mktemp -d /tmp/mrtt-deploy.XXXXXXXX",30_000,root = false).second.trim()
@@ -216,6 +221,7 @@ object MrttDeploy {
     internal fun environment(server: DeployServer,dir: String): String {
         val dns = listOf(server["dns1"],server["dns2"]).filter { it.isNotBlank() }.joinToString(",").ifEmpty { "1.1.1.1,1.0.0.1" }
         return "env MRTT_UPLOAD_DIR=${DeployProtocol.quote(dir)} MRTT_DNS_SERVERS=${DeployProtocol.quote(dns)} MRTT_DTLS_PORT=${server.port("peerPort")}" +
+            (if(server["manualPorts"]=="true" && server["mrttRawPort"].isNotBlank()) " MRTT_RAW_PORT=${server.port("mrttRawPort")}" else "") +
             " MRTT_ADMIN_PORT=${server.port("adminPort")} MRTT_DOCKER=${if(server["docker"]=="true") "1" else "0"} MRTT_SSH_PORT=${server.port("sshPort")}" +
             " MRTT_DNS_TUNNEL_DOMAIN=${DeployProtocol.quote(server["mdttDomain"])}"
     }

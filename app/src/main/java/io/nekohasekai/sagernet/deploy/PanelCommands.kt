@@ -23,10 +23,10 @@ object PanelCommands {
         Choice("local", "Локальный порт", "Панель слушает только 127.0.0.1 на VPS и открывается из Rawline через SSH. Домен не нужен, порты 80 и 443 остаются свободными. Подписки по ссылке в этом режиме не работают, конфиги копируются из панели вручную. Самый совместимый режим."),
     )
     val protocols = listOf(
-        Protocol("wdtt", "WDTT", 0), Protocol("qwdtt", "qWDTT", 0), Protocol("wdtt-plus", "WDTT Plus", 0),
+        Protocol("wdtt", "WDTT", 0), Protocol("qwdtt", "qWDTT", 0), Protocol("wdtt-plus", "TARVIS (WDTT Plus)", 0),
         Protocol("csqtt-2.1.9", "CSQTT 2.1.9", 0), Protocol("csqtt-2.5.0", "CSQTT 2.5.0", 0),
-        Protocol("csqtt-2.5.3-community", "CSQTT 2.5.3 (community)", 0), Protocol("freeturn", "FreeTurn", 0),
-        Protocol("mrtt", "MRTT", 0), Protocol("olcrtc", "olcRTC", 0),
+        Protocol("csqtt-2.5.3-community", "CSQTTR 2.5.3", 0), Protocol("freeturn", "FreeTurn", 0),
+        Protocol("mrtt", "MRTT 2.4", 0), Protocol("olcrtc", "olcRTC", 0),
         Protocol("dnstt", "DNSTT", 1), Protocol("vaydns", "VayDNS", 1), Protocol("slipstream", "Slipstream", 1),
         Protocol("masterdns", "MasterDNS / StormDNS", 1), Protocol("cottendns", "CottenDNS", 1), Protocol("soar", "Soar", 1),
         Protocol("openflux", "OpenFlux Direct", 2),

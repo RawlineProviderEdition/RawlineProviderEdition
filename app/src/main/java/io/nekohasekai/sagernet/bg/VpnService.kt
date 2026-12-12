@@ -36,7 +36,22 @@ class VpnService : BaseVpnService(),
 
     }
 
-    var conn: ParcelFileDescriptor? = null
+    private val tunnelLock = Any()
+    private var conn: ParcelFileDescriptor? = null
+    private var acceptingTun = false
+    private var pendingTun: ParcelFileDescriptor? = null
+
+    // Keep Android's VPN network until establish() installs the replacement.
+    // The core owns a duplicate descriptor, closed independently during shutdown.
+    fun releasePendingTun() {
+        val old = synchronized(tunnelLock) { pendingTun.also { pendingTun = null } }
+        runCatching { old?.close() }.onFailure { Logs.w("Closing pending TUN failed: $it") }
+    }
+
+    private fun detachTun(): ParcelFileDescriptor? = synchronized(tunnelLock) {
+        acceptingTun = false
+        conn.also { conn = null }
+    }
 
     private var metered = false
 
@@ -52,8 +67,14 @@ class VpnService : BaseVpnService(),
     }
 
     override suspend fun startProcesses() {
+        synchronized(tunnelLock) { acceptingTun = true }
         DataStore.vpnService = this
-        super.startProcesses() // launch proxy instance
+        try {
+            super.startProcesses()
+        } finally {
+            // A custom config without a TUN or a failed start must not leave the old VPN active.
+            releasePendingTun()
+        }
     }
 
     private fun onPackagesAdded(addedPackages: Set<String>) {
@@ -88,8 +109,12 @@ class VpnService : BaseVpnService(),
     }
 
     @Suppress("EXPERIMENTAL_API_USAGE")
-    override suspend fun killProcesses(): Throwable? {
-        val currentConnection = conn
+    override suspend fun killProcesses(keepTun: Boolean): Throwable? {
+        releasePendingTun()
+        val currentConnection = synchronized(tunnelLock) {
+            val current = detachTun()
+            if (keepTun) { pendingTun = current; null } else current
+        }
         var cleanupError: Throwable? = null
         Logs.i(
             "VpnLifecycleTrace stage=tun-close begin " +
@@ -104,10 +129,8 @@ class VpnService : BaseVpnService(),
                     "type=${error.javaClass.name} message=${error.message}"
             )
             cleanupError = error
-        } finally {
-            conn = null
         }
-        super.killProcesses()?.let { error ->
+        super.killProcesses(keepTun)?.let { error ->
             if (cleanupError == null) {
                 cleanupError = error
             } else if (cleanupError !== error) {
@@ -239,9 +262,15 @@ class VpnService : BaseVpnService(),
         updateUnderlyingNetwork(builder)
         metered = DataStore.meteredNetwork
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(metered)
-        val connection = builder.establish() ?: throw NullConnectionException()
-        conn = connection
-        return connection.fd
+        return synchronized(tunnelLock) {
+            check(acceptingTun && data.state.canStop) { "VPN service is stopping" }
+            val connection = builder.establish() ?: throw NullConnectionException()
+            val old = conn
+            conn = connection
+            releasePendingTun()
+            runCatching { old?.close() }.onFailure { Logs.w("Closing replaced TUN failed: $it") }
+            connection.fd
+        }
     }
 
     fun updateUnderlyingNetwork(builder: Builder? = null) {
@@ -258,7 +287,9 @@ class VpnService : BaseVpnService(),
 
     override fun onDestroy() {
         PackageCache.removePackageAddedListener(packageAddedListener)
-        DataStore.vpnService = null
+        releasePendingTun()
+        runCatching { detachTun()?.close() }.onFailure { Logs.w("Closing TUN on destroy failed: $it") }
+        if (DataStore.vpnService === this) DataStore.vpnService = null
         super.onDestroy()
         data.binder.close()
     }

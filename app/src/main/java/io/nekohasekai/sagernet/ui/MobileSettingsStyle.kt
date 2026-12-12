@@ -91,12 +91,13 @@ object MobileSettingsStyle {
             if (view.background != null && styledBackgrounds[view] === view.background && oldKey == preference?.key) return
             if(preference != null) MobileSelector.bind(preference,view)
             val category=preference is PreferenceCategory
+            val note=!category && preference?.isSelectable==false && preference.widgetLayoutResource==0 && preference.icon==null
             val iconFrame=view.findViewById<View>(androidx.preference.R.id.icon_frame)
             iconFrame?.visibility=if(!category && preference?.icon!=null) View.VISIBLE else View.GONE
             // Only change the view here: preference setters notify the adapter while
             // onChildViewAttachedToWindow can still be inside RecyclerView layout.
             val warning=preference?.key == "updateCurrentVersion" || preference?.key == "sharingInstructions" || preference?.key == "vkRelayAutoWarning" || preference?.key == "providerJsonWarning" || preference?.key?.startsWith("providerWarning") == true
-            if(category) {
+            if(category || note) {
                 view.minimumHeight=0
                 view.setPadding(view.paddingLeft,(4*density).toInt(),view.paddingRight,(2*density).toInt())
             } else {
@@ -122,8 +123,8 @@ object MobileSettingsStyle {
                     },android.view.ViewGroup.LayoutParams((40*density).toInt(),(40*density).toInt()))
                 }
             }
-            view.background=if(!category && !warning) MobilePalette.rowShape(root.context) else android.graphics.drawable.GradientDrawable().apply {
-                setColor(if(category || warning) background else surface)
+            view.background=if(!category && !warning && !note) MobilePalette.rowShape(root.context) else android.graphics.drawable.GradientDrawable().apply {
+                setColor(if(note) Color.TRANSPARENT else if(category || warning) background else surface)
                 cornerRadius=MobilePalette.rowDp*density
             }
             // The installed version is set apart from the update actions by a line above it.
@@ -131,7 +132,7 @@ object MobileSettingsStyle {
                 android.graphics.drawable.ColorDrawable(MobilePalette.outline))).apply {
                 setLayerHeight(1,maxOf(1,(density/2).toInt()));setLayerGravity(1,android.view.Gravity.TOP)
             }
-            if(!category && !warning) MobileFeedback.apply(view)
+            if(!category && !warning && !note) MobileFeedback.apply(view)
             styledBackgrounds[view] = view.background
             view.findViewById<android.widget.ImageView>(android.R.id.icon)?.apply {
                 visibility=if(preference?.icon!=null) View.VISIBLE else View.GONE

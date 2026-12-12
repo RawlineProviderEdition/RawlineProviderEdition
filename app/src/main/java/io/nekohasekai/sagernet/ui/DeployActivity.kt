@@ -158,6 +158,6 @@ class DeployActivity : ServerScreenActivity() {
     private fun showConsole() { screen()?.revealConsole() }
     class Screen : DeployEditorFragment()
     companion object {
-        fun title(kind: String) = when(kind) { "csqtt" -> "CSQTT"; "mrtt" -> "MRTT"; "wdttplus" -> "WDTT Plus"; "freeturn" -> "FreeTurn"; "olcrtc" -> "olcRTC"; else -> "qWDTT" }
+        fun title(kind: String) = when(kind) { "csqtt" -> "CSQTT"; "mrtt" -> "MRTT"; "wdttplus" -> "TARVIS (WDTT Plus)"; "freeturn" -> "FreeTurn"; "olcrtc" -> "olcRTC"; else -> "qWDTT" }
     }
 }

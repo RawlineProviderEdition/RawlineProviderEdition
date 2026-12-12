@@ -1807,6 +1807,10 @@
     <string name="provider_routing_proxy_ips">IP через прокси</string>
     <string name="provider_routing_block_sites">Блокируемые домены</string>
     <string name="provider_routing_block_ips">Блокируемые IP</string>
+    <string name="mrtt_auth_max">Авторизация MAX…</string>
+    <string name="mrtt_bind_max">Привязка MAX через MDTT…</string>
+    <string name="mrtt_bind_vk">Привязка VK через MDTT…</string>
+    <string name="mrtt_auth_teams">Подключение к VK Teams…</string>
     <string name="qmobile_vk_authorizing">Авторизация VK…</string>
     <string name="qmobile_vk_captcha">Подтверждение VK…</string>
     <string name="qmobile_vk_waiting">Ожидание VK…</string>

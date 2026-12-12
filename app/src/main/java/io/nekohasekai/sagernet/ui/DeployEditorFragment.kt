@@ -333,6 +333,7 @@ open class DeployEditorFragment : Fragment() {
             if(s["manualPorts"]=="true") {
                 field(access,s,"sshPort","Порт SSH",number=true)
                 row(access) { r -> field(r,s,"peerPort","UDP-порт",number=true,pair=true);field(r,s,"adminPort","Порт API",number=true,pair=true) }
+                field(access,s,"mrttRawPort","UDP-порт RAW (необязательно)",number=true)
                 heading(access,"Приложение подключается к API сервера через SSH.")
             }
             field(access,s,"password","Пароль владельца")

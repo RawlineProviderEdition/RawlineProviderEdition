@@ -12,8 +12,8 @@ import org.junit.Test
 class SelectorNativeMembersTest {
     @Test fun selectorKeepsThePinnedProfileWhenTwoQwdttProfilesShareTheSameSession() {
         val link = "qwdtt://config?peer=192.0.2.1%3A56002&pass=fixture&hashes=demo_hash_123456789"
-        val first = (ProfileImport.parse(link).outbounds.single() as Qwdtt).apply { deviceId = "fixture-device" }
-        val second = (ProfileImport.parse(link + "&workers=4").outbounds.single() as Qwdtt).apply { deviceId = first.deviceId }
+        val first = (ProfileImport.parse(link).outbounds.single() as Qwdtt).apply { turnAccount = app.rawline.mobile.outbound.json.jsonObjectOf("provider" to "vk", "token" to "fixture", "device_id" to "fixture-device"); deviceId = "fixture-device" }
+        val second = (ProfileImport.parse(link + "&workers=4").outbounds.single() as Qwdtt).apply { turnAccount = app.rawline.mobile.outbound.json.jsonObjectOf("provider" to "vk", "token" to "fixture", "device_id" to "fixture-device"); deviceId = first.deviceId }
         assertEquals(first.probeSessionKey(), second.probeSessionKey())
         val members = listOf(SelectorMember(1, first, 0, 0, ""), SelectorMember(2, second, 0, 0, ""))
         val selector = AutoSelector().apply { gids = mutableListOf(5); pinnedID = 2L }
@@ -28,6 +28,7 @@ class SelectorNativeMembersTest {
 
     @Test fun nativeTransportMembersAreNotRejectedByTheCoreCheck() {
         val native = ProfileImport.parse("qwdtt://config?peer=192.0.2.1%3A56002&pass=fixture&hashes=demo_hash_123456789").outbounds.single()
+        (native as Qwdtt).turnAccount = app.rawline.mobile.outbound.json.jsonObjectOf("provider" to "vk", "token" to "fixture", "device_id" to "fixture-device")
         val members = listOf(SelectorMember(1, native, 0, 0, ""))
         val selector = AutoSelector().apply { gids = mutableListOf(5) }
         // A core check that turns away anything it cannot build alone, as the real one does with a native transport.

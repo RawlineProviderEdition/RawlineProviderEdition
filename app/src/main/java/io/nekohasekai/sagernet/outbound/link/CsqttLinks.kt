@@ -15,6 +15,7 @@ data class CsqttLink(
     val hashes: List<String> = emptyList(),
     val vkAccessToken: String = "",
     val name: String = "",
+    val version: String = "2.5.0",
 )
 
 private const val CSQTT_CIPHER_KEY_SEED = "csqtt-chiper-key"
@@ -129,7 +130,7 @@ private fun parseCsqttV2(uri: java.net.URI): CsqttLink? {
     if (parameters.containsKey("token") && vkAccessToken.isEmpty()) return null
     if (hashes.isNotEmpty() && vkAccessToken.isNotEmpty()) return null
     val name = parameters["name"]?.let(::decodeQueryComponent).orEmpty()
-    return CsqttLink(host, port, password, hashes, vkAccessToken, name)
+    return CsqttLink(host, port, password, hashes, vkAccessToken, name, parameters["csqtt_version"]?.let(::decodeQueryComponent) ?: "2.5.0")
 }
 
 private fun parseRawQuery(rawQuery: String): Map<String, String>? {
@@ -229,9 +230,11 @@ fun formatCsqttLink(
     hashes: List<String> = emptyList(),
     token: String = "",
     name: String = "",
+    version: String = "2.5.0",
 ): String {
     fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     val queryParts = mutableListOf("v=2", "host=${encode(host)}", "peer=$peer", "password=${encode(password)}")
+    if(version!="2.5.0") queryParts.add("csqtt_version=${encode(version)}")
     if(name.isNotEmpty()) queryParts.add("name=${encode(name)}")
     if (hashes.isNotEmpty()) {
         queryParts.add("hashes=" + hashes.joinToString("+") { encode(it) })

@@ -14,11 +14,13 @@ cp carriers/olcrtc/*.go "$SOURCE/cmd/rawline-olcrtc/"
 (cd "$SOURCE"; OLCRTC_TEST_ALLOW_PRIVATE_TARGETS=1 go test -tags olcrtc_testhooks -count=1 ./cmd/rawline-olcrtc)
 
 TOOLS="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-for ABI in arm64-v8a armeabi-v7a x86_64; do
+if (( $# == 0 )); then set -- arm64-v8a armeabi-v7a x86_64; fi
+for ABI in "$@"; do
   case "$ABI" in
     arm64-v8a) ARCH=arm64; CLANG=aarch64-linux-android ;;
     armeabi-v7a) ARCH=arm; CLANG=armv7a-linux-androideabi ;;
     x86_64) ARCH=amd64; CLANG=x86_64-linux-android ;;
+    *) echo "Unsupported ABI $ABI" >&2; exit 2 ;;
   esac
   OUT="$ROOT/deployment/olcrtc/$ABI"
   mkdir -p "$OUT"

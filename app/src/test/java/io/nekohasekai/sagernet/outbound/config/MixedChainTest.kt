@@ -4,6 +4,7 @@ import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.types.Chain
+import app.rawline.mobile.outbound.types.Http
 import app.rawline.mobile.outbound.types.Vmess
 import app.rawline.mobile.outbound.types.XrayVless
 import org.junit.Assert.*
@@ -28,6 +29,26 @@ class MixedChainTest {
         assertEquals("vless",xrayEntry.string("protocol"))
         assertEquals(entry.server,xrayEntry.obj("settings").string("address"))
         assertEquals(bridge.int("server_port"),(xray.array("inbounds")[0] as JsonObject).int("port"))
+    }
+
+    @Test fun groupHttpFrontIsUsedForBothVlessTransports() {
+        val front = Http().apply { server = "192.0.2.3"; serverPort = 8080 }
+        for (transport in listOf("tcp", "xhttp")) {
+            val exit = XrayVless()
+            assertTrue(exit.parseFromLink("vless://00000000-0000-0000-0000-000000000002@192.0.2.2:443?type=$transport&encryption=none"))
+            val profiles = mapOf<Long, Outbound>(1L to exit, 2L to front)
+            val result = ConfigGenerator(ProfileProvider { profiles[it] }, GeneratorSettings()).build(1L, frontProxyId = 2L)
+            assertNull(result.error)
+            val xray = JsonInput.parseObject(result.xrayConfig!!)
+            val proxy = xray.array("outbounds").filterIsInstance<JsonObject>().first { it.string("tag") == "proxy" }
+            assertTrue(proxy.obj("streamSettings").obj("sockopt").string("dialerProxy").isNotEmpty())
+            val core = JsonInput.parseObject(result.coreConfig)
+            val http = core.array("outbounds").filterIsInstance<JsonObject>().single { it.string("server") == front.server }
+            assertEquals("http", http.string("type"))
+            assertTrue(core.obj("route").array("rules").filterIsInstance<JsonObject>().any {
+                it.string("outbound") == http.string("tag")
+            })
+        }
     }
 
     @Test fun singBoxEntryIsReachedByTheXrayExitThroughAnAuthenticatedBridge() {

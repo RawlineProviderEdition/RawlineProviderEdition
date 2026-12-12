@@ -18,7 +18,6 @@ import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.R
 import app.rawline.mobile.deploy.DeployStore
 import app.rawline.mobile.deploy.WdttPlusAdmin
-import app.rawline.mobile.outbound.types.VkCallHash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -178,35 +177,8 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
         sheet.setContentView(ScrollView(MobilePalette.scrollContext(this)).apply { addView(body) }); sheet.show()
     }
 
-    private fun hashFields(body: LinearLayout, initial: List<String>): () -> List<String> {
-        body.addView(ui.text("VK хеши", 14f, MobilePalette.muted).apply { setPadding(0, ui.dp(14), 0, 0) })
-        val box = ui.column()
-        fun add(value: String) {
-            if (box.childCount >= 4) return
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val field = ui.input("VK хеш или ссылка на звонок", value)
-            row.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(ui.iconButton(R.drawable.ic_navigation_close, "Убрать хеш") { if (box.childCount > 1) box.removeView(row) else field.setText("") },
-                LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
-            box.addView(row)
-        }
-        initial.ifEmpty { listOf("") }.forEach(::add)
-        body.addView(box)
-        body.addView(LinearLayout(this).apply { addView(ui.textButton("+ Добавить хеш") { add("") }) })
-        ui.createdCallsButton(body, 4) { picked ->
-            val fields = (0 until box.childCount).map { (box.getChildAt(it) as LinearLayout).getChildAt(0) as EditText }
-            for (hash in picked.filter { hash -> fields.none { VkCallHash.strip(it.text.toString()) == hash } }) {
-                val empty = (0 until box.childCount).map { (box.getChildAt(it) as LinearLayout).getChildAt(0) as EditText }.firstOrNull { it.text.isBlank() }
-                if (empty != null) empty.setText(hash) else add(hash)
-            }
-        }
-        return { (0 until box.childCount).mapNotNull { ((box.getChildAt(it) as LinearLayout).getChildAt(0) as EditText).text.toString().let(VkCallHash::strip).takeIf(String::isNotEmpty) }.distinct() }
-    }
-
-    /** As in WDTT Plus: a name, VK hashes (may be empty), a term in days and an optional own password. */
     private fun createForm() = sheet("Новый клиент") { body, sheet ->
         val label = ui.field(body, "Имя (кому выдан)")
-        val hashes = hashFields(body, emptyList())
         val days = ui.field(body, "Дней (0 — бессрочно)", "30", number = true)
         val password = ui.field(body, "Пароль (пусто — сгенерировать)")
         body.addView(ui.gap(12))
@@ -215,7 +187,7 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
             val own = password.text.toString().trim()
             if (own.isNotEmpty() && own.length !in 8..64) return@button Toast.makeText(this, "Пароль: от 8 до 64 символов", Toast.LENGTH_SHORT).show()
             sheet.dismiss()
-            request(null, { admin.create(label.text.toString().trim(), hashes(), count, own) }) { refresh() }
+            request(null, { admin.create(label.text.toString().trim(), emptyList(), count, own) }) { refresh() }
         })
     }
 
@@ -235,17 +207,18 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
         })
         if (access.deviceId.isNotBlank()) {
             body.addView(ui.text("Устройство", 14f, MobilePalette.muted).apply { setPadding(0, ui.dp(16), 0, ui.dp(4)) })
-            body.addView(ui.text(listOf(access.deviceName, access.deviceIp).filter(String::isNotBlank).joinToString(" · ").ifBlank { access.deviceId }, 14f))
-            body.addView(ui.button("Отвязать устройство") { sheet.dismiss(); request(access.password, { admin.action("unbind", access.password) }) { refresh() } })
+            val name = listOf(access.deviceName, access.deviceIp).filter(String::isNotBlank).joinToString(" · ")
+            body.addView(ui.deviceRow(access.deviceId, name) {
+                sheet.dismiss(); request(access.password, { admin.action("unbind", access.password) }) { refresh() }
+            })
         }
         body.addView(ui.section("Изменить"))
         val label = ui.field(body, "Имя", access.label)
-        val hashes = hashFields(body, access.hashes)
         val days = ui.field(body, "Новый срок в днях (пусто — без изменений)", "", number = true)
         val password = ui.field(body, "Новый пароль (пусто — без изменений)")
         body.addView(ui.gap(12))
         body.addView(ui.button("Сохранить", primary = true) {
-            val newLabel = label.text.toString().trim(); val newHashes = hashes()
+            val newLabel = label.text.toString().trim()
             val newDays = days.text.toString().takeIf(String::isNotBlank)?.toIntOrNull()
             val newPassword = password.text.toString().trim()
             if (days.text.isNotBlank() && (newDays == null || newDays !in 0..365)) return@button Toast.makeText(this, "Дней: от 0 до 365", Toast.LENGTH_SHORT).show()
@@ -253,7 +226,6 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
             sheet.dismiss()
             request(access.password, {
                 if (newLabel != access.label) admin.setLabel(access.password, newLabel)
-                if (newHashes != access.hashes) admin.setHash(access.password, newHashes)
                 newDays?.let { admin.setExpiry(access.password, it) }
                 if (newPassword.isNotEmpty()) admin.setPassword(access.password, newPassword)
             }) { refresh() }

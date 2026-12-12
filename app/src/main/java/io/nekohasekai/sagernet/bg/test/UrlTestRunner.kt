@@ -53,6 +53,12 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     private val relayTimeoutMs = DataStore.relayTestTimeoutMs.toLong()
 
     private suspend fun runRelay(profile: ProxyEntity) {
+        // MRTT has its own startup deadline (including account and MDTT negotiation).
+        // Apply the HTTP timeout only inside measure(), after CarrierPool reports ready.
+        if (profile.type=="mrtt") {
+            super.run(listOf(profile))
+            return
+        }
         val completed = withTimeoutOrNull(relayTimeoutMs) {
             super.run(listOf(profile))
             true
@@ -62,7 +68,7 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
 
     override suspend fun measure(probe: TestProbe, batch: List<ProxyEntity>, emit: (ProbeResult) -> Unit) {
         val accepting = AtomicBoolean(true)
-        val timeout = session.options.timeoutMs
+        val timeout = if (probe.carrierPlans.isNotEmpty()) relayTimeoutMs.toInt() else session.options.timeoutMs
         try {
             awaitScopedUrlProbe(urlProbeBudgetMs(probe.profileIds.size, session.options.concurrency, timeout)) { done ->
                 startScoped(probe, batch, { if (accepting.get()) emit(it) }, done)
@@ -126,7 +132,8 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
             session.reportCurrentUrl(ProbeResult(0L, error = ERROR_NOT_RUNNING))
             return
         }
-        val nativeCurrent=ProfileManager.getProfile(running.profileId)?.type in NATIVE_TYPES
+        val currentType=ProfileManager.getProfile(running.profileId)?.type
+        val nativeCurrent=currentType in NATIVE_TYPES
         val request = TestRequest().apply {
             testCurrent = true
             url = session.options.url
@@ -156,7 +163,7 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
                     AutoCloseable { task.cancel() }
                 }
             }
-            if (nativeCurrent) {
+            if (nativeCurrent && currentType!="mrtt") {
                 val completed = withTimeoutOrNull(relayTimeoutMs) { measureCurrent(); true }
                 if (completed == null) result.set(ProbeResult(running.profileId, error = "Relay test timed out"))
             } else measureCurrent()

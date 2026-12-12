@@ -318,7 +318,15 @@ abstract class ProfileSettingsActivity<T : Outbound>(
             return
         }
         val outbound = ensureEditingOutbound()
-        outbound.serialize()
+        try {
+            outbound.serialize()
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, e.message ?: getString(R.string.raw_json_invalid), Toast.LENGTH_LONG).show()
+            return
+        } catch (e: IllegalStateException) {
+            Toast.makeText(this, e.message ?: getString(R.string.raw_json_invalid), Toast.LENGTH_LONG).show()
+            return
+        }
         val text = ProfileJson.text(outbound)
         DataStore.profileCacheStore.putString(KEY_RAW_JSON, text)
         rawJsonSynced = text

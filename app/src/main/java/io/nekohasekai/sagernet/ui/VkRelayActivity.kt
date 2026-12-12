@@ -109,15 +109,19 @@ class VkRelayActivity : ThemedActivity() {
                         retryingLogin=false
                         if(url != null && runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(url)) }.getOrDefault(false))
                         { view.evaluateJavascript(VkRelayLogin.errorWatcher,null);view.evaluateJavascript(VkRelayLogin.hideHeader,null) }
-                        if(!completedLogin && !VkRelayLogin.awaitingLogin(url.orEmpty()) && cookies().values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').trim().length >= 8 } }) {
+                        if(!completedLogin && url != null && runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(url)) }.getOrDefault(false) && !VkRelayLogin.awaitingLogin(url.orEmpty()) && cookies().values.any { value -> value.split(';').any { it.trim().startsWith("remixsid=") && it.substringAfter('=').trim().length >= 8 } }) {
                             completedLogin=true
                             CookieManager.getInstance().flush()
                             val sessionCookies=cookies()
                             val userAgent=view.settings.userAgentString
                             lifecycleScope.launch {
-                                val result=withContext(Dispatchers.IO) { runCatching { app.rawline.mobile.bg.carrier.AccountLab.vk(slot).linkSession(sessionCookies,userAgent) } }
-                                if(result.isSuccess) { Toast.makeText(this@VkRelayActivity,"Аккаунт VK привязан",Toast.LENGTH_SHORT).show();finish() }
-                                else { completedLogin=false;Toast.makeText(this@VkRelayActivity,"Не удалось сохранить сессию VK",Toast.LENGTH_LONG).show() }
+                                val result=withContext(Dispatchers.IO) { runCatching { app.rawline.mobile.bg.carrier.AccountLab.vk(slot).verifyAndLink(sessionCookies,userAgent) } }
+                                if(result.getOrNull() == "") { Toast.makeText(this@VkRelayActivity,"Аккаунт VK привязан",Toast.LENGTH_SHORT).show();finish() }
+                                else {
+                                    completedLogin=false
+                                    Toast.makeText(this@VkRelayActivity,result.getOrNull() ?: "VK не подтвердил вход. Проверьте сеть и повторите авторизацию.",Toast.LENGTH_LONG).show()
+                                    if (result.isSuccess) finish()
+                                }
                             }
                         }
                     }

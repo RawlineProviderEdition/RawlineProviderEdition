@@ -62,6 +62,11 @@ class NativeWarpChainTest {
             route.array("rule_set").filterIsInstance<JsonObject>().single().obj("http_client").string("detour")
 
         val masque = settings.copy(warpMode = "masque", adblockEnable = true)
+        fun direct(config: GeneratorSettings) = buildRoute(config).array("rule_set")
+            .filterIsInstance<JsonObject>().single().bool("rawline_direct_first")
+        assertFalse(direct(masque))
+        for (mirror in 0..5) assertTrue(direct(masque.copy(directPublicRuleSets = true, rulesetMirror = mirror)))
+        assertFalse(direct(masque.copy(directPublicRuleSets = true, deferRuleSets = true)))
         val route = buildRoute(masque)
         assertEquals("proxy", route.string("final"))
         assertEquals("warp-bypass", detour(route))
@@ -82,6 +87,7 @@ class NativeWarpChainTest {
         )
         for(link in links) for(mode in listOf("wireguard","masque")) {
             val profile=ProfileImport.parse(link).outbounds.single()
+            if (profile is app.rawline.mobile.outbound.types.Qwdtt) profile.turnAccount = app.rawline.mobile.outbound.json.jsonObjectOf("provider" to "vk", "token" to "fixture", "device_id" to "fixture-device")
             checkBridge(profile,settings.copy(warpMode=mode,warpMasqueHttpMode=2))
         }
     }

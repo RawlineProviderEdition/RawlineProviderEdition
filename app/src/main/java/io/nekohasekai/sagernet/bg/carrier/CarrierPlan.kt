@@ -28,7 +28,8 @@ class CarrierPlan private constructor(
          */
         fun qwdtt(profileId:Long, profile:NativeCarrier, withAccount:Boolean=true, interactive:Boolean=true):CarrierPlan {
             val identity=(profile as app.rawline.mobile.outbound.Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
-            val key=java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+            val selection=if(withAccount) AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,(profile as? Qwdtt)?.password.orEmpty()) else "validation"
+            val key=java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
             CarrierPool.activePlan(key)?.let { return it }
             val runtimeProfile = if(withAccount) withLabAccount(profile, interactive) else forValidation(profile)
             val loopback=InetAddress.getByName("127.0.0.1")
@@ -36,7 +37,7 @@ class CarrierPlan private constructor(
             return ServerSocket(0,1,loopback).use { tcp -> DatagramSocket(0,loopback).use { udp ->
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,profile.isTcpOnlyBridge,credentials,
                     runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
-                        if(profile is Qwdtt && profile.type=="qwdtt" && profile.hashSource=="auto" && !it.contains("turn_account")) it["vk_auth"]="account"
+                        if(profile is Qwdtt && profile.type=="qwdtt" && !it.contains("vk_auth") && profile.hashSource=="auto" && !it.contains("turn_account")) it["vk_auth"]="account"
                     }.toCompact())
             } }
         }
@@ -46,30 +47,24 @@ class CarrierPlan private constructor(
 
         /**
          * The launch's own account, as the desktop's RelayTurnAccount gives it: MRTT the server's binding or a lab account,
-         * FreeTurn the VK token of a lab account, the qWDTT family the chosen lab account or, in the hash mode, its hashes.
+         * FreeTurn the VK token of a lab account, the qWDTT family the chosen lab account or explicit VK Teams.
          */
         internal fun withLabAccount(profile: NativeCarrier, interactive: Boolean): NativeCarrier = when {
-            profile is Mrtt -> if(profile.useServer && profile.hasServerBinding()) profile
-                else (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive) }
+            profile is Mrtt -> if(profile.provider=="teams" || (profile.useServer && profile.hasServerBinding())) profile
+                else (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password) }
             profile is Freeturn -> {
                 if(profile.provider == "direct") profile
                 else {
                     val token = AccountLab.turnAccount("freeturn", profile.server, profile.serverPort, "vk", interactive)?.string("token").orEmpty()
-                    val hashes = AccountLab.hashAccount()
-                    val base = if(profile.hashSource == "auto")
-                        profile.withCalls(hashes.selectedHashes(hashes.selectionKey(profile.type, profile.server, profile.serverPort)).ifEmpty { hashes.hashes(1, interactive) })
-                        else copyOf(profile)
-                    base.also { it.vkToken = token }
+                    copyOf(profile).also { it.vkToken = token }
                 }
             }
+            profile is Qwdtt && profile.type in listOf("qwdtt","wdttplus") && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,(profile as? Qwdtt)?.password.orEmpty())=="teams" ->
+                copyOf(profile).also { it.teams=true }
             profile is Qwdtt -> {
-                val account = AccountLab.turnAccount(profile.type, profile.server, profile.serverPort, "vk", interactive)
+                val account = profile.turnAccount ?: AccountLab.turnAccount(profile.type, profile.server, profile.serverPort, "vk", interactive, profile.password)
                 when {
-                    account == null -> {
-                        val hashes = AccountLab.hashAccount()
-                        NativeHashPolicy.runtimeProfile(profile, hashes.selectedHashes(hashes.selectionKey(profile.type, profile.server, profile.serverPort)),
-                            { hashes.hashes(it, interactive) }) { hashes.tokenForCalls(interactive) }
-                    }
+                    account == null -> error("Привяжите аккаунт VK в лаборатории аккаунтов")
                     // CSQTT joins with an account through its own Auto JS: the account's token.
                     profile is Csqtt -> (copyOf(profile) as Csqtt).also { it.hashSource = "auto_js"; it.vkAnonPath = "auto_js"; it.vkAccessToken = account.string("token") }
                     else -> copyOf(profile).also { it.turnAccount = account }
@@ -82,7 +77,8 @@ class CarrierPlan private constructor(
         internal fun forValidation(profile: NativeCarrier): NativeCarrier = when {
             profile is Mrtt -> (copyOf(profile) as Mrtt).also { it.turnAccount = jsonObjectOf("provider" to profile.provider, "token" to "validation") }
             profile is Freeturn -> copyOf(profile).also { it.vkToken = "validation" }
-            profile is Qwdtt && profile.hashSource == "manual" && profile.hashes.isEmpty() && profile !is Csqtt ->
+            profile is Csqtt -> (copyOf(profile) as Csqtt).also { it.hashSource="auto_js"; it.vkAnonPath="auto_js"; it.vkAccessToken="validation" }
+            profile is Qwdtt ->
                 copyOf(profile).also { it.turnAccount = jsonObjectOf("provider" to "vk", "token" to "validation") }
             else -> profile
         }

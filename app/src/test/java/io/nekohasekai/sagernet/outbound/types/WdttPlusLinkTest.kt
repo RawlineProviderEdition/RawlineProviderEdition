@@ -30,7 +30,7 @@ class WdttPlusLinkTest {
     @Test fun connectLinksBecomeWdttPlusProfiles() {
         val result = ProfileImport.parse("wdtt://connect?v=1&host=192.0.2.5&dtls=56000&wg=56001&local=9000&password=p%40ss&hashes=$hash&name=Home&max_workers=36")
         val profile = result.outbounds.single() as WdttPlus
-        assertEquals("WDTT Plus", profile.displayType())
+        assertEquals("TARVIS (WDTT Plus)", profile.displayType())
         assertEquals("192.0.2.5", profile.server)
         assertEquals(56000, profile.serverPort)
         assertEquals("p@ss", profile.password)
