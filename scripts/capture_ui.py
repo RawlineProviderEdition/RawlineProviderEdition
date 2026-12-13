@@ -95,7 +95,13 @@ if api >= 33:
     shell('pm', 'grant', packages[0], 'android.permission.POST_NOTIFICATIONS')
 shell('dumpsys', 'deviceidle', 'whitelist', '+' + packages[0])
 shell('am', 'force-stop', packages[0])
-shell('logcat', '-c')
+# Oreo's logd can refuse to clear the busy main buffer during boot.
+# Keep the crash buffer intact and check only new crash records.
+initial_crashes = shell('logcat', '-b', 'crash', '-d')
+for attempt in range(3):
+    if subprocess.call([adb, 'shell', 'logcat', '-b', 'main', '-c']) == 0:
+        break
+    time.sleep(1)
 time.sleep(3)
 shell('am', 'start', '-n', activity)
 time.sleep(8)
@@ -235,7 +241,7 @@ if api <= 27:
         tap_text('Demo subscription')
         assert 'Subscription-Finland' in scroll_to_text('Subscription-Finland')
     capture('07-nougat-group-switch')
-    assert 'FATAL EXCEPTION' not in subprocess.check_output([adb, 'logcat', '-b', 'crash', '-d'], text=True)
+    assert 'FATAL EXCEPTION' not in shell('logcat', '-b', 'crash', '-d').removeprefix(initial_crashes)
     print(f'PASS: API {api} subscription switching')
     raise SystemExit(0)
 
