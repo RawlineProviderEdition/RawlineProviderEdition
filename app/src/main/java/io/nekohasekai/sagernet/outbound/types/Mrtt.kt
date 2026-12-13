@@ -17,6 +17,8 @@ import javax.crypto.spec.SecretKeySpec
  * binding over MDTT). Links and modes follow the MRTT app (LegacyMrttLink, TurnBindings, TunnelManager) and the
  * desktop's mrtt.cpp. A link imports with no account; one with server access uses the server's account.
  */
+internal class MrttConfigError(reason: String) : IllegalArgumentException("MRTT: $reason")
+
 class Mrtt:Qwdtt() {
     override val carrierKind get() = app.rawline.mobile.bg.carrier.CarrierKind.MRTT
     /** vk or max: whose call gives TURN. */
@@ -127,16 +129,20 @@ class Mrtt:Qwdtt() {
             grant=jsonObjectOf("provider" to wanted,"peer" to peer,"url" to "https://${Hosts.displayAddress(server,apiPort)}/api/turn-binding",
                 "grant" to bindingGrant(wanted,password),"workers" to MAX_WORKERS,"pin" to access.string("pin"),"dns" to access.string("dns"),"dk" to access.string("dk"))
         }
-        check(validGrant(grant,peer)) { "У привязки другой адрес или порт подключения." }
-        check(grant.string("dns").isNotEmpty() && grant.string("dk").isNotEmpty()) {
-            "Серверная привязка работает через MDTT. Попросите у владельца сервера новую ссылку на конфиг."
+        check(grant.string("peer") == peer) { "У привязки другой адрес или порт подключения." }
+        check(grant.string("dns").isEmpty() == grant.string("dk").isEmpty()) {
+            "Неполные параметры MDTT. Обновите ссылку профиля."
         }
+        check(grant.string("pin").isNotEmpty()) { "В ссылке нет отпечатка сертификата сервера. Обновите ссылку профиля." }
+        check(validGrant(grant,peer)) { "Некорректные данные серверной привязки. Обновите ссылку профиля." }
         return grant
     }
 
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials):JsonObject {
-        require(server.isNotBlank() && serverPort in 1..65535)
-        require(validPassword(password)) { "MRTT: пароль без пробелов и «|», не длиннее 128 байт" }
+        if (server.isBlank() || serverPort !in 1..65535) throw MrttConfigError("Проверьте адрес и порт сервера.")
+        // Owner password creation has stricter rules than imported tunnel credentials.
+        if (password.isBlank() || password.toByteArray().size > 256 || password.any { it == '|' || it.isISOControl() })
+            throw MrttConfigError("Проверьте пароль профиля. Допускается до 256 байт.")
         val config=jsonObjectOf("peer" to Hosts.displayAddress(server,serverPort),"password" to password,"device_id" to deviceId,
             "turn_transport" to turnTransport,"native_srtp" to srtpMode,"custom_turn_ips" to customTurnIps,"diag_key" to diagKey,
             "network_dns" to JsonArray.of(*DnsTunnel.systemResolvers().toTypedArray()),
@@ -145,11 +151,13 @@ class Mrtt:Qwdtt() {
         var limit=MAX_WORKERS
         if(provider=="teams") config["teams"]=true
         else if(useServer && hasServerBinding()) {
-            val grant=runCatching { serverBinding(provider) }.getOrElse { throw IllegalArgumentException("MRTT: "+it.message) }
+            val grant=try { serverBinding(provider) } catch (e: IllegalStateException) {
+                throw MrttConfigError(e.message ?: "Проверьте серверную привязку.")
+            }
             limit=if(grant.contains("workers")) grant.int("workers") else MAX_WORKERS
             config["binding"]=jsonObjectOf("provider" to grant.string("provider"),"url" to grant.string("url"),"grant" to grant.string("grant"),
                 "pin" to grant.string("pin"),"dns" to grant.string("dns"),"dk" to grant.string("dk"))
-        } else config["turn_account"]=turnAccount ?: throw IllegalArgumentException("MRTT: привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов")
+        } else config["turn_account"]=turnAccount ?: throw MrttConfigError("Привяжите аккаунт VK или MAX в лаборатории аккаунтов.")
         config["workers"]=workers.coerceIn(1,limit.coerceIn(1,MAX_WORKERS))
         return config
     }

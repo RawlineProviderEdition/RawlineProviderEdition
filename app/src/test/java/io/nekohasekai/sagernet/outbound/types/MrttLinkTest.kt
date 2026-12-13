@@ -44,11 +44,35 @@ class MrttLinkTest {
         }
     }
 
-    @Test fun missingMdttDoesNotRedirectServerAccountToPersonalLogin() {
-        val sa=jsonObjectOf("pin" to pin,"prov" to "vk","server_selected" to true).toCompact()
-        val profile=Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=vpn.example.org&peer=46000&password=p&sa="+encode(sa)))) }
-        assertTrue(profile.useServer && profile.hasServerBinding())
-        assertTrue(runCatching { profile.serverBinding("vk") }.exceptionOrNull()?.message?.contains("MDTT")==true)
+    @Test fun panelWithoutMdttUsesPinnedHttpsForLaunchAndProbe() {
+        for(service in listOf("vk","max")) {
+            val sa=jsonObjectOf("pin" to pin,"prov" to service,"server_selected" to true).toCompact()
+            val uri=link("connect?v=2&host=vpn.example.org&peer=46000&password="+"p".repeat(150)+"&sa="+encode(sa))
+            val profile=ProfileImport.parse(Mrtt.encodeSubscription("S",listOf("Home" to uri))).outbounds.single() as Mrtt
+            val copy=Mrtt().apply { assertTrue(parseFromJson(profile.exportToJson())) }
+            assertTrue(copy.useServer && copy.hasServerBinding())
+            val cfg=copy.privateConfig(1080,1081,CarrierBridgeCredentials.fresh())
+            val probe=JsonInput.parseObject(NativeSessionPolicy.probeConfig(CarrierKind.MRTT,cfg.toCompact(),false))
+            for (config in listOf(cfg,probe)) {
+                assertFalse(config.contains("turn_account"))
+                val grant=config["binding"] as app.rawline.mobile.outbound.json.JsonObject
+                assertEquals(pin,grant.string("pin"))
+                assertEquals(service,grant.string("provider"))
+                assertEquals("https://vpn.example.org:56002/api/turn-binding",grant.string("url"))
+                assertEquals("",grant.string("dns"))
+                assertEquals("",grant.string("dk"))
+            }
+        }
+    }
+
+    @Test fun partialMdttOrMissingPinNeverFallsBackToPersonalLogin() {
+        for (pair in listOf("m.example.org" to "", "" to key, "" to "")) {
+            val sa=jsonObjectOf("pin" to (if(pair==("" to "")) "" else pin),"dns" to pair.first,"dk" to pair.second,"server_selected" to true).toCompact()
+            val profile=Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=vpn.example.org&peer=46000&password=private&sa="+encode(sa)))) }
+            val err=runCatching { profile.privateConfig(1080,1081,CarrierBridgeCredentials.fresh()) }.exceptionOrNull()
+            assertTrue(err is MrttConfigError)
+            assertFalse(err?.message.orEmpty().contains("private"))
+        }
     }
 
     @Test fun aLinkWithoutMdttRunsOnTheClientsOwnAccount() {
@@ -166,13 +190,13 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v2.5.1/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v2.5.2/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
         assertEquals("abc", files.getValue("deploy.sh").toString(Charsets.UTF_8))
         val next = header.clone()
-        "mrtt-server-v2.5.1/second.sh".toByteArray().copyInto(next)
+        "mrtt-server-v2.5.2/second.sh".toByteArray().copyInto(next)
         val data = header + ByteArray(512) + next + "xyz".toByteArray().copyOf(512)
         val chosen = MrttBundle.untar(data.inputStream(), setOf("second.sh"))
         assertEquals(setOf("second.sh"), chosen.keys)

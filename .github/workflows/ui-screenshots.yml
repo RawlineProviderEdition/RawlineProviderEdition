@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 25, 27]
+        api: [35, 25, 26, 27]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -43,8 +43,10 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          yes | "$SDK/sdkmanager" 'system-images;android-${{ matrix.api }};google_apis;x86_64' 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/google_apis/x86_64"
-          "$SDK/avdmanager" create avd -n rawline-preview -k 'system-images;android-${{ matrix.api }};google_apis;x86_64' --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
+          IMAGE=google_apis
+          if [[ "${{ matrix.api }}" == 27 ]]; then IMAGE=default; fi
+          yes | "$SDK/sdkmanager" "system-images;android-${{ matrix.api }};$IMAGE;x86_64" 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/$IMAGE/x86_64"
+          "$SDK/avdmanager" create avd -n rawline-preview -k "system-images;android-${{ matrix.api }};$IMAGE;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
           test -f "$ANDROID_AVD_HOME/rawline-preview.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx rawline-preview
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
@@ -113,7 +115,7 @@ jobs:
         if: always()
         run: |
           mkdir -p ui-screenshots
-          "$ANDROID_HOME/platform-tools/adb" logcat -d > ui-screenshots/emulator-final-logcat.txt
+          timeout 20 "$ANDROID_HOME/platform-tools/adb" logcat -d > ui-screenshots/emulator-final-logcat.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:

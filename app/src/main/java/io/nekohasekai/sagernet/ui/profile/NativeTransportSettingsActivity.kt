@@ -328,7 +328,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "MIN_UPLOAD_MTU" to "MTU отправки: минимум", "MAX_UPLOAD_MTU" to "MTU отправки: максимум",
             "MIN_DOWNLOAD_MTU" to "MTU приёма: минимум", "MAX_DOWNLOAD_MTU" to "MTU приёма: максимум",
             "mask" to "Маска трафика", "polymorphic" to "Полиморфная маска на основе выбранной", "adaptive_level" to "Уровень адаптации",
-            "use_server" to "Аккаунт сервера (MDTT)", "mtu" to "MTU")
+            "use_server" to "Аккаунт сервера", "mtu" to "MTU")
         val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
             "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max","ktalk"),
@@ -439,7 +439,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 for (i in 5..6) editors["hash_$i"]?.isVisible = !automatic && legacy && qwdttEngine
             }
             if(editingOutbound.type=="mrtt") {
-                // The server's account only where the link carries a server binding (MDTT).
+                // The server's account only where the link carries a server binding (MDTT or pinned HTTPS).
                 val teams=DataStore.profileCacheStore.getString(cache("provider"))=="teams"
                 val canUseServer=!teams && (editingOutbound as app.rawline.mobile.outbound.types.Mrtt).hasServerBinding()
                 accountPick.isVisible=!teams && !(canUseServer && DataStore.profileCacheStore.getString(cache("use_server")).toBoolean())

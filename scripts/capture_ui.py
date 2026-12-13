@@ -223,6 +223,10 @@ tap_text('Demo subscription')
 assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
 
 if api <= 27:
+    # Reproduce group switching with a non-empty app log in the debug emulator.
+    if api in (26, 27) and subprocess.call([adb, 'shell', 'run-as', packages[0], 'id']) == 0:
+        subprocess.run([adb, 'shell', 'run-as', packages[0], 'sh', '-c', shlex.quote('cat >> files/core.log')],
+                       input='UI test: switching groups\n' * 4096, text=True, check=True, timeout=20)
     for _ in range(3):
         tap_text('Demo subscription', first=True)
         tap_text('Server list')
@@ -232,7 +236,7 @@ if api <= 27:
         assert 'Subscription-Finland' in scroll_to_text('Subscription-Finland')
     capture('07-nougat-group-switch')
     assert 'FATAL EXCEPTION' not in subprocess.check_output([adb, 'logcat', '-b', 'crash', '-d'], text=True)
-    print('PASS: Android 7.1 subscription switching')
+    print(f'PASS: API {api} subscription switching')
     raise SystemExit(0)
 
 def profile_bounds(label, tile=False):
