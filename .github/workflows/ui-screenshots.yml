@@ -113,9 +113,18 @@ jobs:
         run: python3 scripts/smoke_vpn.py
       - name: Save emulator diagnostics
         if: always()
+        timeout-minutes: 1
         run: |
           mkdir -p ui-screenshots
-          timeout 20 "$ANDROID_HOME/platform-tools/adb" logcat -d > ui-screenshots/emulator-final-logcat.txt
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for attempt in 1 2 3; do
+            if "$adb" logcat -b main -b system -b crash -d -t 10000 > ui-screenshots/emulator-final-logcat.txt &&
+               test -s ui-screenshots/emulator-final-logcat.txt; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
