@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.getSystemService
 import androidx.core.view.isVisible
+import com.google.zxing.DecodeHintType
 import com.google.zxing.Result
 import com.king.zxing.CameraScan
 import com.king.zxing.DecodeConfig
@@ -103,7 +104,7 @@ class ScannerActivity : ThemedActivity(),
         for (side in DECODE_SIDES) {
             val (bitmap, scaled) = loadBitmap(uri, side) ?: return null
             val text = try {
-                CodeUtils.parseCodeResult(bitmap, DecodeFormatManager.QR_CODE_HINTS)?.text
+                CodeUtils.parseCodeResult(bitmap, qrHints)?.text
             } finally {
                 bitmap.recycle()
             }
@@ -146,13 +147,9 @@ class ScannerActivity : ThemedActivity(),
 
     /** @return true when the result is consumed (no further processing), false to continue. */
     override fun onScanResultCallback(result: Result?): Boolean {
+        val text = result?.text?.takeIf { it.isNotBlank() } ?: return false
         if (finished.getAndSet(true)) return true
-        val text = result?.text
-        if (text.isNullOrBlank()) {
-            Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
-        } else {
-            importTexts(listOf(text))
-        }
+        importTexts(listOf(text))
         finish()
         return true
     }
@@ -168,7 +165,7 @@ class ScannerActivity : ThemedActivity(),
         cameraScan = DefaultCameraScan(this, binding.previewView)
         // The whole preview is decoded, not just the frame drawn on it (0.8 of the short side by default).
         cameraScan.setAnalyzer(
-            QRCodeAnalyzer(DecodeConfig().setHints(DecodeFormatManager.QR_CODE_HINTS).setFullAreaScan(true))
+            QRCodeAnalyzer(DecodeConfig().setHints(qrHints).setFullAreaScan(true))
         )
         cameraScan.setOnScanResultCallback(this)
         cameraScan.setNeedAutoZoom(true)
@@ -223,6 +220,9 @@ class ScannerActivity : ThemedActivity(),
     }
 
     private companion object {
+        val qrHints = HashMap<DecodeHintType, Any>(DecodeFormatManager.QR_CODE_HINTS).apply {
+            put(DecodeHintType.TRY_HARDER, true)
+        }
         /** Long sides in px: a QR code reads at the first, a hi-res photo stays far from the heap limit at both. */
         val DECODE_SIDES = intArrayOf(2048, 4096)
     }

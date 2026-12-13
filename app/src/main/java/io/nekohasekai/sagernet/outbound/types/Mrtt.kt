@@ -44,9 +44,11 @@ class Mrtt:Qwdtt() {
         serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
         binding=obj.string("binding")
         val saved=jsonObject(binding)
+        val access=jsonObject(serverAccess)
         useServer=when {
             obj.contains("use_server") -> obj.bool("use_server")
             saved?.contains("server_selected")==true -> saved.bool("server_selected")
+            saved==null && access?.contains("server_selected")==true -> access.bool("server_selected")
             else -> true
         }
         workers=(if(obj.contains("workers")) obj.int("workers") else DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
@@ -106,7 +108,9 @@ class Mrtt:Qwdtt() {
     fun hasServerBinding():Boolean {
         if(binding.isNotEmpty()) return true
         val access=jsonObject(serverAccess) ?: return false
-        return access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty()
+        // An explicit server assignment must not silently request personal VK credentials
+        // when an administrator omitted MDTT. serverBinding explains the missing setup.
+        return access.bool("server_selected") || (access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty())
     }
 
     /** TurnBindings.forProfile of the app: the link's binding for [wanted], else one derived from the config password. */

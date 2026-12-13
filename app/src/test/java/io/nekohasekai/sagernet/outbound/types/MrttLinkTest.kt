@@ -32,6 +32,25 @@ class MrttLinkTest {
         assertEquals("m.example.org", grant.string("dns"))
         assertEquals(sa, Mrtt.importLink(profile.exportToLink())!!.string("server_access"))
     }
+    @Test fun panelAccountChoiceSurvivesSubscriptionAndJson() {
+        for (service in listOf("vk","max")) for (selected in listOf(true,false)) {
+            val sa=jsonObjectOf("pin" to pin,"prov" to service,"server_selected" to selected,"dns" to "m.example.org","dk" to key).toCompact()
+            val uri=link("connect?v=2&host=vpn.example.org&peer=46000&password=p&sa="+encode(sa))
+            val profile=ProfileImport.parse(Mrtt.encodeSubscription("S",listOf("Home" to uri))).outbounds.single() as Mrtt
+            val copy=Mrtt().apply { assertTrue(parseFromJson(profile.exportToJson())) }
+            assertEquals(selected,copy.useServer)
+            assertEquals(service,copy.provider)
+            if(selected) assertEquals(service,copy.serverBinding(service).string("provider"))
+        }
+    }
+
+    @Test fun missingMdttDoesNotRedirectServerAccountToPersonalLogin() {
+        val sa=jsonObjectOf("pin" to pin,"prov" to "vk","server_selected" to true).toCompact()
+        val profile=Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=vpn.example.org&peer=46000&password=p&sa="+encode(sa)))) }
+        assertTrue(profile.useServer && profile.hasServerBinding())
+        assertTrue(runCatching { profile.serverBinding("vk") }.exceptionOrNull()?.message?.contains("MDTT")==true)
+    }
+
     @Test fun aLinkWithoutMdttRunsOnTheClientsOwnAccount() {
         val profile = Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=h.example&peer=46000&password=p&sa=" + encode(jsonObjectOf("pin" to pin).toCompact())))) }
         assertEquals("vk", profile.provider)
