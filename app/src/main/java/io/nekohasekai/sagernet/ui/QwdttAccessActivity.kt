@@ -34,7 +34,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
     private lateinit var server: DeployServer
     private lateinit var admin: QwdttAdmin
     private var items: List<QwdttAdmin.Access> = emptyList()
-    /** An MRTT 2.4 server: the same admin API, and its configs get TURN from the server's own accounts. */
+    /** An MRTT 2.5.1 server: the same admin API, and its configs get TURN from the server's own accounts. */
     private val mrtt by lazy { server.kind == "mrtt" }
     private val mrttAdmin by lazy { app.rawline.mobile.deploy.MrttAdmin(server) }
     /** The server's accounts: id → provider. */
