@@ -101,8 +101,8 @@ shell('am', 'start', '-n', activity)
 time.sleep(8)
 screen_xml()
 capture('01-home-empty')
-# The Nougat job exercises the group picker. Settings coverage runs on the current image.
-if api != 25:
+# The Nougat and Oreo jobs exercise the group picker. Settings coverage runs on the current image.
+if api > 27:
     shell('input','swipe','1','650','700','650','400')
     assert 'Configuration' not in screen_xml() and 'Sing-box dashboard' not in screen_xml(), 'Legacy navigation drawer opened'
     # An edge swipe can be Android's Back gesture on the home page; resume the app before checking its controls.
@@ -222,7 +222,7 @@ tap_text('Server list', first=True)
 tap_text('Demo subscription')
 assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
 
-if api == 25:
+if api <= 27:
     for _ in range(3):
         tap_text('Demo subscription', first=True)
         tap_text('Server list')

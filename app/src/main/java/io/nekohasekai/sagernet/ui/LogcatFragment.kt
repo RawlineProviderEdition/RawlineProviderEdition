@@ -232,12 +232,13 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         when (item.itemId) {
             R.id.action_search_logs -> showSearch()
             R.id.action_log_detail -> {
-                val levels = listOf("debug", "info", "error")
+                val levels = listOf("debug", "info", "error", "panic")
                 MobileAlertDialogBuilder(requireContext()).setTitle(R.string.log_detail)
                     .setSingleChoiceItems(R.array.log_detail_choices, levels.indexOf(DataStore.logLevel)) { dialog, index ->
                         DataStore.configurationStore.putBoolean("diagnosticLogsConfigured", true)
                         DataStore.logLevel = levels[index]
-                        DataStore.xrayLogLevel = levels[index]
+                        DataStore.xrayLogLevel = if (levels[index] == "panic") "none" else levels[index]
+                        CoreLog.refreshSettings()
                         dialog.dismiss()
                         needReload()
                     }.setNegativeButton(android.R.string.cancel, null).show()

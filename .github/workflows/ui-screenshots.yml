@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 25]
+        api: [35, 25, 27]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -73,7 +73,7 @@ jobs:
           test -n "$PACKAGE"
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package "$PACKAGE" | grep -F 'primaryCpuAbi=x86_64'
       - name: Capture real application screens
-        if: ${{ inputs.full_ui || matrix.api == 25 }}
+        if: ${{ inputs.full_ui || matrix.api <= 27 }}
         env:
           TEST_ANDROID_API: ${{ matrix.api }}
           ADB: ${{ env.ANDROID_HOME }}/platform-tools/adb
