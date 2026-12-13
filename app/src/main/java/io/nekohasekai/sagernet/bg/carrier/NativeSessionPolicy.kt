@@ -94,6 +94,7 @@ internal object NativeSessionPolicy {
         line.startsWith("Soar:") -> "Ошибка Soar: " + line.substringAfter("Soar:").trim()
         line.contains("[MRTT] FATAL_AUTH:") -> line.substringAfter("[MRTT] FATAL_AUTH:").trim()
         line.contains("[MRTT] FATAL_PROTOCOL:") -> line.substringAfter("[MRTT] FATAL_PROTOCOL:").trim()
+        line.trim() == "FATAL_FREETURN: ${FreeTurnRetry.EXPIRED}" -> FreeTurnRetry.EXPIRED
         line.contains("FATAL_FREETURN:") -> "Ошибка FreeTurn: " + line.substringAfter("FATAL_FREETURN:").trim()
         line.contains("SSTP_AUTH_FAILED") -> "Сервер SSTP отклонил авторизацию: проверьте имя пользователя и пароль"
         line.contains("SSTP_TLS_FAILED") -> "Ошибка TLS SSTP: проверьте сертификат сервера и SNI"

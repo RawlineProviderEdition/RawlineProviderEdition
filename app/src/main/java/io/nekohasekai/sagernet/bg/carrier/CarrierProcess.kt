@@ -121,6 +121,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             apiLevel: Int, privateJson: String, socksPort: Int,
             bridgeCredentials: CarrierBridgeCredentials,
             timeoutMs: Long = 60_000,
+            freeTurnVkSlot: String? = null,
             allowInteractions: Boolean = true,
             onStatus: (NativeConnectionStage) -> Unit = {},
             onCreated: ((CarrierProcess) -> Unit)? = null,
@@ -132,12 +133,14 @@ class CarrierProcess private constructor(private val process: Process, private v
             val deadline=System.nanoTime()+NativeSessionPolicy.startupTimeoutMs(kind,timeoutMs)*1_000_000
             var attempt=0
             var retries=0
+            val vkRetry = FreeTurnRetry(freeTurnVkSlot)
+            var currentJson = privateJson
             while(attempt<attempts) {
                 coroutineContext.ensureActive()
                 val remaining=(deadline-System.nanoTime())/1_000_000
                 check(remaining>0) { "Transport client startup timed out" }
                 try {
-                    var launchJson=NativeSessionPolicy.rotatedHashes(privateJson,attempt)
+                    var launchJson=NativeSessionPolicy.rotatedHashes(currentJson,attempt)
                     // Every launch is a new epoch on the server, as in the original app; a retry included.
                     if(kind==CarrierKind.CSQTT) {
                         launchJson=CsqttEpoch.apply(launchJson,CsqttEpoch.reserve(),CsqttEpoch.salt())
@@ -156,6 +159,16 @@ class CarrierProcess private constructor(private val process: Process, private v
                     runCatching { onStatus(NativeConnectionStage.RECONNECTING) }
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Retrying transient transport startup ($retries/2)")
                     delay(retries*2_000L)
+                } catch (error: IllegalStateException) {
+                    coroutineContext.ensureActive()
+                    currentJson = vkRetry.retry(error) { slot ->
+                        val config = app.rawline.mobile.outbound.json.JsonInput.parseObject(currentJson)
+                        val token = withContext(Dispatchers.IO) {
+                            AccountLab.vk(slot).replaceRejectedToken(config.string("vk_token"))
+                        }
+                        config["vk_token"] = token
+                        config.toCompact()
+                    }
                 }
             }
             error("No transport candidate")

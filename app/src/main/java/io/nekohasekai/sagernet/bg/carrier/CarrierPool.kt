@@ -1,5 +1,7 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.R
+import app.rawline.mobile.ktx.app
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -23,8 +25,13 @@ object CarrierPool {
     private val probeStartup=NativeProbeStartupGate()
     fun activePlan(key:String):CarrierPlan?=synchronized(entries) { entries[key]?.takeUnless { it.closing }?.plan }
     fun isActive(plan:CarrierPlan)=synchronized(entries) { entries[plan.key]?.let { !it.closing && it.plan===plan }==true }
-    fun recoveryFailure(plan:CarrierPlan):Pair<String,Boolean>?=synchronized(entries) {
-        entries[plan.key]?.takeUnless { it.closing }?.process?.recoveryFailure()
+    private fun expiredMessage() = app.getString(R.string.freeturn_vk_session_expired)
+
+    fun recoveryFailure(plan: CarrierPlan): Pair<String, Boolean>? {
+        val failure = synchronized(entries) {
+            entries[plan.key]?.takeUnless { it.closing }?.process?.recoveryFailure()
+        } ?: return null
+        return if (failure.first == FreeTurnRetry.EXPIRED) expiredMessage() to failure.second else failure
     }
     class Lease internal constructor(private val release:()->Unit):AutoCloseable {
         private val closed=AtomicBoolean()
@@ -98,16 +105,20 @@ object CarrierPool {
         }
         try {
             if(owner) {
-                val context=app.rawline.mobile.ktx.app
+                val context = app
                 try {
                     val privateJson=NativeSessionPolicy.probeConfig(plan.kind,plan.privateJson,interactive,latencyProbe)
                     val started=CarrierProcess.start(plan.kind,java.io.File(context.applicationInfo.nativeLibraryDir),
                         java.io.File(context.cacheDir,"carriers"),android.os.Build.VERSION.SDK_INT,
-                        privateJson,plan.port,plan.credentials,allowInteractions=interactive,onStatus=entry::status,onWorkers=entry::workers,
+                        privateJson,plan.port,plan.credentials,freeTurnVkSlot=plan.freeTurnVkSlot,allowInteractions=interactive,onStatus=entry::status,onWorkers=entry::workers,
                         onCreated={ process -> synchronized(entries) { entry.process=process } })
                     synchronized(entries) { entry.process=started }
                     entry.ready.complete(started)
-                } catch(error:Throwable) { entry.ready.completeExceptionally(error);throw error }
+                } catch (error: Throwable) {
+                    val failure = if (FreeTurnRetry.isExpired(error)) IllegalStateException(expiredMessage(), error) else error
+                    entry.ready.completeExceptionally(failure)
+                    throw failure
+                }
             }
             entry.ready.await()
             return Lease(::release)

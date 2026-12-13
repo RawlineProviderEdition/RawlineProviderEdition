@@ -166,6 +166,14 @@ func control(sess *session.Session, cancel context.CancelFunc) {
 	}
 }
 
+func sessionFailure(err error) string {
+	// Android shows only the first line of FATAL_FREETURN.
+	if errors.Is(err, vk.ErrSessionExpired) {
+		return "VK_SESSION_EXPIRED\n" + err.Error()
+	}
+	return err.Error()
+}
+
 func fatal(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "FATAL_FREETURN: "+format+"\n", args...)
 	os.Exit(1)
@@ -257,7 +265,6 @@ func main() {
 	_ = socksLn.Close()
 	closeTunnel()
 	if runErr != nil && !errors.Is(runErr, context.Canceled) {
-		fatal("%v", runErr)
+		fatal("%s", sessionFailure(runErr))
 	}
 }
-

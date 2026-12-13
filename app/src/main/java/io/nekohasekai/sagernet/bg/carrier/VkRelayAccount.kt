@@ -236,6 +236,20 @@ open class VkAccountStore(val slot: String) {
         }
         return null
     }
+    internal fun replaceRejectedToken(rejected: String): String = synchronized(hashCreationLock) {
+        val session = read()
+        // A rebind or another refresh may have replaced this account since launch.
+        check(rejected.isNotBlank() && session.optString("token") == rejected &&
+            session.optString("authClient") == "qwdtt-account-turn") { FreeTurnRetry.EXPIRED }
+        session.put("expires", 0L)
+        writeCurrent(session)
+        val user = session.optString("user")
+        val token = FreeTurnRetry.replacement(rejected, { webToken(session, false) }, { refreshToken(session, false) })
+        check(token != null && user == session.optString("user")) { FreeTurnRetry.EXPIRED }
+        writeCurrent(session)
+        token
+    }
+
     fun tokenForCalls(interactive: Boolean=true): String = synchronized(hashCreationLock) {
         val session=read()
         check(session.optString("authClient")=="qwdtt-account-turn") { "Перепривяжите аккаунт VK" }
