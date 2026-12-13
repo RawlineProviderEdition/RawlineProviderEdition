@@ -133,7 +133,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             val deadline=System.nanoTime()+NativeSessionPolicy.startupTimeoutMs(kind,timeoutMs)*1_000_000
             var attempt=0
             var retries=0
-            val vkRetry = FreeTurnRetry(freeTurnVkSlot)
+            val vkRetry = FreeTurnRetry(freeTurnVkSlot.takeIf { kind.isFreeTurn })
             var currentJson = privateJson
             while(attempt<attempts) {
                 coroutineContext.ensureActive()
@@ -163,9 +163,12 @@ class CarrierProcess private constructor(private val process: Process, private v
                     coroutineContext.ensureActive()
                     currentJson = vkRetry.retry(error) { slot ->
                         val config = app.rawline.mobile.outbound.json.JsonInput.parseObject(currentJson)
-                        val token = withContext(Dispatchers.IO) {
-                            AccountLab.vk(slot).replaceRejectedToken(config.string("vk_token"))
-                        }
+                        val budget = (deadline - System.nanoTime()) / 1_000_000
+                        val token = kotlinx.coroutines.withTimeoutOrNull(budget) {
+                            kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                                AccountLab.vk(slot).replaceRejectedToken(config.string("vk_token"))
+                            }
+                        } ?: error("Transport client startup timed out")
                         config["vk_token"] = token
                         config.toCompact()
                     }
