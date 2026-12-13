@@ -70,6 +70,7 @@ class BaseService {
     interface ExpectedException
 
     class Data internal constructor(private val service: Interface) {
+        @Volatile
         var state = State.Stopped
         var proxy: ProxyInstance? = null
         var notification: ServiceNotification? = null
@@ -344,7 +345,7 @@ class BaseService {
         fun onBind(intent: Intent): IBinder? =
             if (intent.action == Action.SERVICE) data.binder else null
 
-        fun reload() {
+        fun reload(keepTun: Boolean = true) {
             if (DataStore.selectedProxy == 0L) {
                 stopRunner(false, (this as Context).getString(R.string.profile_empty))
                 return
@@ -352,7 +353,7 @@ class BaseService {
             val s = data.state
             when {
                 s == State.Stopped -> startRunner()
-                s.canStop -> AutoSelectorRuntime.restart(this) { stopRunner(true) }
+                s.canStop -> AutoSelectorRuntime.restart(this) { stopRunner(true, keepTun = keepTun) }
                 else -> Logs.w("Illegal state $s when invoking use")
             }
         }
@@ -444,7 +445,7 @@ class BaseService {
          * A restart keeps the service, its notification and the receiver: the new core starts in place, so a switch
          * from the notification or a widget never needs another foreground-service start from the background.
          */
-        fun stopRunner(restart: Boolean = false, msg: String? = null) {
+        fun stopRunner(restart: Boolean = false, msg: String? = null, keepTun: Boolean = true) {
             DataStore.baseService = null
             DataStore.vpnService = null
 
@@ -518,7 +519,7 @@ class BaseService {
                 }
 
                 try {
-                    killProcesses(keepNotification && !data.stopRequested)?.let { recordCleanupFailure("process-cleanup", it) }
+                    killProcesses(keepTun && keepNotification && !data.stopRequested)?.let { recordCleanupFailure("process-cleanup", it) }
                 } catch (error: Throwable) {
                     recordCleanupFailure("process-cleanup-boundary", error)
                 }

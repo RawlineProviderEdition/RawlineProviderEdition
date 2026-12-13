@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import app.rawline.mobile.bg.PerAppReconnectPolicy
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
@@ -66,6 +68,7 @@ object PackageCache {
     private val generations = AtomicLong()
     private val publishLock = Any()
     private val loaded = Mutex(true)
+    private val initialLoadReleased = AtomicBoolean(false)
     private val registerd = AtomicBoolean(false)
 
     val installedApps: Map<String, ApplicationInfo> get() = snapshot().installedApps
@@ -76,7 +79,7 @@ object PackageCache {
     private var pendingReload: Job? = null
     private val packageAddedListeners = CopyOnWriteArrayList<PackageAddedListener>()
     private val pendingAddedLock = Any()
-    private val pendingAddedPackages = LinkedHashSet<String>()
+    private val pendingAddedPackages = LinkedHashMap<String, Int?>()
     private var lastAddedElapsedMs: Long = -1L
 
     fun addPackageAddedListener(listener: PackageAddedListener) {
@@ -90,16 +93,28 @@ object PackageCache {
     // called from init (suspend)
     fun register() {
         if (registerd.getAndSet(true)) return
-        app.registerReceiver(object : BroadcastReceiver() {
+        val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val action = intent.action
                 val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                 // An update sends REMOVED (replacing) and then ADDED: the ADDED one is enough.
                 if (action == Intent.ACTION_PACKAGE_REMOVED && replacing) return
                 val pkg = intent.data?.schemeSpecificPart?.trim().orEmpty()
+                val extraUid = intent.getIntExtra(Intent.EXTRA_UID, -1).takeIf { it >= 0 }
+                val previousSnapshot = current
+                val previousUid = if (pkg.isNotEmpty()) previousSnapshot?.packageMap?.get(pkg) else null
+                val wasAlreadyTracked = previousSnapshot != null && previousUid != null
                 val nowElapsedMs = SystemClock.elapsedRealtime()
                 val delayMs = synchronized(pendingAddedLock) {
-                    if (PerAppReconnectPolicy.isEligiblePackageAdded(action, replacing, pkg)) {
+                    if (PerAppReconnectPolicy.isEligiblePackageAdded(
+                            action = action,
+                            isReplacing = replacing,
+                            packageName = pkg,
+                            wasAlreadyTracked = wasAlreadyTracked,
+                            previousUid = previousUid,
+                            addedUid = extraUid,
+                        )
+                    ) {
                         val computedDelay = PerAppReconnectPolicy.computePackageAddedDelayMs(
                             nowElapsedMs = nowElapsedMs,
                             lastAddedElapsedMs = lastAddedElapsedMs,
@@ -107,7 +122,7 @@ object PackageCache {
                             windowMs = PACKAGE_ADDED_DEBOUNCE_MS,
                         )
                         lastAddedElapsedMs = nowElapsedMs
-                        pendingAddedPackages.add(pkg)
+                        pendingAddedPackages[pkg] = extraUid
                         computedDelay
                     } else {
                         if (action == Intent.ACTION_PACKAGE_REMOVED && !replacing && pkg.isNotEmpty()) {
@@ -121,13 +136,16 @@ object PackageCache {
                 pendingReload = runOnIoDispatcher {
                     if (delayMs > 0L) delay(delayMs)
                     try {
-                        val fresh = reload()
+                        val candidates = synchronized(pendingAddedLock) {
+                            LinkedHashMap(pendingAddedPackages)
+                        }
+                        val fresh = reload(ensurePackages = candidates)
                         ensureActive()
                         val added = synchronized(pendingAddedLock) {
                             if (pendingAddedPackages.isEmpty()) {
                                 emptySet()
                             } else {
-                                pendingAddedPackages
+                                pendingAddedPackages.keys
                                     .filter { it in fresh.packageMap }
                                     .toCollection(LinkedHashSet())
                                     .also { pendingAddedPackages.clear() }
@@ -149,34 +167,65 @@ object PackageCache {
                     }
                 }
             }
-        }, IntentFilter().apply {
+        }
+        val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addDataScheme("package")
-        })
+        }
+        var receiverRegistered = false
         try {
+            ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            receiverRegistered = true
             reload()
+        } catch (e: Throwable) {
+            if (!receiverRegistered) registerd.set(false)
+            Logs.w("PackageCache.register failed", e)
         } finally {
-            loaded.unlock()
+            if (initialLoadReleased.compareAndSet(false, true)) {
+                loaded.unlock()
+            }
         }
     }
 
     /** Returns the published listing: this one, or a newer one that a later reload already put in place. */
     @SuppressLint("InlinedApi")
-    fun reload(): Snapshot {
+    fun reload(ensurePackages: Map<String, Int?> = emptyMap()): Snapshot {
         val generation = generations.incrementAndGet()
         // Query ApplicationInfo once with flags = 0 (no GET_META_DATA and no separate PackageInfo IPC):
         // GET_META_DATA deserializes every APK's manifest meta-data Bundle over Binder IPC (a multi-second stall
         // on cold start), and every consumer only needs packageName, uid, flags, label, and icon.
         val installed = app.packageManager.getInstalledApplications(0)
-        val installedApps = HashMap<String, ApplicationInfo>(installed.size * 2)
-        val packageMap = HashMap<String, Int>(installed.size * 2)
-        val uidMap = HashMap<Int, MutableList<String>>(installed.size)
+        val installedApps = HashMap<String, ApplicationInfo>((installed.size + ensurePackages.size) * 2)
+        val packageMap = HashMap<String, Int>((installed.size + ensurePackages.size) * 2)
+        val uidMap = HashMap<Int, MutableList<String>>(installed.size + ensurePackages.size)
         for (info in installed) {
             val pkg = info.packageName
             installedApps[pkg] = info
             packageMap[pkg] = info.uid
             uidMap.getOrPut(info.uid) { ArrayList(2) }.add(pkg)
+        }
+        for ((pkg, fallbackUid) in ensurePackages) {
+            if (pkg.isBlank() || pkg in packageMap) continue
+            var notFound = false
+            val info = try {
+                app.packageManager.getApplicationInfo(pkg, 0)
+            } catch (_: PackageManager.NameNotFoundException) {
+                notFound = true
+                null
+            } catch (_: Throwable) {
+                null
+            }
+            if (info != null) {
+                installedApps[pkg] = info
+                packageMap[pkg] = info.uid
+                uidMap.getOrPut(info.uid) { ArrayList(2) }.add(pkg)
+            } else if (!notFound && fallbackUid != null && fallbackUid >= 0) {
+                // OEM package-list restrictions (e.g. MIUI GET_INSTALLED_APPS) can omit an app from
+                // getInstalledApplications while ACTION_PACKAGE_ADDED still delivers its package & UID.
+                packageMap[pkg] = fallbackUid
+                uidMap.getOrPut(fallbackUid) { ArrayList(2) }.add(pkg)
+            }
         }
         val fresh = Snapshot(
             generation,

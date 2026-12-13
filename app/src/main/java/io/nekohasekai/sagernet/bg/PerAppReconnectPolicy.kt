@@ -22,14 +22,26 @@ internal object PerAppReconnectPolicy {
 
     /**
      * Filters package-added broadcasts before scheduling a TUN reconnect:
-     * only fresh installations (`EXTRA_REPLACING == false`) with a non-empty package name qualify.
+     * - Fresh installations (`EXTRA_REPLACING == false`) with a non-empty package name always qualify.
+     * - Replacing installations (`EXTRA_REPLACING == true`) qualify only when the package was not yet
+     *   tracked in [PackageCache] or its UID changed (e.g. installing over a system stub or previously
+     *   removed-with-data app), never for normal in-place app updates.
      */
     @JvmStatic
+    @JvmOverloads
     fun isEligiblePackageAdded(
         action: String?,
         isReplacing: Boolean,
         packageName: String?,
-    ): Boolean = action == ACTION_PACKAGE_ADDED && !isReplacing && !packageName.isNullOrBlank()
+        wasAlreadyTracked: Boolean = true,
+        previousUid: Int? = null,
+        addedUid: Int? = null,
+    ): Boolean {
+        if (action != ACTION_PACKAGE_ADDED || packageName.isNullOrBlank()) return false
+        if (!isReplacing) return true
+        if (!wasAlreadyTracked) return true
+        return previousUid != null && addedUid != null && addedUid >= 0 && previousUid != addedUid
+    }
 
     /**
      * Adaptive burst debouncer for freshly installed packages:

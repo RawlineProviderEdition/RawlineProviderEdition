@@ -57,6 +57,9 @@ class VpnService : BaseVpnService(),
 
     override var upstreamInterfaceName: String? = null
 
+    private val deferredAddedLock = Any()
+    private val deferredAddedPackages = LinkedHashSet<String>()
+
     private val packageAddedListener = PackageCache.PackageAddedListener { addedPackages ->
         onPackagesAdded(addedPackages)
     }
@@ -64,6 +67,7 @@ class VpnService : BaseVpnService(),
     override fun onCreate() {
         super.onCreate()
         PackageCache.addPackageAddedListener(packageAddedListener)
+        runOnDefaultDispatcher { PackageCache.register() }
     }
 
     override suspend fun startProcesses() {
@@ -77,8 +81,19 @@ class VpnService : BaseVpnService(),
         }
     }
 
+    private fun isStartOrRestartInFlight(state: BaseService.State): Boolean =
+        (state == BaseService.State.Stopping && data.notification != null) ||
+            (state == BaseService.State.Connecting && DataStore.vpnService !== this)
+
     private fun onPackagesAdded(addedPackages: Set<String>) {
-        if (DataStore.vpnService !== this || DataStore.serviceMode != Key.MODE_VPN || !data.state.canStop) return
+        if (addedPackages.isEmpty()) return
+        val state = data.state
+        if (isStartOrRestartInFlight(state)) {
+            synchronized(deferredAddedLock) { deferredAddedPackages.addAll(addedPackages) }
+            Logs.i("PerAppAutoReconnect deferred=${addedPackages.joinToString(",")} state=$state")
+            return
+        }
+        if (DataStore.vpnService !== this || DataStore.serviceMode != Key.MODE_VPN || !state.canStop) return
         val activeGroup = runCatching {
             val groupId = data.proxy?.profile?.groupId
                 ?: DataStore.currentProfile.takeIf { it > 0L }?.let { SagerDatabase.proxyDao.getById(it)?.groupId }
@@ -92,19 +107,40 @@ class VpnService : BaseVpnService(),
             userIndividual = DataStore.individual,
         )
         if (!PerAppReconnectPolicy.shouldReconnect(
-                vpnActive = data.state.canStop,
+                vpnActive = state.canStop,
                 policy = policy,
                 addedPackages = addedPackages,
                 selfPackage = packageName,
             )
         ) return
         runOnMainDispatcher {
-            if (DataStore.vpnService !== this@VpnService || !data.state.canStop) return@runOnMainDispatcher
+            val currentState = data.state
+            if (isStartOrRestartInFlight(currentState)) {
+                synchronized(deferredAddedLock) { deferredAddedPackages.addAll(addedPackages) }
+                return@runOnMainDispatcher
+            }
+            if (DataStore.vpnService !== this@VpnService || !currentState.canStop) return@runOnMainDispatcher
             Logs.i(
                 "PerAppAutoReconnect matched=${addedPackages.joinToString(",")} " +
-                    "mode=${if (policy.bypass) "bypass" else "proxy"}"
+                    "mode=${if (policy.bypass) "bypass" else "proxy"} keepTun=false"
             )
-            reload()
+            // Force a full TUN teardown before re-establishing so Android flushes old UID routing
+            // and sockets and visibly reconnects with the updated per-app allow/disallow list.
+            reload(keepTun = false)
+        }
+    }
+
+    override suspend fun lateInit() {
+        super.lateInit()
+        val deferred = synchronized(deferredAddedLock) {
+            if (deferredAddedPackages.isEmpty()) {
+                emptySet()
+            } else {
+                LinkedHashSet(deferredAddedPackages).also { deferredAddedPackages.clear() }
+            }
+        }
+        if (deferred.isNotEmpty()) {
+            runOnIoDispatcher { onPackagesAdded(deferred) }
         }
     }
 
@@ -287,6 +323,7 @@ class VpnService : BaseVpnService(),
 
     override fun onDestroy() {
         PackageCache.removePackageAddedListener(packageAddedListener)
+        synchronized(deferredAddedLock) { deferredAddedPackages.clear() }
         releasePendingTun()
         runCatching { detachTun()?.close() }.onFailure { Logs.w("Closing TUN on destroy failed: $it") }
         if (DataStore.vpnService === this) DataStore.vpnService = null

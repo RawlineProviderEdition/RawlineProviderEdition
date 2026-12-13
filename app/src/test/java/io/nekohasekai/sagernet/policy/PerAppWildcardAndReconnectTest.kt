@@ -173,8 +173,39 @@ class PerAppWildcardAndReconnectTest {
 
     @Test
     fun packageAddedReconnectPolicyRespectsUpdatesStateAndWildcardMatches() {
-        // App updates (EXTRA_REPLACING = true) must never trigger reconnect.
+        // Normal app updates (EXTRA_REPLACING = true for an already-tracked app with same UID) must never trigger reconnect.
         assertFalse(PerAppReconnectPolicy.isEligiblePackageAdded(PerAppReconnectPolicy.ACTION_PACKAGE_ADDED, isReplacing = true, packageName = "ru.sberbankmobile"))
+        assertFalse(
+            PerAppReconnectPolicy.isEligiblePackageAdded(
+                PerAppReconnectPolicy.ACTION_PACKAGE_ADDED,
+                isReplacing = true,
+                packageName = "ru.sberbankmobile",
+                wasAlreadyTracked = true,
+                previousUid = 10250,
+                addedUid = 10250,
+            )
+        )
+        // Installing over an untracked stub / removed-with-data package or with a changed UID must trigger reconnect.
+        assertTrue(
+            PerAppReconnectPolicy.isEligiblePackageAdded(
+                PerAppReconnectPolicy.ACTION_PACKAGE_ADDED,
+                isReplacing = true,
+                packageName = "ru.sberbankmobile",
+                wasAlreadyTracked = false,
+                previousUid = null,
+                addedUid = 10310,
+            )
+        )
+        assertTrue(
+            PerAppReconnectPolicy.isEligiblePackageAdded(
+                PerAppReconnectPolicy.ACTION_PACKAGE_ADDED,
+                isReplacing = true,
+                packageName = "ru.sberbankmobile",
+                wasAlreadyTracked = true,
+                previousUid = 10250,
+                addedUid = 10310,
+            )
+        )
         assertFalse(PerAppReconnectPolicy.isEligiblePackageAdded("android.intent.action.PACKAGE_REMOVED", isReplacing = false, packageName = "ru.sberbankmobile"))
         assertFalse(PerAppReconnectPolicy.isEligiblePackageAdded(PerAppReconnectPolicy.ACTION_PACKAGE_ADDED, isReplacing = false, packageName = ""))
         assertTrue(PerAppReconnectPolicy.isEligiblePackageAdded(PerAppReconnectPolicy.ACTION_PACKAGE_ADDED, isReplacing = false, packageName = "ru.sberbankmobile"))

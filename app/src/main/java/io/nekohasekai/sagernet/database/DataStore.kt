@@ -42,7 +42,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var selectedProxy by configurationStore.long(Key.PROFILE_ID)
 
     // only in bg process
+    @Volatile
     var vpnService: VpnService? = null
+    @Volatile
     var baseService: BaseService.Interface? = null
 
     fun currentGroupId(): Long = GroupRepo.currentId()
