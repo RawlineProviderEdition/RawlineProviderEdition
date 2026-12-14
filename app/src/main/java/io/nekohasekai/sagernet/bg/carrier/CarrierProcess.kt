@@ -259,7 +259,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         if (launchConfig != null) builder.environment()["LD_LIBRARY_PATH"] = nativeDirectory.absolutePath
                         if (launchConfig?.has("turn_account") == true) {
                             val redact = CarrierLogRedactor(privateJson, bridgeCredentials)
-                            pendingAccount = TurnAccountHelper.start(nativeDirectory, config, timeoutMs) { line ->
+                            pendingAccount = TurnAccountHelper.start(nativeDirectory, config, timeoutMs, redact::redact) { line ->
                                 redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
                             }
                             pendingAccount!!.environment(builder.environment())
@@ -372,9 +372,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 outputReader.join(200)
                                 running.startupFailure.get()?.let { throw IllegalStateException(it) }
                                 if(kind==CarrierKind.QWDTT && running.unavailableCall.get()) throw UnavailableCall()
-                                if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure) throw TransientStartup()
-                                val reason = running.lastExitReason.get()?.let { "${kind.name}: $it" }
-                                    ?: "${kind.name} stopped before becoming ready (exit code $exitCode)"
+                                val logged = running.lastExitReason.get()?.let { "${kind.name}: $it" }
+                                // A transient failure is retried; when the retries run out the user sees the logged reason.
+                                if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure)
+                                    throw if(logged != null) TransientStartup(logged) else TransientStartup()
+                                val reason = logged ?: "${kind.name} stopped before becoming ready (exit code $exitCode)"
                                 // An interface change can terminate the child before it reports its health.
                                 // Explicit configuration/credential failures were handled above.
                                 if (kind == CarrierKind.CSQTT && exitCode == 1) throw TransientStartup(reason)

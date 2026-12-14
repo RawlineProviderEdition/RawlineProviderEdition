@@ -65,11 +65,20 @@ class Csqtt:Qwdtt() {
             if(q.has("csqtt_version")) obj["csqtt_version"]=q.valueFully("csqtt_version")
             if(q.has("name")) obj["tag"]=q.valueFully("name") else if(q.has("remark")) obj["tag"]=q.valueFully("remark")
             if(q.has("device_id")) obj["device_id"]=q.valueFully("device_id")
+            val hashed=q.has("hashes") && q.value("hashes").isNotBlank()
+            // A VK token in the link is the profile's own access (Auto JS), as in the encrypted link and on the desktop.
+            if(q.has("token")) {
+                val token=q.valueFully("token").trim()
+                if(token.isEmpty() || hashed) return false
+                obj["vk_access_token"]=token;obj["hash_source"]="auto_js";obj["vk_anon_path"]="auto_js"
+            }
             // An empty "hashes=" is a link without calls: the hashes are added in the client.
-            if(q.has("hashes") && q.value("hashes").isNotBlank()) {
+            if(hashed) {
                 val hashes=q.value("hashes").split('+').map { LinkCodec.decodeFully(it) }.filter { it.isNotBlank() }.distinct().take(6)
                 if(hashes.size !in 1..6 || hashes.any { it.length<16 || it.any(Char::isWhitespace) } || hashes.distinct().size!=hashes.size) return false
                 obj["hashes"]=JsonArray.of(*hashes.toTypedArray())
+                // Hashes in the link are this profile's own: they must not follow the global default source.
+                obj["hash_source"]="manual"
             }
         } else {
             obj["server"]=url.host;obj["server_port"]=url.port

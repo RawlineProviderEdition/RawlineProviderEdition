@@ -65,7 +65,7 @@ class OpenFluxKey:Outbound("openfluxkey"),NativeCarrier {
     /** The link the fork's control plane and app write: the same fields, base64url without padding. */
     override fun exportToLink():String {
         val payload=jsonObjectOf("name" to name,"mode" to "key")
-        for(key in listOf("control_url","key_token","doc_url","doc_urls","transport","e2e_encryption","max_token","max_uid"))
+        for(key in listOf("control_url","key_token","doc_url","doc_urls","transport","e2e_encryption","max_token","max_uid","mtu"))
             if(data.contains(key)) payload[key]=data[key]!!
         return "$PREFIX?data="+Base64Strict.encode(payload.toCompact().toByteArray(Charsets.UTF_8),urlSafe=true,padding=false)
     }

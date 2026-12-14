@@ -592,7 +592,7 @@
     <string name="block_unowned_tun_strict">Extended tun0 protection</string>
     <string name="block_unowned_tun_strict_sum">Strictly checks traffic whose owning app cannot be identified: UDP, including QUIC and DNS over UDP, ICMP/ping and VPN sharing, including forwarded TCP. This can interrupt those connections. UDP owners are cached for 10 seconds. Available only while tun0 protection is on. Restart the VPN to apply changes.</string>
     <string name="enable_tun_routing_sum">Keep the direct IP rules of the route profile outside the tun</string>
-    <string name="block_quic">Block QUIC for other proxies</string>
+    <string name="block_quic">Block QUIC</string>
     <string name="block_quic_sum">Refuse QUIC (UDP 443) sent through a proxy so browsers switch to TCP at once. Direct traffic is not affected</string>
     <string name="bypass_private_ranges">Bypass private ranges</string>
     <string name="bypass_private_ranges_sum">Bypass these private ranges by default. Explicit routing rules and server-advertised VPN networks can take priority.</string>

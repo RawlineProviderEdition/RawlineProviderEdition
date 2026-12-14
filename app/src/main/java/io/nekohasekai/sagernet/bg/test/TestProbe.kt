@@ -268,7 +268,8 @@ internal abstract class LatencySweep(protected val session: TestSession) {
         ids: List<Long>,
         batch: List<ProxyEntity>,
         results: Channel<ProbeResult>,
-    ) {
+        parentError: String? = null,
+    ): Boolean {
         // The probe boxes bind the bridge ports late; leased until they and the halves' builds are over.
         val ports = PortLease()
         try {
@@ -286,18 +287,17 @@ internal abstract class LatencySweep(protected val session: TestSession) {
             if (!generated.ok) {
                 val error = generated.error ?: "config generation failed"
                 Logs.w("Failed to build test config for batch: $error")
-                // One profile that cannot be built (a relay without a linked VK account) must not fail the whole
-                // batch: halves are built on their own down to the profile at fault, as for a probe that cannot start.
+                // The halves lease their own ports.
+                ports.close()
                 if (ids.size > 1 && !session.cancelled) {
-                    val half = ids.size / 2
-                    coroutineScope {
-                        launch { runBuild(ids.subList(0, half), batch, results) }
-                        launch { runBuild(ids.subList(half, ids.size), batch, results) }
-                    }
-                    return
+                    // The parent splits on its own; this half only says it failed the same way.
+                    if (error == parentError) return true
+                    splitFailedBuild(ids, batch, results, error)
+                    return false
                 }
-                ids.forEach { results.trySend(ProbeResult(it, error = error, measured = false)) }
-                return
+                val reported = if (session.cancelled) ERROR_ABORTED else error
+                ids.forEach { results.trySend(ProbeResult(it, error = reported, measured = false)) }
+                return false
             }
             for ((id, reason) in generated.skipped) {
                 results.trySend(if (isSkipReason(reason)) ProbeResult(id, error = reason, measured = false) else invalid(id, reason))
@@ -328,6 +328,26 @@ internal abstract class LatencySweep(protected val session: TestSession) {
             }
         } finally {
             ports.close()
+        }
+        return false
+    }
+
+    /**
+     * One profile that cannot be built (a relay without a linked VK account) must not fail the whole batch: the
+     * halves are built one after the other, down to the profile at fault. When both halves fail with the batch's
+     * own error the failure is not any one profile's (a missing asset, a stopped core), and the whole batch gets it
+     * at once instead of 2N-1 builds. Two faulty profiles with the very same error in both halves also end here.
+     */
+    private suspend fun splitFailedBuild(ids: List<Long>, batch: List<ProxyEntity>, results: Channel<ProbeResult>, error: String) {
+        val half = ids.size / 2
+        val first = ids.subList(0, half)
+        val second = ids.subList(half, ids.size)
+        val firstSame = runBuild(first, batch, results, error)
+        val secondSame = runBuild(second, batch, results, error)
+        when {
+            firstSame && secondSame -> ids.forEach { results.trySend(ProbeResult(it, error = error, measured = false)) }
+            firstSame -> splitFailedBuild(first, batch, results, error)
+            secondSame -> splitFailedBuild(second, batch, results, error)
         }
     }
 

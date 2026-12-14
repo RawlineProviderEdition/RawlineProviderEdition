@@ -22,23 +22,46 @@ class TurnAccountHelper private constructor(private val process: Process, val ur
     companion object {
         private val LINE = Regex("^TURN_ACCOUNT\\|(http://127\\.0\\.0\\.1:\\d{1,5}/turn)\\|([A-Za-z0-9_-]{16,128})$")
 
+        /** Why the helper will not announce an address, from one of its lines; null while it may still. */
+        internal fun failure(line: String): String? = when {
+            line.startsWith("CAPTCHA_SOLVE|") ->
+                "VK запросил капчу при получении TURN для WDTT Plus. Повторите подключение позже или заново войдите в аккаунт VK в «Лаборатории аккаунтов»"
+            else -> NativeSessionPolicy.startupFailure(line)
+        }
+
+        /** A credentials error the helper may still retry: it ends nothing, but names the cause if the helper exits. */
+        internal fun lastError(line: String): String? = NativeSessionPolicy.exitReason(line)?.let { "Аккаунт VK не выдал TURN для WDTT Plus: $it" }
+
         /** The helper's address and key from its announcement line, null for any other line. */
         internal fun parse(line: String): Pair<String, String>? = LINE.find(line.trim())?.let { it.groupValues[1] to it.groupValues[2] }
 
-        fun start(nativeDirectory: File, config: File, timeoutMs: Long, log: (String) -> Unit): TurnAccountHelper {
+        /** [redact] cleans a line before its reason can reach the user; [log] gets every other line as it came. */
+        fun start(nativeDirectory: File, config: File, timeoutMs: Long, redact: (String) -> String? = { it }, log: (String) -> Unit): TurnAccountHelper {
             val executable = File(nativeDirectory, "libqwdtt.so")
             check(executable.canExecute()) { "Transport client is not installed" }
             val process = ProcessBuilder(executable.absolutePath, "-turn-account-config", config.absolutePath)
                 .directory(nativeDirectory).redirectErrorStream(true).start()
-            val announced = LinkedBlockingQueue<Pair<String, String>>(1)
-            Thread({ runCatching { process.inputStream.bufferedReader().forEachLine { line ->
-                val found = parse(line)
-                if (found != null) announced.offer(found) else log(line)
-            } } }, "Rawline-turn-account").apply { isDaemon = true; start() }
-            val found = announced.poll(timeoutMs.coerceAtLeast(1), TimeUnit.MILLISECONDS)
-            if (found == null) {
+            // The address, or why there will be none: the helper exited, failed or asks for a check nobody here can show.
+            val outcome = LinkedBlockingQueue<Result<Pair<String, String>>>()
+            Thread({
+                var reason: String? = null
+                runCatching { process.inputStream.bufferedReader().forEachLine { line ->
+                    val found = parse(line)
+                    if (found != null) { outcome.offer(Result.success(found)); return@forEachLine }
+                    log(line)
+                    // A check line carries tokens and is dropped by the redactor: only its fixed text goes on.
+                    val clean = if (line.startsWith("CAPTCHA_SOLVE|")) line else redact(line) ?: return@forEachLine
+                    lastError(clean)?.let { reason = it }
+                    failure(clean)?.let { reason = it; outcome.offer(Result.failure(IllegalStateException(it))) }
+                } }
+                // End of output: the helper is gone, so no address will follow.
+                outcome.offer(Result.failure(IllegalStateException(reason ?: "Аккаунт VK не выдал TURN для WDTT Plus: помощник завершился")))
+            }, "Rawline-turn-account").apply { isDaemon = true; start() }
+            val result = outcome.poll(timeoutMs.coerceAtLeast(1), TimeUnit.MILLISECONDS)
+                ?: Result.failure(IllegalStateException("Аккаунт VK не выдал TURN для WDTT Plus"))
+            val found = result.getOrElse {
                 runCatching { process.destroyForcibly() }
-                error("Аккаунт VK не выдал TURN для WDTT Plus")
+                throw it
             }
             return TurnAccountHelper(process, found.first, found.second)
         }

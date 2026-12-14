@@ -64,10 +64,17 @@ object NativeHashPolicy {
         val matches = if(named.size == 1) named else sameType.filter {
             it.server == incoming.server && it.serverPort == incoming.serverPort && it.password == incoming.password
         }
+        // Own access the subscription now brings: a VK token (Auto JS) or call hashes.
+        val ownToken = incoming is Csqtt && incoming.hashSource == "auto_js" && incoming.vkAccessToken.isNotBlank()
+        val ownHashes = incoming is Csqtt && incoming.hashSource == "manual" && incoming.hashes.isNotEmpty()
         matches.singleOrNull()?.let {
             incoming.deviceId=it.deviceId
             incoming.deviceIdProvided=true
             incoming.hashSource = it.hashSource; incoming.hashSourceChosen = true
+            // A CSQTT subscription that switches between a token and hashes moves the profile with it;
+            // otherwise the new access would sit unused behind the old source (RawlineMobile#43).
+            if (ownToken && it.hashSource != "auto_js") incoming.hashSource = "auto_js"
+            if (ownHashes && it.hashSource == "auto_js") incoming.hashSource = "manual"
             incoming.manualHashesOverride = it.manualHashesOverride
             // Slots the user edited stay as they are; otherwise the subscription owns its leading slots
             // and local trailing slots survive until replaced.

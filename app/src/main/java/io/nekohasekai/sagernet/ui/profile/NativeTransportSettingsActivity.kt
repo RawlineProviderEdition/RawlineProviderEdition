@@ -621,8 +621,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val current=options.indexOfFirst { it.first==accountChoice }.coerceAtLeast(0)
             app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext()).setTitle(accountPick.title)
                 .setSingleChoiceItems(options.map { it.second }.toTypedArray(),current) { dialog,which ->
+                    // Kept in the draft: it is stored with the final server, port and password only once the profile saves.
                     accountChoice=options[which].first
-                    lab.setProfileAccount(accountType,cachedServer(),cachedPort(),accountChoice!!,cachedPassword())
+                    // Marks the draft as changed, so leaving asks to save the new choice.
+                    DataStore.profileCacheStore.putString(cache("account_choice"),"slot:"+accountChoice)
                     dialog.dismiss();refreshEditors()
                 }.setNegativeButton(android.R.string.cancel,null).show()
             true

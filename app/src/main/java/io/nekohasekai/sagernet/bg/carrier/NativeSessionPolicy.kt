@@ -100,8 +100,26 @@ internal object NativeSessionPolicy {
         if (text.isEmpty()) return null
         return if (marker.startsWith("Ошибка кредов")) "не удалось получить TURN-доступ: $text" else text
     }
+    /** Fixed texts for the server's public refusal codes (WDTT Plus SERVER_REJECTED_V1, DENIED:<code>). */
+    fun rejectionMessage(code:String):String = when(code) {
+        "wrong_password" -> "Сервер отклонил пароль подключения. Проверьте пароль в профиле"
+        "expired" -> "Срок действия пароля истёк. Продлите доступ на сервере"
+        "device_mismatch" -> DEVICE_BOUND
+        "deactivated" -> "Доступ отключён на сервере"
+        "server_storage" -> "Сервер не смог сохранить привязку устройства. Повторите позже или проверьте сервер"
+        "protocol" -> "Клиент и сервер несовместимы по версии протокола. Обновите сервер или клиент"
+        else -> "Сервер отказал в доступе"
+    }
+    private const val DEVICE_BOUND="Пароль уже привязан к другому устройству. Для этого устройства или клиента создайте на сервере отдельный доступ или сбросьте привязку"
+    private val rejectionCode=Regex("(?:SERVER_REJECTED_V1\\||DENIED:)([a-z_]+)")
+    private fun boundElsewhere(line:String)=line.contains("привязан к другому устройству") || line.contains("уже привязан")
     fun startupFailure(line:String):String? = when {
         line.startsWith("Soar:") -> "Ошибка Soar: " + line.substringAfter("Soar:").trim()
+        // Said apart from a wrong password: the same server account is in use by another device or client.
+        // The bundled CSQTT bridge rewrites the refusal into its own sentence before it ends the session.
+        (line.contains("FATAL_AUTH:") && boundElsewhere(line)) || line.contains("Пароль CSQTT привязан к другому устройству") -> DEVICE_BOUND
+        rejectionCode.containsMatchIn(line) -> rejectionMessage(rejectionCode.find(line)!!.groupValues[1])
+        line.contains("FATAL_AUTH:") && line.contains("срок действия пароля истёк", true) -> rejectionMessage("expired")
         line.contains("[MRTT] FATAL_AUTH:") -> line.substringAfter("[MRTT] FATAL_AUTH:").trim()
         line.contains("[MRTT] FATAL_PROTOCOL:") -> line.substringAfter("[MRTT] FATAL_PROTOCOL:").trim()
         line.trim() == "FATAL_FREETURN: ${FreeTurnRetry.EXPIRED}" -> FreeTurnRetry.EXPIRED
@@ -112,12 +130,8 @@ internal object NativeSessionPolicy {
         line.contains("SSTP connection failed:") -> "Ошибка SSTP: " + line.substringAfter("SSTP connection failed:").trim()
         line.contains("SSTP configuration error:") -> "Ошибка SSTP: " + line.substringAfter("SSTP configuration error:").trim()
         line.contains("SSTP virtualNet error:") -> "Ошибка SSTP: " + line.substringAfter("SSTP virtualNet error:").trim()
-        // Said apart from a wrong password: the same server account is in use by another device or client.
-        line.contains("FATAL_AUTH:") && (line.contains("привязан к другому устройству") || line.contains("уже привязан")) ->
-            "Пароль уже привязан к другому устройству. Для этого устройства или клиента создайте на сервере отдельный доступ или сбросьте привязку"
-        line.contains("FATAL_AUTH:") || line.contains("Сервер отказал в авторизации CSQTT") ||
-            line.contains("Пароль CSQTT привязан к другому устройству") -> "Сервер отклонил авторизацию: проверьте пароль, срок доступа и привязку устройства"
-        line.contains("FATAL_PROTOCOL:") || line.contains("Клиент и сервер CSQTT несовместимы") -> "Сервер отклонил несовместимый протокол подключения"
+        line.contains("FATAL_AUTH:") || line.contains("Сервер отказал в авторизации CSQTT") -> "Сервер отклонил авторизацию: проверьте пароль, срок доступа и привязку устройства"
+        line.contains("FATAL_PROTOCOL:") || line.contains("Клиент и сервер CSQTT несовместимы") -> rejectionMessage("protocol")
         else -> null
     }
 }

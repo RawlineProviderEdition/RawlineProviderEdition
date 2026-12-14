@@ -18,8 +18,9 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     override fun parseFromJson(obj:JsonObject):Boolean {
         data=obj.copy();name=obj.string("name").ifEmpty { obj.string("tag") }
         for((key,value) in listOf("provider" to "jitsi","transport" to "datachannel","dns" to "8.8.8.8:53")) if(!data.contains(key)) data[key]=value
+        if(data.string("transport")=="vp8channel" && data.contains("options")) data["options"]=vp8Options(data.obj("options"))
         if(obj.string("device_id").isNotEmpty()) deviceId=obj.string("device_id")
-        val room=data.string("room");val url=LinkParser.parse(if(room.startsWith("https://")) room else "https://"+room)
+        val room=data.string("room");val url=LinkParser.parse(if(isUrl(room)) room else "https://"+room)
         server=url.host.ifEmpty { data.string("provider") };serverPort=443
         return valid()
     }
@@ -33,8 +34,8 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         if(provider=="wbstream" && transport=="datachannel" && data.string("token").isEmpty()) return false
         if(room.isBlank() || room.any { it in "\r\n" } || !data.string("key").matches(Regex("[0-9a-fA-F]{64}"))) return false
         if(provider=="jitsi") {
-            val url=LinkParser.parse(if(room.startsWith("https://")) room else "https://"+room)
-            if(!url.isValid || url.scheme!="https" || url.host.isEmpty() || url.path.length<2 || url.userName.isNotEmpty()) return false
+            val url=LinkParser.parse(if(isUrl(room)) room else "https://"+room)
+            if(!url.isValid || !url.scheme.equals("https",ignoreCase=true) || url.host.isEmpty() || url.path.length<2 || url.userName.isNotEmpty()) return false
         }
         val dns=LinkParser.parse("tcp://"+data.string("dns"))
         if(!dns.isValid || dns.host.isEmpty() || dns.port !in 1..65535 || dns.path.isNotEmpty() || dns.userName.isNotEmpty()) return false
@@ -46,44 +47,86 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
             else if(key=="video-qr-recovery") { if(value !in listOf("low","medium","high","highest")) return false }
             else { val number=value.toString().toIntOrNull() ?: return false;val range=limits[key] ?: return false;if(number !in range) return false }
         }
-        if(options.string("video-codec")=="tile" && (options["video-w"].toString()!="1080" || options["video-h"].toString()!="1080")) return false
+        // The bridge sizes a tile stream 1080 x 1080 when the link leaves the size out.
+        if(options.string("video-codec")=="tile" && listOf("video-w","video-h").any { options.contains(it) && options[it].toString()!="1080" }) return false
         return true
     }
+    // olcrtc://PROVIDER?TRANSPORT[<k=v&...>]@ROOM#KEY[%DEVICE][$LABEL], the grammar of the upstream link package.
     override fun parseFromLink(link:String):Boolean {
-        val trimmed=link.trim()
-        if(!trimmed.startsWith("olcrtc://",ignoreCase=true) || trimmed.length>16384) return false
+        val trimmed=link.trim().removePrefix("\uFEFF").trim()
+        if(!trimmed.startsWith("olcrtc://",ignoreCase=true) || trimmed.length>16384 || trimmed.any { it in "\r\n" }) return false
         val text=trimmed.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1)
-        // The key is the 64 hex digits closing the link or followed by the comment: a room URL may carry its own '#'.
-        val hash=if(at<0) -1 else KEY_MARK.findAll(text,at+1).lastOrNull()?.range?.first ?: text.indexOf('#',at+1)
-        if(question<1 || at<=question || hash<=at) return false
-        val dollar=text.indexOf('$',hash+1)
-        val room = text.substring(at + 1, hash)
-        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question).trim().lowercase(),"room" to if (room.startsWith("https://")) room else LinkCodec.decodeFully(room),
-            "key" to text.substring(hash+1,if(dollar<0) text.length else dollar),"name" to if(dollar<0) "" else LinkCodec.decodeFully(text.substring(dollar+1)))
-        var spec=text.substring(question+1,at);val bracket=spec.indexOf('<')
+        if(question<1 || at<=question) return false
+        val hash=keyStart(text,at)
+        if(hash<=at) return false
+        val tail=text.substring(hash+1);val dollar=tail.indexOf('$');val keyEnd=if(dollar<0) tail.length else dollar
+        val percent=tail.substring(0,keyEnd).indexOf('%')
+        // The device after '%' is the issuing app's client id: this install keeps its own.
+        val key=tail.substring(0,if(percent<0) keyEnd else percent).trim()
+        val room=text.substring(at+1,hash).trim()
+        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question).trim().lowercase(),"room" to if(isUrl(room)) room else LinkCodec.decodeFully(room),
+            "key" to key,"name" to if(dollar<0) "" else LinkCodec.decodeFully(tail.substring(dollar+1).trim()))
+        var spec=text.substring(question+1,at).trim();val bracket=spec.indexOf('<')
         if(bracket>=0) {
             if(!spec.endsWith('>')) return false
             val query=LinkParser.parse("https://options.invalid/?"+spec.substring(bracket+1,spec.length-1)).query
             val options=JsonObject()
-            for((key,value) in query.items) { if(options.contains(key)) return false;if(key !in listOf("video-bitrate","video-hw")) options[key]=LinkCodec.decodeFully(value) }
-            obj["options"]=options;spec=spec.substring(0,bracket)
+            for((rawKey,value) in query.items) {
+                val option=LinkCodec.decodeFully(rawKey).trim().lowercase()
+                if(options.contains(option)) return false
+                if(option !in listOf("video-bitrate","video-hw")) options[option]=LinkCodec.decodeFully(value).trim()
+            }
+            obj["options"]=options;spec=spec.substring(0,bracket).trim()
         }
-        obj["transport"]=TRANSPORT_ALIASES[spec.trim().lowercase()] ?: spec.trim().lowercase();return parseFromJson(obj)
+        obj["transport"]=TRANSPORT_ALIASES[spec.lowercase()] ?: spec.lowercase();return parseFromJson(obj)
     }
     override fun exportToJson()=data.copy().also { it["type"]=type;it["name"]=name;it["device_id"]=deviceId }
     override fun exportIdentity()=exportToJson().also { it.remove("name");it.remove("tag");it.remove("device_id") }
     override fun exportToLink():String {
-        if(!valid() || data.string("token").isNotEmpty() || data.string("channel").isNotEmpty()) return ""
+        // The URI has no field for an account token, a channel or a resolver: such a profile travels as JSON.
+        if(!valid() || data.string("token").isNotEmpty() || data.string("channel").isNotEmpty() || data.string("dns")!=DEFAULT_DNS) return ""
         var spec=data.string("transport")
         val options=data.obj("options")
         if(options.isNotEmpty()) spec+="<"+options.sortedKeys().joinToString("&") { it+"="+LinkCodec.percentEncodeAll(options[it].toString()) }+">"
         val room = data.string("room")
-        val linkRoom = if (room.startsWith("https://")) room else LinkCodec.percentEncodeAll(room)
+        val linkRoom = if (isUrl(room)) room else LinkCodec.percentEncodeAll(room)
         return "olcrtc://"+data.string("provider")+"?"+spec+"@"+linkRoom+"#"+data.string("key")+if(name.isEmpty()) "" else "$"+LinkCodec.percentEncodeAll(name)
     }
     override fun build(ctx:BuildContext)=BuildResult(JsonObject(),"olcRTC requires a prepared native transport bridge")
     companion object {
-        private val KEY_MARK=Regex("#[0-9a-fA-F]{64}(?=\\$|$)")
+        private const val DEFAULT_DNS="8.8.8.8:53"
+        private fun isUrl(room:String)=room.startsWith("https://",ignoreCase=true)
+        private fun isHex(c:Char)=c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+        /**
+         * The '#' that opens the key: the first one after the room followed by exactly 64 hex digits and then
+         * the end, '%' or '$'. A room URL may carry its own '#', and a later key-like '#' sits in the label.
+         * Without such a '#' it is the first one, as upstream reads it, and validation refuses the key.
+         */
+        internal fun keyStart(text:String,at:Int):Int {
+            var i=text.indexOf('#',at+1);val first=i
+            while(i>=0) {
+                val end=i+65
+                if(end<=text.length && (i+1 until end).all { isHex(text[it]) }) {
+                    val rest=text.substring(end).trimStart()
+                    if(rest.isEmpty() || rest[0]=='%' || rest[0]=='$') return i
+                }
+                i=text.indexOf('#',i+1)
+            }
+            return first
+        }
+        /**
+         * VP8 reads vp8-fps and vp8-batch. Links and older profiles also write fps and batch: the full name wins,
+         * a value that is not a number falls back to the default and the rest is clamped, as the upstream app reads it.
+         */
+        internal fun vp8Options(options:JsonObject):JsonObject {
+            val out=options.copy()
+            for((full,short,range) in listOf(Triple("vp8-fps","fps",1..120),Triple("vp8-batch","batch",1..64))) {
+                val value=(if(out.contains(full)) out[full] else out[short])?.toString()?.trim()
+                out.remove(short);out.remove(full)
+                value?.toIntOrNull()?.let { out[full]=it.coerceIn(range).toString() }
+            }
+            return out
+        }
         /** Short names some subscriptions use in place of the transport ids of the URI convention. */
         private val TRANSPORT_ALIASES=mapOf("dc" to "datachannel","data" to "datachannel","vp8" to "vp8channel","sei" to "seichannel","video" to "videochannel")
     }

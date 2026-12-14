@@ -1218,6 +1218,13 @@ class ConfigGenerator @JvmOverloads constructor(
         val remoteBases = ArrayList<JsonObject>()
         fun addresses(text: String) = DnsServers.splitAddresses(text).ifEmpty { listOf(text) }
         fun roleTags(tag: String, count: Int) = (0 until count).map { if (it == 0) tag else hopTag(tag, it) }
+        // A TCP-only bridge cannot carry a udp or quic resolver: udp keeps its server over TCP, quic goes to DoH.
+        fun tcpOnlyDns(server: JsonObject): JsonObject = when {
+            !state.proxyTcpOnly -> server
+            server.string("type") == "udp" -> server.copy().also { it["type"] = "tcp" }
+            server.string("type") == "quic" -> DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(server.string("server")))
+            else -> server
+        }
 
         if (!state.forTest) {
             // The authenticated SSTP bridge resolves this alias using only negotiated VPN resolvers.
@@ -1235,6 +1242,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 if (state.proxyUsesXray && (remoteDnsObj.string("type") == "udp" || remoteDnsObj.string("type") == "quic")) {
                     remoteDnsObj = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(remoteDnsObj.string("server")))
                 }
+                remoteDnsObj = tcpOnlyDns(remoteDnsObj)
                 if (index == 0) {
                     state.tunnelDnsLabel = when {
                         state.sstpDnsTag.isNotEmpty() -> "tcp/sstp"
@@ -1341,6 +1349,7 @@ class ConfigGenerator @JvmOverloads constructor(
             // Through Xray a resolver cannot use udp or quic, as for dns-remote.
             if (viaProxy && state.proxyUsesXray && (type == "udp" || type == "quic"))
                 server = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(server.string("server")))
+            if (viaProxy) server = tcpOnlyDns(server)
             server["tag"] = tag
             if (type != "local" && type != "dhcp") server["domain_resolver"] = Tags.DNS_LOCAL
             if (viaProxy) server["detour"] = state.sstpDnsTag.ifEmpty { Tags.PROXY }

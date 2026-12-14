@@ -116,4 +116,18 @@ class NativeSessionPolicyTest {
         assertNull(NativeSessionPolicy.exitReason("[КЛИЕНТ] Все воркеры завершены"))
         assertNull(NativeSessionPolicy.exitReason("[ГРУППА #1] Ошибка кредов:   "))
     }
+    @Test fun bridgeAndServerRefusalsKeepTheirExactCause() {
+        val bound = NativeSessionPolicy.rejectionMessage("device_mismatch")
+        // The bundled CSQTT bridge rewrites FATAL_AUTH into its own sentence.
+        assertEquals(bound, NativeSessionPolicy.startupFailure("[CSQTT] Пароль CSQTT привязан к другому устройству. Создайте отдельный пароль для этого ПК."))
+        assertEquals(bound, NativeSessionPolicy.startupFailure("[MRTT] FATAL_AUTH: пароль привязан к другому устройству"))
+        assertEquals(bound, NativeSessionPolicy.startupFailure("DENIED:device_mismatch"))
+        assertEquals(bound, NativeSessionPolicy.startupFailure("2026/12/14 10:00:00.000000 SERVER_REJECTED_V1|device_mismatch"))
+        assertFalse(bound.contains("ПК"))
+        assertEquals(NativeSessionPolicy.rejectionMessage("expired"), NativeSessionPolicy.startupFailure("SERVER_REJECTED_V1|expired"))
+        assertEquals(NativeSessionPolicy.rejectionMessage("denied"), NativeSessionPolicy.startupFailure("SERVER_REJECTED_V1|something_else"))
+        assertEquals(NativeSessionPolicy.rejectionMessage("protocol"), NativeSessionPolicy.startupFailure("[CSQTT] Клиент и сервер CSQTT несовместимы по версии протокола или числу потоков."))
+        // "not bound" is a different refusal from "bound elsewhere".
+        assertNotEquals(bound, NativeSessionPolicy.startupFailure("FATAL_AUTH: устройство не привязано"))
+    }
 }

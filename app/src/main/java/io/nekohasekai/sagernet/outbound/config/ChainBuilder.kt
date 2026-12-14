@@ -468,7 +468,6 @@ internal class ChainBuilder(
             if (tag in listOf(Tags.PROXY, Tags.WARP_BYPASS) &&
                 (profiles.get(hop.id) as? app.rawline.mobile.outbound.types.Sstp)?.useServerDns == true
             ) state.sstpDnsTag = tag
-            if (hop.outbound is app.rawline.mobile.outbound.types.WireGuard && !opts.warpWrap) state.wireGuardTags.add(tag)
             if (tag == Tags.PROXY) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.tunnelResolvers()?.joinToString(",")?.takeIf { it.isNotEmpty() }?.let { state.wireGuardDns = it }
             val result = hop.outbound.buildChecked(ctx)
             if (!result.ok) {
@@ -477,7 +476,10 @@ internal class ChainBuilder(
             }
             val obj = result.json
             obj["tag"] = tag
-            if (state.carrierPlans[hop.id]?.tcpOnly == true) obj["network"] = "tcp"
+            if (state.carrierPlans[hop.id]?.tcpOnly == true) {
+                obj["network"] = "tcp"
+                if (tag == Tags.PROXY) state.proxyTcpOnly = true
+            }
             if (idx == 0 || (opts.warpWrap && idx == 1)) {
                 val tunnelDns = when (val outbound = hop.outbound) {
                     is app.rawline.mobile.outbound.types.OpenConnect -> outbound.tunnel_dns
