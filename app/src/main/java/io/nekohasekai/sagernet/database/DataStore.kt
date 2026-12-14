@@ -160,6 +160,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var relayDefaultWdttplusAuth by SettingsRegistry.RELAY_DEFAULT_WDTTPLUS_AUTH
     var relayDefaultMrttAuth by SettingsRegistry.RELAY_DEFAULT_MRTT_AUTH
     var relayDefaultMrttTransport by SettingsRegistry.RELAY_DEFAULT_MRTT_TRANSPORT
+    var relayImportDefaults by SettingsRegistry.RELAY_IMPORT_DEFAULTS
     var skipDeleteConfirmation by SettingsRegistry.SKIP_DELETE_CONFIRMATION
     var allowBetaUpdate by SettingsRegistry.ALLOW_BETA_UPDATE
 

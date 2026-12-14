@@ -22,7 +22,7 @@ internal class MrttConfigError(reason: String) : IllegalArgumentException("MRTT:
 class Mrtt:Qwdtt() {
     override val carrierKind get() = app.rawline.mobile.bg.carrier.CarrierKind.MRTT
     /** vk or max: whose call gives TURN. */
-    var provider=if(defaultTeams("mrtt")) "teams" else "vk"
+    var provider=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","provider") }.getOrNull()?.ifEmpty { null } ?: "vk"
     /** The link's server access (sa): pin, bp, prov, dns, dk. With dns and dk the server's account can serve this profile. */
     var serverAccess=""
     /** A v3 link's server binding (ProfileTurnBindings JSON), as the app stores it. */
@@ -30,12 +30,13 @@ class Mrtt:Qwdtt() {
     /** The server binding when the link has one; otherwise, or when switched off, the client's own account. */
     var useServer=true
     var clientPort=9000
-    var turnTransport="udp"
+    var turnTransport=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","turn_transport") }.getOrNull()?.ifEmpty { null } ?: "udp"
     var srtpMode="auto"
     init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
     override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else if(provider=="teams") "VK Teams" else "VK")+")"
 
-    override fun parseFromJson(obj:JsonObject):Boolean {
+    override fun parseFromJson(source:JsonObject):Boolean {
+        val obj=app.rawline.mobile.outbound.RelayImportDefaults.apply("mrtt",source)
         if(obj.string("type")!="mrtt") return false
         name=obj.string("tag").ifEmpty { obj.string("name") }
         server=obj.string("server").trim()
@@ -72,8 +73,10 @@ class Mrtt:Qwdtt() {
     override fun parseFromLink(link:String):Boolean {
         val fields=importLink(link) ?: return false
         if (!parseFromJson(fields)) return false
+        // A link that names no service and carries no binding takes the chosen one (VK, MAX or VK Teams).
         if (provider=="vk" && !hasServerBinding() && !fields.contains("use_server") &&
-            jsonObject(serverAccess)?.string("prov").isNullOrEmpty() && defaultTeams("mrtt")) provider="teams"
+            jsonObject(serverAccess)?.string("prov").isNullOrEmpty())
+            provider=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","provider") }.getOrNull()?.ifEmpty { null } ?: "vk"
         return true
     }
 

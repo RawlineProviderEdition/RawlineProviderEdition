@@ -36,7 +36,8 @@ class WdttPlus : Qwdtt() {
         else -> "TARVIS (WDTT Plus)"
     }
 
-    override fun parseFromJson(obj: JsonObject): Boolean {
+    override fun parseFromJson(source: JsonObject): Boolean {
+        val obj = app.rawline.mobile.outbound.RelayImportDefaults.apply("wdttplus", source)
         if (obj.string("type") != "wdttplus") return false
         val copy = obj.copy(); copy["type"] = "qwdtt"; copy.remove("mode"); copy.remove("raw_port"); copy.remove("turn_tcp")
         val requestedWorkers = if (obj.contains("workers")) obj.int("workers") else 18

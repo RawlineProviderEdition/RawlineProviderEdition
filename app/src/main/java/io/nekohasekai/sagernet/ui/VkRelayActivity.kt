@@ -13,8 +13,6 @@ import androidx.preference.*
 import app.rawline.mobile.R
 import app.rawline.mobile.bg.carrier.VkRelayAccount
 import app.rawline.mobile.bg.carrier.VkRelayLogin
-import app.rawline.mobile.database.DataStore
-import moe.matsuri.nb4a.ui.SimpleMenuPreference
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 
@@ -152,6 +150,12 @@ class VkRelayActivity : ThemedActivity() {
         override fun onViewCreated(view: android.view.View,state: Bundle?) {
             super.onViewCreated(view,state);MobileSettingsStyle.apply(this,view)
         }
+        // Back from a protocol's screen: its line shows the new choices.
+        override fun onResume() {
+            super.onResume()
+            for (protocol in app.rawline.mobile.outbound.RelayImportDefaults.protocols)
+                findPreference<Preference>("relay_defaults_" + protocol.kind)?.summary = app.rawline.mobile.outbound.RelayImportDefaults.summary(protocol.kind)
+        }
         private fun build() {
             preferenceScreen.removeAll()
             // The deploy first, then the modes of new profiles; VK and MAX accounts live in the account lab.
@@ -170,24 +174,24 @@ class VkRelayActivity : ThemedActivity() {
                     }
                 }
             })
-            // The mode each relay protocol takes when a link or a new profile names none.
-            val modes = PreferenceCategory(requireContext()).apply { title = "Режимы по умолчанию";summary="Для новых и импортированных профилей, если ссылка режим не задаёт" }
+            // What each relay protocol's new and imported profiles take where their link names nothing: a screen per protocol.
+            val modes = PreferenceCategory(requireContext()).apply {
+                title = "Режимы по умолчанию"
+                summary = "Параметры импорта, если ссылка или подписка их не задаёт. Выбор в самом профиле остаётся и после обновления подписки"
+            }
             preferenceScreen.addPreference(modes)
-            fun choice(title: String, values: List<String>, labels: List<String>, get: () -> String, set: (String) -> Unit) =
-                modes.addPreference(SimpleMenuPreference(requireContext()).apply {
-                    this.title = title;isPersistent=false;key="relay_default_"+title
-                    entries=labels.toTypedArray();entryValues=values.toTypedArray();value=get()
-                    summaryProvider=ListPreference.SimpleSummaryProvider.getInstance()
-                    setOnPreferenceChangeListener { _,new -> set(new.toString());true }
-                })
-            choice("qWDTT: вход",listOf("vk","teams"),listOf("Аккаунт VK (по умолчанию)","VK Teams (без аккаунта)"),{ DataStore.relayDefaultQwdttAuth }) { DataStore.relayDefaultQwdttAuth=it }
-            choice("TARVIS (WDTT Plus): вход",listOf("vk","teams"),listOf("Аккаунт VK (по умолчанию)","VK Teams (без аккаунта)"),{ DataStore.relayDefaultWdttplusAuth }) { DataStore.relayDefaultWdttplusAuth=it }
-            choice("MRTT: вход",listOf("vk","teams"),listOf("Аккаунт VK (по умолчанию)","VK Teams (без аккаунта)"),{ DataStore.relayDefaultMrttAuth }) { DataStore.relayDefaultMrttAuth=it }
-            choice("qWDTT",listOf("wg","raw"),listOf("WG (по умолчанию)","RAW"),{ DataStore.relayDefaultQwdttMode }) { DataStore.relayDefaultQwdttMode=it }
-            choice("WDTT на движке qWDTT",listOf("wg","raw"),listOf("WG (по умолчанию)","RAW"),{ DataStore.relayDefaultWdttPlusMode }) { DataStore.relayDefaultWdttPlusMode=it }
-            choice("CSQTT: транспорт TURN",listOf("udp","tcp_tls"),listOf("UDP (по умолчанию)","TCP/TLS"),{ DataStore.relayDefaultCsqttTransport }) { DataStore.relayDefaultCsqttTransport=it }
-            choice("CSQTT: режим SRTP",listOf("auto","wrap","dtls"),listOf("Автоматически (по умолчанию)","WRAP-SRTP","DTLS-SRTP"),{ DataStore.relayDefaultCsqttSrtp }) { DataStore.relayDefaultCsqttSrtp=it }
-            choice("MRTT: транспорт TURN",listOf("udp","tcp_tls"),listOf("UDP (по умолчанию)","TCP/TLS"),{ DataStore.relayDefaultMrttTransport }) { DataStore.relayDefaultMrttTransport=it }
+            for (protocol in app.rawline.mobile.outbound.RelayImportDefaults.protocols) modes.addPreference(Preference(requireContext()).apply {
+                title = protocol.title; key = "relay_defaults_" + protocol.kind; isPersistent = false
+                summary = app.rawline.mobile.outbound.RelayImportDefaults.summary(protocol.kind)
+                setIcon(R.drawable.ic_mobile_settings);widgetLayoutResource=R.layout.qmobile_preference_arrow
+                fragment=RelayImportDefaultsFragment::class.java.name
+                extras.putString("kind",protocol.kind)
+                setOnPreferenceClickListener {
+                    if(parentFragment is SettingsFragment) false else {
+                        parentFragmentManager.beginTransaction().replace((requireView().parent as android.view.View).id,RelayImportDefaultsFragment().apply { arguments=Bundle().apply { putString("kind",protocol.kind) } }).addToBackStack(null).commit();true
+                    }
+                }
+            })
         }
     }
 }

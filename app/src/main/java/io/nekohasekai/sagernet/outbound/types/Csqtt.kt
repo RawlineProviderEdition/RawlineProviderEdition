@@ -16,7 +16,8 @@ class Csqtt:Qwdtt() {
     var version = "2.5.0"
     init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified" }
     override fun displayType()=(if(version=="2.1.9") "CSQTT 2.1.9 (" else if(version=="2.5.3") "CSQTTR 2.5.3 (" else "CSQTT (")+turnTransport.uppercase()+")"
-    override fun parseFromJson(obj:JsonObject):Boolean {
+    override fun parseFromJson(source:JsonObject):Boolean {
+        val obj=app.rawline.mobile.outbound.RelayImportDefaults.apply("csqtt",source)
         if(obj.string("type")!="csqtt") return false
         val copy=obj.copy();copy["type"]="qwdtt"
         if(!copy.contains("turn_tcp")) copy["turn_tcp"]=false

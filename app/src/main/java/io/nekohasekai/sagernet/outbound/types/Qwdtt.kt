@@ -47,12 +47,8 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
     var teams=false
     var preferTeams = defaultTeams("qwdtt")
     protected fun defaultTeams(kind: String): Boolean = runCatching {
-        when (kind) {
-            "qwdtt" -> app.rawline.mobile.database.DataStore.relayDefaultQwdttAuth
-            "wdttplus" -> app.rawline.mobile.database.DataStore.relayDefaultWdttplusAuth
-            "mrtt" -> app.rawline.mobile.database.DataStore.relayDefaultMrttAuth
-            else -> "vk"
-        } == "teams"
+        if (kind == "mrtt") app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt", "provider") == "teams"
+        else app.rawline.mobile.outbound.RelayImportDefaults.flag(kind, "prefer_teams")
     }.getOrDefault(false)
     var turnAccount: JsonObject?=null
     /** Imported from a plain wdtt://host:dtls:wg:local:pass link: shown as WDTT and shared in that form. */
@@ -67,7 +63,9 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
             (if (carrierKind == CarrierKind.QWDTT && mode == "raw") rawPort else serverPort).toString(),
             if (carrierKind == CarrierKind.CSQTT) password else deviceId)
     override fun displayType()=(if(wdttLink) "WDTT" else "qWDTT")+if(mode == "wg") " (WG)" else " (RAW)"
-    override fun parseFromJson(obj:JsonObject):Boolean {
+    override fun parseFromJson(source:JsonObject):Boolean {
+        // CSQTT, MRTT and TARVIS fill in their own defaults before they come through here as "qwdtt".
+        val obj=if(this::class==Qwdtt::class) app.rawline.mobile.outbound.RelayImportDefaults.apply("qwdtt",source) else source
         if(obj.string("type") !in listOf("qwdtt","wdtt")) return false
         super.parseFromJson(obj)
         preferTeams = obj.bool("prefer_teams")

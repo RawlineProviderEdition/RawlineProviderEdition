@@ -87,7 +87,10 @@ object ProfileImport {
             Scan.decodeBase64UrlSafe(body)?.let { body = it }
         }
         val parser = Parser(preference, ctx)
-        parser.document(body, allowBase64 = false, needParse = true, depth = 0)
+        // Every import reads its documents here: relay profiles fill what their links leave out from the chosen defaults.
+        app.rawline.mobile.outbound.RelayImportDefaults.importing {
+            parser.document(body, allowBase64 = false, needParse = true, depth = 0)
+        }
         return Result(parser.produced, parser.reports)
     }
 
