@@ -30,8 +30,12 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
     private fun cache(path: String) = "native.$path"
     private var document = JsonObject()
     private val fields = linkedMapOf<String, Any>()
+    /** olcRTC options the profile did not set: the bridge picks them, so a save leaves them out again. */
+    private val absentOptions = mutableSetOf<String>()
     /** The profile's lab account: empty for the first bound one, a slot, or Teams; null where the type has none. */
     private var accountChoice: String? = null
+    /** The account choice to store once the profile is written: (type, server, port, choice, password). */
+    private var pendingAccount: List<Any>? = null
 
     /** FreeTurn's calls, one per line or comma, as its client reads them. */
     private fun freeturnCalls() = document.string("links").split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -50,8 +54,11 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             for((key,value) in mapOf("provider" to "jitsi","transport" to "datachannel","room" to "","key" to "","token" to "","channel" to "","dns" to "8.8.8.8:53"))
                 if(!document.contains(key)) document[key]=value
             val options=document.obj("options")
+            absentOptions.clear()
             for((key,value) in optionDefaults)
-                if(!options.contains(key)) options[key]=value
+                if(!options.contains(key)) { absentOptions+=key;options[key]=value }
+            // The bridge's own width: 1920 for QR, 1080 for tile (carriers/olcrtc).
+            if("video-w" in absentOptions && options.string("video-codec")!="tile") options["video-w"]=1920
             document["options"]=options
         }
         // A new profile is a Session; an imported one keeps exactly what its link says.
@@ -61,7 +68,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         }
         if(type == "openflux" && !document.contains("context")) document["context"]=""
         if(type == "openfluxkey")
-            for((key,value) in mapOf("transport" to "boards","doc_url" to "","key_token" to "","e2e_encryption" to false))
+            for((key,value) in mapOf("transport" to "boards","doc_url" to "","doc_urls" to JsonArray(),"max_uid" to 0L,"max_token" to "","key_token" to "","e2e_encryption" to false))
                 if(!document.contains(key)) document[key]=value
         if(type in dnsTypes) {
             val defaults=linkedMapOf<String,Any>("domain" to "","resolvers" to JsonArray())
@@ -123,7 +130,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else {
                     fields[path] = value
                     DataStore.profileCacheStore.putString(cache(path), when(value) {
-                        is JsonArray -> if(key in listOf("hashes","resolvers")) value.strings().joinToString("\n") else value.toCompact()
+                        is JsonArray -> if(key in listOf("hashes","resolvers","doc_urls")) value.strings().joinToString("\n") else value.toCompact()
                         is JsonObject -> value.toCompact()
                         else -> value.toString()
                     })
@@ -158,7 +165,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "ikev2" -> listOf("name", "server", "server_port", "username", "password", "psk", "local_id", "remote_id", "ca")
             "freeturn" -> listOf("name","server","server_port","provider") + (1..freeturnSlots()).map { "hash_$it" } + listOf("wg_config","tunnel_mode","bond","relay_transport","threads","streams_per_cred",
                 "obf_profile","obf_key","obf_timing","client_id","dns_mode","dns_servers","turn_host")
-            "openfluxkey" -> listOf("name","transport","doc_url","key_token","e2e_encryption")
+            "openfluxkey" -> listOf("name","transport","doc_url","doc_urls","max_uid","max_token","key_token","e2e_encryption")
             "aivpn" -> listOf("name","key","mask","polymorphic","adaptive_level","dns")
             "s3bypass" -> listOf("name") + listOf("endpoint","region","bucket","prefix","sessionsDir","accessKey","secretKey").map { "storage.$it" } +
                 listOf("pollIntervalMs","writeIntervalMs","idleTimeoutSec","maxFileSizeBytes").map { "tuning.$it" }
@@ -208,8 +215,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             if(path.startsWith("options.") && text.isBlank()) { obj.remove(key); continue }
             obj[key] = when(original) {
                 is Boolean -> text.toBooleanStrict()
-                is Number -> text.toLong()
-                is JsonArray -> if(key in listOf("hashes","resolvers")) JsonArray.of(*text.split(Regex("[,\\s]+" )).filter { it.isNotBlank() }.toTypedArray())
+                is Number -> if(path=="max_uid" && text.isBlank()) 0L else text.toLong()
+                is JsonArray -> if(key in listOf("hashes","resolvers","doc_urls")) JsonArray.of(*text.split(Regex("[,\\s]+" )).filter { it.isNotBlank() }.toTypedArray())
                     else JsonInput.parseValue(text) as? JsonArray ?: error("$key: JSON array required")
                 is JsonObject -> if(text.isBlank()) JsonObject() else JsonInput.parseObjectOrNull(text) ?: error("$key: JSON object required")
                 else -> text
@@ -233,6 +240,14 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val transport=DataStore.profileCacheStore.getString(cache("transport")).orEmpty()
             val options=result.obj("options")
             for(key in optionDefaults.keys) if(!optionVisible(key,transport)) options.remove(key)
+            // An option the profile left out stays out while it still holds the bridge's value for it,
+            // so a rename does not pin a size; the width default follows the codec (QR 1920, tile 1080).
+            for(key in absentOptions) {
+                if(!options.contains(key)) continue
+                val text=options[key].toString()
+                val bridgeValue=if(key=="video-w") (if(options.string("video-codec")=="tile") "1080" else "1920") else optionDefaults[key].toString()
+                if(text==bridgeValue || (key=="video-w" && text in listOf("1080","1920"))) options.remove(key)
+            }
         }
         if(type=="openflux") {
             val transports=JsonArray()
@@ -265,18 +280,33 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             result["backend"]=backend
         }
         if(type in dnsTypes) for(key in listOf("cert","idle_timeout","keepalive")) if(result.string(key).isBlank()) result.remove(key)
+        // Only what the profile carries: empty fields of the other OpenFlux carriers stay out of the profile and its link.
+        if(type=="openfluxkey") {
+            for(key in listOf("doc_url","key_token","max_token")) if(result.string(key).isBlank()) result.remove(key)
+            if(result.integer("max_uid")==0L) result.remove("max_uid")
+            if(result.array("doc_urls").isEmpty()) result.remove("doc_urls")
+            if(!result.bool("e2e_encryption")) result.remove("e2e_encryption")
+        }
         if (type in listOf("qwdtt","wdttplus") && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
         val candidate = OutboundFactory.newByType(type)
         // A profile may be saved without hashes and get them later; the launch asks for them.
         val checked = if(type in listOf("qwdtt","csqtt","mrtt","wdttplus") && result.array("hashes").isEmpty()) result.copy().also { it["hashes"]=JsonArray.of("0".repeat(16)) } else result
-        require(candidate.parseFromJson(checked)) { "Проверьте параметры профиля" }
+        require(candidate.parseFromJson(checked)) { (candidate as? app.rawline.mobile.outbound.types.OpenFluxKey)?.problem() ?: "Проверьте параметры профиля" }
         // The account is the launch's: the check stands in for it.
         if(candidate is app.rawline.mobile.outbound.types.Mrtt) candidate.turnAccount=jsonObjectOf("provider" to candidate.provider,"token" to "validation")
         if(candidate is app.rawline.mobile.outbound.types.Freeturn) candidate.vkToken="validation"
         if (candidate is NativeCarrier) app.rawline.mobile.bg.carrier.CarrierPlan.forValidation(candidate).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
         require(parseFromJson(result))
-        if(accountChoice!=null && result.string("provider")!="teams" && !(this is app.rawline.mobile.outbound.types.Mrtt && useServer && hasServerBinding())) app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type,result.string("server").trim(),
-            if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!,result.string("password"))
+        // Validation, the JSON view and the form's checks serialize too: the choice is only noted here and stored by
+        // afterSaved, under the final server, port and password, once the profile is written.
+        pendingAccount=if(accountChoice!=null && result.string("provider")!="teams" && !(this is app.rawline.mobile.outbound.types.Mrtt && useServer && hasServerBinding()))
+            listOf(type,result.string("server").trim(),if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!,result.string("password")) else null
+    }
+
+    override fun afterSaved(outbound: Outbound) {
+        val (type,server,port,choice,password)=pendingAccount ?: return
+        app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type as String,server as String,port as Int,choice as String,password as String)
+        pendingAccount=null
     }
 
     override suspend fun saveAndExit() {
@@ -321,6 +351,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "pollIntervalMs" to "Опрос хранилища, мс", "writeIntervalMs" to "Запись в хранилище, мс",
             "idleTimeoutSec" to "Тайм-аут простоя, с", "maxFileSizeBytes" to "Наибольший объект, байт",
             "doc_url" to "Ссылка на документ или доску", "key_token" to "Ключ доступа", "e2e_encryption" to "Сквозное шифрование ключом",
+            "doc_urls" to "Ссылки на документы (по одной в строке, минимум две)", "max_uid" to "ID собеседника MAX", "max_token" to "Токен аккаунта MAX",
             "options" to "Другие параметры MasterDNS (JSON)",
             "RESOLVER_BALANCING_STRATEGY" to "Выбор резолверов", "PACKET_DUPLICATION_COUNT" to "Дублирование пакетов (1–10)",
             "SETUP_PACKET_DUPLICATION_COUNT" to "Дублирование пакетов установки потока", "UPLOAD_COMPRESSION_TYPE" to "Сжатие отправки",
@@ -399,14 +430,31 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         fun cachedServer()=DataStore.profileCacheStore.getString(cache("server")).orEmpty().trim()
         fun cachedPassword()=DataStore.profileCacheStore.getString(cache("password")).orEmpty()
         fun cachedPort()=DataStore.profileCacheStore.getString(cache("server_port"))?.toIntOrNull() ?: 0
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
+        // An unsaved choice in the draft (the screen was recreated) wins over the stored one.
+        val draftChoice=DataStore.profileCacheStore.getString(cache("account_choice"))?.takeIf { it.startsWith("slot:") }?.removePrefix("slot:")
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
             if(accountType in listOf("qwdtt","wdttplus") && (editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true) "teams" else "")
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
         fun accountProvider()=if(accountType=="mrtt" && DataStore.profileCacheStore.getString(cache("provider"))=="max") "max" else "vk"
         /** The picker's choices: the first bound account, each bound one, and the hashes where the type has them. */
+        /**
+         * A CSQTT profile's own access, as CarrierPlan reads it: with no lab account named it connects with its own
+         * VK token or call hashes (hidden fields of the form, so read from the draft). Null when it has none.
+         */
+        fun csqttOwnAccess(): String? {
+            if(accountType!="csqtt") return null
+            val source=DataStore.profileCacheStore.getString(cache("hash_source")).orEmpty()
+            val token=DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty()
+            val hashes=DataStore.profileCacheStore.getString(cache("hashes")).orEmpty()
+            return when {
+                source=="auto_js" && token.isNotBlank() -> "Собственный токен VK профиля"
+                source=="manual" && hashes.isNotBlank() -> "Собственные хеши VK профиля"
+                else -> null
+            }
+        }
         fun accountOptions(): List<Pair<String,String>> {
             val provider=accountProvider()
-            val first="" to "Первый аккаунт ${provider.uppercase()} (по умолчанию)"
+            val first="" to (csqttOwnAccess()?.let { "$it (по умолчанию)" } ?: "Первый аккаунт ${provider.uppercase()} (по умолчанию)")
             val bound=lab.accounts().filter { it.provider==provider }.map { it.id to it.name }
             return listOf(first)+bound+if(accountType in listOf("qwdtt","wdttplus")) listOf("teams" to "VK Teams (без аккаунта)") else emptyList()
         }
@@ -418,6 +466,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val choice=accountChoice!!.takeIf { it=="teams" || it.startsWith(if(provider=="max") "max" else "account") }.orEmpty()
             accountPick.summary=when {
                 choice=="teams" -> "VK Teams (без аккаунта)"
+                choice.isEmpty() && csqttOwnAccess()!=null -> csqttOwnAccess()
                 options.none { it.first.startsWith("account") || it.first.startsWith("max") } -> "Привяжите ${provider.uppercase()} в лаборатории аккаунтов"
                 else -> options.firstOrNull { it.first==choice }?.second ?: "Аккаунт отвязан: выберите другой"
             }
@@ -437,6 +486,23 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 editors["mode"]?.isVisible=qwdttEngine;editors["raw_port"]?.isVisible=qwdttEngine
                 val legacy = (editingOutbound as app.rawline.mobile.outbound.types.WdttPlus).legacy
                 for (i in 5..6) editors["hash_$i"]?.isVisible = !automatic && legacy && qwdttEngine
+            }
+            // A FreeTurn straight to its server makes no VK call: no account to pick.
+            if(editingOutbound.type=="freeturn") accountPick.isVisible=DataStore.profileCacheStore.getString(cache("provider"))!="direct"
+            if(editingOutbound.type=="openfluxkey") {
+                // Only the fields the engine reads for this carrier, and E2E only where it is applied.
+                val carrier=DataStore.profileCacheStore.getString(cache("transport")).orEmpty()
+                editors["doc_url"]?.isVisible=carrier!="max" && carrier!="yandex_multistream"
+                editors["doc_urls"]?.isVisible=carrier=="yandex_multistream"
+                editors["max_uid"]?.isVisible=carrier=="max"
+                editors["max_token"]?.isVisible=carrier=="max"
+                val supported=app.rawline.mobile.outbound.types.OpenFluxKey.e2eSupported(carrier)
+                val hasKey=DataStore.profileCacheStore.getString(cache("key_token")).orEmpty().isNotBlank()
+                (editors["e2e_encryption"] as? SwitchPreference)?.apply {
+                    if(!supported && isChecked) { isChecked=false;DataStore.profileCacheStore.putString(cache("e2e_encryption"),"false") }
+                    isEnabled=supported && hasKey
+                    summary=when { !supported -> "Этот транспорт не поддерживает сквозное шифрование"; !hasKey -> "Работает только с ключом доступа"; else -> null }
+                }
             }
             if(editingOutbound.type=="mrtt") {
                 // The server's account only where the link carries a server binding (MDTT or pinned HTTPS).
@@ -471,6 +537,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(key in listOf("video-codec","video-qr-recovery")) { preference.isVisible=true;preference.isEnabled=transport=="videochannel" }
                 else preference.isVisible=optionVisible(key,transport)
             }
+            if(editingOutbound.type=="olcrtc") findPreference<Preference>("olcrtc_note")?.summary=
+                olcRtcNote(DataStore.profileCacheStore.getString(cache("provider")).orEmpty(),transport)
         }
         for ((path, value) in fields) {
             val key = path.substringAfterLast('.')
@@ -504,7 +572,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> (if(path in listOf("go_dns","dns")) AnchoredTextPreference(requireContext())
                     else if(path.startsWith("hash_") && path!="hash_source") HashTextPreference(requireContext())
                     else EditTextPreference(requireContext())).apply {
-                    summaryProvider = if (key in listOf("password", "secret", "diag_key", "psk") || path.endsWith(".password")) {
+                    summaryProvider = if (key in listOf("password", "secret", "diag_key", "psk", "max_token") || path.endsWith(".password")) {
                         androidx.preference.Preference.SummaryProvider<EditTextPreference> { pref ->
                             val text = pref.text
                             if (text.isNullOrEmpty()) "Не указано" else "••••••••"
@@ -517,7 +585,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     setOnBindEditTextListener {
                         it.inputType = when {
                             value is Number || path.startsWith("mdns.") -> InputType.TYPE_CLASS_NUMBER
-                                key in listOf("password","secret","diag_key","psk") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                key in listOf("password","secret","diag_key","psk","max_token") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                                 key == "ca" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             key in listOf("hashes","cert","pk","links","wg_config") || value is JsonArray || value is JsonObject -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -673,7 +741,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             isSelectable=false
         })
         if(editingOutbound.type=="olcrtc") preferenceScreen.addPreference(Preference(requireContext()).apply {
-            summary="Только TCP. DNS внутри туннеля использует TCP. Параметры транспорта должны совпадать с сервером."
+            key="olcrtc_note"
+            summary=olcRtcNote(DataStore.profileCacheStore.getString(cache("provider")).orEmpty(),
+                DataStore.profileCacheStore.getString(cache("transport")).orEmpty())
             isSelectable=false
         })
     }
@@ -686,6 +756,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         "video-w" to 1080,"video-h" to 1080,"video-fps" to 30,"video-qr-size" to 0,"video-tile-module" to 4,"video-tile-rs" to 0,"video-codec" to "qrcode","video-qr-recovery" to "low")
     private val optionLimits=mapOf("vp8-fps" to 1..120,"vp8-batch" to 1..64,"fps" to 1..120,"batch" to 1..64,"frag" to 1..65535,"ack-ms" to 1..60000,
         "video-w" to 1..4096,"video-h" to 1..4096,"video-fps" to 1..120,"video-qr-size" to 0..65535,"video-tile-module" to 1..270,"video-tile-rs" to 0..200)
+    /** What the chosen service and channel carry, as OlcRtc.isTcpOnlyBridge decides it. */
+    private fun olcRtcNote(provider:String,transport:String)=
+        (if(app.rawline.mobile.outbound.types.OlcRtc.tcpOnly(provider,transport)) "Через этот канал передаётся только TCP." else "Канал передаёт TCP и UDP.")+
+            " Параметры транспорта должны совпадать с сервером."
     private fun optionVisible(key:String,transport:String)=when(transport) {
         "videochannel" -> key.startsWith("video-")
         "vp8channel" -> key.startsWith("vp8-")

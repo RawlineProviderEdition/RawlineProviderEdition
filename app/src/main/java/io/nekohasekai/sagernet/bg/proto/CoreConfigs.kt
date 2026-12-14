@@ -156,7 +156,7 @@ object CoreConfigs {
             }
         }
         var context = SettingsMapper.buildContext(dns)
-        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles)) {
+        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles, landing, front)) {
             settings = app.rawline.mobile.outbound.config.TransportIpPolicy.settings(settings)
             context = app.rawline.mobile.outbound.config.TransportIpPolicy.context(context)
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] ${profile.outbound.displayType()} uses IPv4-only tunnel and DNS; saved IPv6 preference is unchanged")

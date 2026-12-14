@@ -93,7 +93,8 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         obfTiming = obj.int("obf_timing")
         clientId = obj.string("client_id").trim()
         dnsMode = obj.string("dns_mode").ifEmpty { "auto" }
-        dnsServers = obj.string("dns_servers").trim()
+        // "1.1.1.1, 8.8.8.8" is the same list as the PC writes it: spaces around commas are dropped, not refused.
+        dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()

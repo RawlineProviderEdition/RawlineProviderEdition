@@ -78,6 +78,11 @@ class OlcRtcLinkTest {
         options("vp8channel<VP8-FPS=24>").let { assertEquals("24", it.string("vp8-fps")) }
         options("vp8channel<fps=500&batch=0>").let { assertEquals("120", it.string("vp8-fps")); assertEquals("1", it.string("vp8-batch")) }
         assertTrue(options("vp8channel").isEmpty())
+        // Numbers first, then the full name: a broken full value gives way to a good short one (upstream parseTransport).
+        options("vp8channel<vp8-fps=x&fps=25&vp8-batch=x&batch=8>").let { assertEquals("25", it.string("vp8-fps")); assertEquals("8", it.string("vp8-batch")) }
+        options("vp8channel<vp8-fps=&fps=12>").let { assertEquals("12", it.string("vp8-fps")) }
+        options("vp8channel<vp8-fps=99999999999&batch=-99999999999>").let { assertEquals("120", it.string("vp8-fps")); assertEquals("1", it.string("vp8-batch")) }
+        options("vp8channel<vp8-fps=x&fps=y>").let { assertFalse(it.contains("vp8-fps")); assertFalse(it.contains("fps")) }
         // A saved profile from an older build keeps its short names until it is read again.
         val saved = OlcRtc()
         assertTrue(saved.parseFromLink("olcrtc://telemost?vp8channel<fps=25>@room-03#$key"))

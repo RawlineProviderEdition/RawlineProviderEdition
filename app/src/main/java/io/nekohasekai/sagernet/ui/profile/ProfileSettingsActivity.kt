@@ -179,6 +179,22 @@ abstract class ProfileSettingsActivity<T : Outbound>(
 
     }
 
+    /**
+     * After the activity is recreated (rotation, process restore) the fragment comes back inside super.onCreate,
+     * before onCreate loads the model: the model and the editor's structure are rebuilt here, and the draft in the
+     * profile cache, unsaved text and choices included, wins over the saved values init writes.
+     */
+    internal fun restoreAfterRecreation() {
+        if (::editingOutbound.isInitialized) return
+        isSubscription = intent.getBooleanExtra(EXTRA_IS_SUBSCRIPTION, false)
+        val draft = moe.matsuri.nb4a.TempDatabase.profileCacheDao.all()
+        ensureEditingOutbound().init()
+        for (entry in draft) moe.matsuri.nb4a.TempDatabase.profileCacheDao.put(entry)
+    }
+
+    /** Runs once the profile is written, with the outbound as saved: for state kept outside the profile. */
+    protected open fun afterSaved(outbound: T) {}
+
     protected fun ensureEditingOutbound(): T {
         if (!::editingOutbound.isInitialized) {
             editingOutbound = if (DataStore.editingId == 0L) createEntity()
@@ -268,6 +284,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 setResult(RESULT_OK, Intent().putExtra(EXTRA_RESTART_NEEDED, true))
             }
         }
+        afterSaved(outbound)
         initialCache = cacheSnapshot()
         onMainDispatcher { updateDirtyState() }
 
@@ -399,6 +416,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
             preferenceManager.preferenceDataStore = DataStore.profileCacheStore
             try {
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
+                    if (savedInstanceState != null) restoreAfterRecreation()
                     createPreferences(savedInstanceState, rootKey)
                     attachValidation(this@MyPreferenceFragmentCompat)
                 }

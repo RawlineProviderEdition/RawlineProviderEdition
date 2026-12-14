@@ -318,8 +318,9 @@ internal class ChainBuilder(
         val carrierIds = if (req.selectorMember) state.selectorCarriers else state.requiredCarriers
         hops.mapTo(carrierIds) { it.id }
 
-        val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound,
-            hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true })
+        val tcpOnly = hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true }
+        if (tcpOnly) state.tcpOnlyTags.add(ingressTag)
+        val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound, tcpOnly)
         if (warpError.isNotEmpty()) { state.error = warpError; return ingressTag }
 
         val last = hops.lastOrNull()

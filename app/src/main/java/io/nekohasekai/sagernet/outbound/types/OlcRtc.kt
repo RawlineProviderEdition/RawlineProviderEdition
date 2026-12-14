@@ -7,11 +7,7 @@ import java.util.UUID
 
 class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     override val carrierKind get()=CarrierKind.OLCRTC
-    override val isTcpOnlyBridge: Boolean get() {
-        val transport = data.string("transport")
-        return transport != "vp8channel" &&
-            !(transport == "datachannel" && data.string("provider") in listOf("wbstream", "salutejazz"))
-    }
+    override val isTcpOnlyBridge: Boolean get() = tcpOnly(data.string("provider"), data.string("transport"))
     var deviceId=UUID.randomUUID().toString()
     private var data=JsonObject()
     override fun displayType()="olcRTC"
@@ -121,12 +117,22 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         internal fun vp8Options(options:JsonObject):JsonObject {
             val out=options.copy()
             for((full,short,range) in listOf(Triple("vp8-fps","fps",1..120),Triple("vp8-batch","batch",1..64))) {
-                val value=(if(out.contains(full)) out[full] else out[short])?.toString()?.trim()
+                // Numbers first, then the full name's priority (upstream link.parseTransport): vp8-fps=x&fps=25 is 25.
+                val number=(if(out.contains(full)) vp8Number(out[full]) else null) ?: (if(out.contains(short)) vp8Number(out[short]) else null)
                 out.remove(short);out.remove(full)
-                value?.toIntOrNull()?.let { out[full]=it.coerceIn(range).toString() }
+                number?.let { out[full]=it.coerceIn(range.first.toLong(),range.last.toLong()).toString() }
             }
             return out
         }
+        /** A whole number, however large (it is clamped after), or null for anything else. */
+        private fun vp8Number(value:Any?):Long? {
+            val text=value?.toString()?.trim().orEmpty()
+            if(!text.matches(Regex("[+-]?\\d+"))) return null
+            return text.toLongOrNull() ?: if(text.startsWith("-")) Long.MIN_VALUE else Long.MAX_VALUE
+        }
+        /** Only VP8 and the DataChannel of WB Stream and SaluteJazz carry UDP; the other channels carry TCP alone. */
+        fun tcpOnly(provider:String,transport:String)=transport!="vp8channel" &&
+            !(transport=="datachannel" && provider in listOf("wbstream","salutejazz"))
         /** Short names some subscriptions use in place of the transport ids of the URI convention. */
         private val TRANSPORT_ALIASES=mapOf("dc" to "datachannel","data" to "datachannel","vp8" to "vp8channel","sei" to "seichannel","video" to "videochannel")
     }

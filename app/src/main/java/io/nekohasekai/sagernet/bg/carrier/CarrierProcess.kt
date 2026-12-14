@@ -77,6 +77,8 @@ class CarrierProcess private constructor(private val process: Process, private v
         // WDTT Plus v20 keeps a live Go process through loss of workers, DNS and network handovers.
         // Its native connection policy repairs individual channels without creating new VK calls.
         if(kind == CarrierKind.WDTTPLUS) {
+            // The account's TURN helper died under a running client: its relays cannot be renewed, reconnect.
+            turnAccount?.lostReason()?.let { return it to false }
             if(!exited) { wdttDeadSince=0L; return null }
             val now=System.nanoTime()/1_000_000
             if(wdttDeadSince == 0L) wdttDeadSince=now
@@ -222,6 +224,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         check(config.setReadable(false, false) && config.setWritable(false, false)
                             && config.setReadable(true, true) && config.setWritable(true, true)) { "Cannot protect transport configuration" }
                         config.writeText(privateJson, Charsets.UTF_8)
+                        val startedAt = System.nanoTime()
                         val launchConfig = if (kind == CarrierKind.WDTTPLUS) org.json.JSONObject(privateJson) else null
                         val command = if (launchConfig != null) {
                             val args = launchConfig.getJSONArray("args")
@@ -259,8 +262,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                         if (launchConfig != null) builder.environment()["LD_LIBRARY_PATH"] = nativeDirectory.absolutePath
                         if (launchConfig?.has("turn_account") == true) {
                             val redact = CarrierLogRedactor(privateJson, bridgeCredentials)
-                            pendingAccount = TurnAccountHelper.start(nativeDirectory, config, timeoutMs, redact::redact) { line ->
-                                redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
+                            // Cancellable: stopping the service while VK answers ends the wait and the helper.
+                            pendingAccount = kotlinx.coroutines.runInterruptible {
+                                TurnAccountHelper.start(nativeDirectory, config, timeoutMs, redact::redact) { line ->
+                                    redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
+                                }
                             }
                             pendingAccount!!.environment(builder.environment())
                         }
@@ -351,7 +357,8 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 redactor.redact(line)?.let { safe -> moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] $safe") }
                             }
                         } }.also { running.captcha.close() } }, "Rawline-carrier-output").apply { isDaemon = true; start() }
-                        var deadline = System.nanoTime() + timeoutMs * 1_000_000
+                        // One budget for the whole start: the TURN helper's wait counts against it.
+                        var deadline = startedAt + timeoutMs * 1_000_000
                         var lastWaitTick=System.nanoTime()
                         var interactionBudget=20L*60*1_000_000_000L
                         while (System.nanoTime() < deadline) {
@@ -420,7 +427,12 @@ class CarrierProcess private constructor(private val process: Process, private v
         /** The resolvers of the physical network, the VPN's own excluded. */
         private fun physicalDns(context: android.content.Context): String {
             val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return ""
-            val network = connectivity.allNetworks.firstOrNull {
+            // The network the service follows (Wi-Fi or mobile, whichever carries traffic), not the first one listed.
+            val network = app.rawline.mobile.SagerNet.underlyingNetwork?.takeIf {
+                connectivity.getNetworkCapabilities(it)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+            } ?: connectivity.activeNetwork?.takeIf {
+                connectivity.getNetworkCapabilities(it)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+            } ?: connectivity.allNetworks.firstOrNull {
                 val capabilities = connectivity.getNetworkCapabilities(it)
                 capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                     capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)

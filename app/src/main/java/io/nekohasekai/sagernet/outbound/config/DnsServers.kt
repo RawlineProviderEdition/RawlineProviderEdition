@@ -286,6 +286,19 @@ object DnsServers {
     /** Known resolvers retain their provider; unsupported UDP-over-Xray uses the app's remote DoH default. */
     @JvmStatic
     fun upgradeUdpDnsToDoH(server: String): String = KNOWN_DOH[server] ?: DnsDefaults.REMOTE
+
+    /**
+     * A resolver whose path carries TCP only: udp keeps its server over TCP and h3 its server over HTTPS. DoQ has no
+     * stream form: a known public server goes to its own DoH, any other is refused (null), since another provider
+     * could answer an internal zone differently.
+     */
+    @JvmStatic
+    fun streamOnly(server: JsonObject): JsonObject? = when (server.string("type")) {
+        "udp" -> server.copy().also { it["type"] = "tcp" }
+        "h3" -> server.copy().also { it["type"] = "https" }
+        "quic" -> KNOWN_DOH[server.string("server")]?.let { buildDnsObj(it) }
+        else -> server
+    }
 }
 
 /** PredefinedDNSEntry (generate.h:72-76). */

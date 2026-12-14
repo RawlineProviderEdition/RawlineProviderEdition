@@ -170,7 +170,9 @@ abstract class BoxInstance(
         ))
         startSelectorCarriers()
         if(config.carrierPlans.isNotEmpty()) holdLocks()
-        if(nativeStatus!=null) nativeWatchdog=CoroutineScope(Dispatchers.IO).launch {
+        // Every required bridge is watched, not only the VK relays with a status card: an olcRTC, DNS tunnel or
+        // OpenFlux helper that dies must reconnect or stop the service instead of leaving it "connected" offline.
+        if(config.carrierPlans.any { it.key !in config.optionalCarrierKeys }) nativeWatchdog=CoroutineScope(Dispatchers.IO).launch {
             while(isActive) {
                 delay(1000)
                 val failure=config.carrierPlans.firstNotNullOfOrNull {

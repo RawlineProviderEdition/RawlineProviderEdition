@@ -302,6 +302,10 @@ class RemoteLanAndSharingTest {
         assertTrue(TransportIpPolicy.ipv4Only(Qwdtt(),ProfileProvider { null }))
         assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.Csqtt(),ProfileProvider { null }))
         assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { null }))
+        // Every native bridge dials IPv4, as on the desktop, and a group's front or landing bridge carries all traffic.
+        assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.OlcRtc(),ProfileProvider { null }))
+        assertTrue(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { if(it==7L) Qwdtt() else null },-1L,7L))
+        assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { Socks() },-1L,7L))
         val effective=TransportIpPolicy.settings(original)
         assertFalse(effective.ipv6Enabled)
         assertTrue(effective.remoteDnsDisableIpv6)
@@ -327,6 +331,15 @@ class RemoteLanAndSharingTest {
         val first=config.obj("dns").array("rules")[0] as JsonObject
         assertEquals("predefined",first.string("action"))
         assertTrue(first.array("query_type").contains("AAAA"))
+    }
+
+    @Test fun theQuicTwinKeepsTheMatchAndDropsTheRouteOptions() {
+        val rules=JsonArray().add(jsonObjectOf("network_type" to JsonArray.of("wifi"),"udp_disable_domain_unmapping" to true,
+            "tls_spoof" to "example.org","action" to "route","outbound" to Tags.PROXY))
+        val twin=guardQuic(rules,0,finalIsProxy=false).filterIsInstance<JsonObject>().first()
+        // A Wi-Fi-only proxy rule refuses QUIC on Wi-Fi only, and the twin carries no route option sing-box would refuse.
+        assertEquals("logical",twin.string("type"))
+        assertEquals(jsonObjectOf("network_type" to JsonArray.of("wifi")),twin.array("rules")[0])
     }
 
     @Test fun quicIsRefusedOnlyOnTheWayToAProxy() {
