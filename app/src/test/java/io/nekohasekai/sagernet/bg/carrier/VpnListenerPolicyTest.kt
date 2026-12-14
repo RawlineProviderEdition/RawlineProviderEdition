@@ -9,6 +9,19 @@ class VpnListenerPolicyTest {
     @Test fun authenticatedLoopbackAccepted() {
         VpnListenerPolicy.check("""{"inbounds":[{"type":"socks","listen":"127.0.0.1","users":[{"username":"bridge","password":"01234567890123456789012345678901"}]}]}""")
     }
+    @Test fun lanSharingAcceptsTheUsersAccountAndAnOpenHttpProxy() {
+        val shared = """{"inbounds":[{"tag":"mixed-in","type":"socks","listen":"0.0.0.0","users":[{"username":"user","password":"short"}]},""" +
+            """{"tag":"http-in","type":"http","listen":"0.0.0.0"},{"type":"tun"}]}"""
+        VpnListenerPolicy.check(shared, allowSharing = true)
+        assertThrows(IllegalStateException::class.java) { VpnListenerPolicy.check(shared) }
+        // The SOCKS listener of sharing still needs an account; a loopback listener still needs a strong one.
+        assertThrows(IllegalStateException::class.java) {
+            VpnListenerPolicy.check("""{"inbounds":[{"tag":"mixed-in","type":"socks","listen":"0.0.0.0"}]}""", allowSharing = true)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            VpnListenerPolicy.check("""{"inbounds":[{"tag":"x","type":"http","listen":"127.0.0.1","users":[{"username":"u","password":"short"}]}]}""", allowSharing = true)
+        }
+    }
     @Test fun dashboardWithoutSecretRejected() {
         try { VpnListenerPolicy.check("""{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090"}}}""");fail("API without secret allowed") } catch(_:IllegalStateException) {}
     }

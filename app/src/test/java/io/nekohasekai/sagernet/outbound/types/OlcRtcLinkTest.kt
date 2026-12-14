@@ -81,7 +81,11 @@ class OlcRtcLinkTest {
         // Numbers first, then the full name: a broken full value gives way to a good short one (upstream parseTransport).
         options("vp8channel<vp8-fps=x&fps=25&vp8-batch=x&batch=8>").let { assertEquals("25", it.string("vp8-fps")); assertEquals("8", it.string("vp8-batch")) }
         options("vp8channel<vp8-fps=&fps=12>").let { assertEquals("12", it.string("vp8-fps")) }
-        options("vp8channel<vp8-fps=99999999999&batch=-99999999999>").let { assertEquals("120", it.string("vp8-fps")); assertEquals("1", it.string("vp8-batch")) }
+        // Past 32 bits a value is no value, as the pinned olcRTC package reads it: the other name decides.
+        options("vp8channel<vp8-fps=4294967296&fps=25&vp8-batch=x&batch=8>").let { assertEquals("25", it.string("vp8-fps")); assertEquals("8", it.string("vp8-batch")) }
+        options("vp8channel<vp8-fps=2147483648&batch=-2147483649>").let { assertFalse(it.contains("vp8-fps")); assertFalse(it.contains("vp8-batch")) }
+        options("vp8channel<vp8-fps=2147483647&batch=-2147483648>").let { assertEquals("120", it.string("vp8-fps")); assertEquals("1", it.string("vp8-batch")) }
+        options("vp8channel<vp8-fps=40&fps=20>").let { assertEquals("40", it.string("vp8-fps")) }
         options("vp8channel<vp8-fps=x&fps=y>").let { assertFalse(it.contains("vp8-fps")); assertFalse(it.contains("fps")) }
         // A saved profile from an older build keeps its short names until it is read again.
         val saved = OlcRtc()

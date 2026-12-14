@@ -44,6 +44,13 @@ class OpenFluxKey:Outbound("openfluxkey"),NativeCarrier {
         // One link in the list of a single-document carrier is its document, as the engine reads doc_url only.
         if(transport!="yandex_multistream" && transport!="max" && data.string("doc_url").isBlank() && data.array("doc_urls").size==1)
             data["doc_url"]=data.array("doc_urls").strings().first().trim()
+        // Only the fields of this transport stay, on import, save and export alike: a link never carries a MAX token,
+        // or a document of a transport the profile no longer uses.
+        if(transport=="max") { data.remove("doc_url");data.remove("doc_urls") }
+        else {
+            data.remove("max_token");data.remove("max_uid")
+            data.remove(if(transport=="yandex_multistream") "doc_url" else "doc_urls")
+        }
         // The MAX user id is a 64-bit number (Json.int keeps only Int); links may write it as a string.
         if(data.contains("max_uid")) data["max_uid"]=(data["max_uid"] as? String)?.trim()?.toLongOrNull() ?: data.integer("max_uid")
         server=displayAddress();serverPort=443

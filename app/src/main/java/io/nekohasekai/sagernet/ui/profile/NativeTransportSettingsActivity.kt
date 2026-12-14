@@ -50,6 +50,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         }
         document = exportToJson().copy()
         fields.clear()
+        // A choice made in another editor session (cancelled or of another profile) never carries over; the same
+        // session's choice comes back after a rotation from the draft that restoreAfterRecreation puts back.
+        DataStore.profileCacheStore.remove(cache("account_choice"))
         if(type == "olcrtc") {
             for((key,value) in mapOf("provider" to "jitsi","transport" to "datachannel","room" to "","key" to "","token" to "","channel" to "","dns" to "8.8.8.8:53"))
                 if(!document.contains(key)) document[key]=value
@@ -246,7 +249,8 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(!options.contains(key)) continue
                 val text=options[key].toString()
                 val bridgeValue=if(key=="video-w") (if(options.string("video-codec")=="tile") "1080" else "1920") else optionDefaults[key].toString()
-                if(text==bridgeValue || (key=="video-w" && text in listOf("1080","1920"))) options.remove(key)
+                // Only the bridge's own value for the chosen codec: a width the user set (1080 for QR, 1920 for tile) stays.
+                if(text==bridgeValue) options.remove(key)
             }
         }
         if(type=="openflux") {
@@ -286,6 +290,12 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             if(result.integer("max_uid")==0L) result.remove("max_uid")
             if(result.array("doc_urls").isEmpty()) result.remove("doc_urls")
             if(!result.bool("e2e_encryption")) result.remove("e2e_encryption")
+            // Hidden fields of another transport stay in the draft only: the saved profile keeps this transport's.
+            when(result.string("transport")) {
+                "max" -> { result.remove("doc_url");result.remove("doc_urls") }
+                "yandex_multistream" -> { result.remove("doc_url");result.remove("max_token");result.remove("max_uid") }
+                else -> { result.remove("doc_urls");result.remove("max_token");result.remove("max_uid") }
+            }
         }
         if (type in listOf("qwdtt","wdttplus") && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
         val candidate = OutboundFactory.newByType(type)
@@ -500,7 +510,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 val hasKey=DataStore.profileCacheStore.getString(cache("key_token")).orEmpty().isNotBlank()
                 (editors["e2e_encryption"] as? SwitchPreference)?.apply {
                     if(!supported && isChecked) { isChecked=false;DataStore.profileCacheStore.putString(cache("e2e_encryption"),"false") }
-                    isEnabled=supported && hasKey
+                    // Without a key a switch that is on can still be turned off, never on again: nothing is lowered silently.
+                    // The draft value: the change listener runs before the switch shows its new state.
+                    val on=DataStore.profileCacheStore.getString(cache("e2e_encryption"))?.toBoolean() ?: isChecked
+                    isEnabled=supported && (hasKey || on)
                     summary=when { !supported -> "Этот транспорт не поддерживает сквозное шифрование"; !hasKey -> "Работает только с ключом доступа"; else -> null }
                 }
             }
@@ -640,6 +653,15 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                         DataStore.profileCacheStore.putString(cache(path),text);(preference as? ListPreference)?.value=text;refreshEditors()
                     }
                     return@setOnPreferenceChangeListener false
+                }
+                // An automatic width follows the codec until the user types one: QR 1920, tile 1080.
+                if(editingOutbound.type=="olcrtc" && path=="options.video-codec" && "video-w" in absentOptions) {
+                    val auto={ codec:String? -> if(codec=="tile") "1080" else "1920" }
+                    val width=DataStore.profileCacheStore.getString(cache("options.video-w"))
+                    if(width==null || width==auto(DataStore.profileCacheStore.getString(cache(path)))) {
+                        DataStore.profileCacheStore.putString(cache("options.video-w"),auto(text))
+                        (editors["options.video-w"] as? EditTextPreference)?.text=auto(text)
+                    }
                 }
                 DataStore.profileCacheStore.putString(cache(path),text)
                 if(editingOutbound.type=="csqtt") {

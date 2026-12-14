@@ -124,11 +124,11 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
             }
             return out
         }
-        /** A whole number, however large (it is clamped after), or null for anything else. */
+        /** A whole number that fits in 32 bits, as the pinned olcRTC link package reads it; null for anything else, an overflow included. */
         private fun vp8Number(value:Any?):Long? {
             val text=value?.toString()?.trim().orEmpty()
             if(!text.matches(Regex("[+-]?\\d+"))) return null
-            return text.toLongOrNull() ?: if(text.startsWith("-")) Long.MIN_VALUE else Long.MAX_VALUE
+            return text.toIntOrNull()?.toLong()
         }
         /** Only VP8 and the DataChannel of WB Stream and SaluteJazz carry UDP; the other channels carry TCP alone. */
         fun tcpOnly(provider:String,transport:String)=transport!="vp8channel" &&

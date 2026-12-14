@@ -126,10 +126,15 @@ abstract class ProfileSettingsActivity<T : Outbound>(
     }
     override fun onSaveInstanceState(outState: Bundle) {
         initialCache?.let { outState.putString("initialProfileCache",org.json.JSONObject(it).toString()) }
+        // Only whether there were unsaved edits: the draft itself (keys, tokens) never goes into the Bundle.
+        outState.putBoolean("profileDraftDirty", DataStore.dirty)
         super.onSaveInstanceState(outState)
     }
+    private var draftWasDirty = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Read before super.onCreate: the restored fragment rebuilds the editor inside it.
+        draftWasDirty = savedInstanceState?.getBoolean("profileDraftDirty") == true
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("initialProfileCache")?.let { value ->
             val json = org.json.JSONObject(value)
@@ -184,12 +189,38 @@ abstract class ProfileSettingsActivity<T : Outbound>(
      * before onCreate loads the model: the model and the editor's structure are rebuilt here, and the draft in the
      * profile cache, unsaved text and choices included, wins over the saved values init writes.
      */
-    internal fun restoreAfterRecreation() {
-        if (::editingOutbound.isInitialized) return
+    internal fun restoreAfterRecreation(): Boolean {
+        if (::editingOutbound.isInitialized) return true
         isSubscription = intent.getBooleanExtra(EXTRA_IS_SUBSCRIPTION, false)
+        // After the system ended the process the in-memory profile id, group and draft are gone: the id and the
+        // group come back from the intent and the profile itself, so an edit never turns into a new profile.
+        val editingId = intent.getLongExtra(EXTRA_PROFILE_ID, 0L)
+        DataStore.editingId = editingId
+        if (editingId == 0L) {
+            val target = intent.getLongExtra("qmobileGroupId", 0L)
+            if (app.rawline.mobile.database.GroupRepo.get(DataStore.editingGroup) == null)
+                DataStore.editingGroup = target.takeIf { app.rawline.mobile.database.GroupRepo.get(it) != null }
+                    ?: app.rawline.mobile.ui.SubscribeFlows.targetGroupId()
+            editingOutbound = createEntity()
+        } else {
+            val entity = proxyEntity
+            val loaded = entity?.outbound
+            if (entity == null || loaded == null || !createEntity().javaClass.isInstance(loaded)) {
+                // The profile was deleted meanwhile: there is nothing left to edit.
+                Toast.makeText(this, "Профиль удалён, редактирование закрыто", Toast.LENGTH_LONG).show()
+                finish()
+                return false
+            }
+            DataStore.editingGroup = entity.groupId
+            @Suppress("UNCHECKED_CAST")
+            editingOutbound = loaded as T
+        }
         val draft = moe.matsuri.nb4a.TempDatabase.profileCacheDao.all()
-        ensureEditingOutbound().init()
+        editingOutbound.init()
         for (entry in draft) moe.matsuri.nb4a.TempDatabase.profileCacheDao.put(entry)
+        if (draft.none { it.key !in setOf(Key.PROFILE_ID, Key.PROFILE_GROUP) } && draftWasDirty)
+            Toast.makeText(this, "Несохранённые изменения потеряны: система выгрузила приложение", Toast.LENGTH_LONG).show()
+        return true
     }
 
     /** Runs once the profile is written, with the outbound as saved: for state kept outside the profile. */
@@ -416,7 +447,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
             preferenceManager.preferenceDataStore = DataStore.profileCacheStore
             try {
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
-                    if (savedInstanceState != null) restoreAfterRecreation()
+                    if (savedInstanceState != null && !restoreAfterRecreation()) return
                     createPreferences(savedInstanceState, rootKey)
                     attachValidation(this@MyPreferenceFragmentCompat)
                 }

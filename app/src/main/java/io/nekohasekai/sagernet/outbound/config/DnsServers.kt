@@ -296,7 +296,9 @@ object DnsServers {
     fun streamOnly(server: JsonObject): JsonObject? = when (server.string("type")) {
         "udp" -> server.copy().also { it["type"] = "tcp" }
         "h3" -> server.copy().also { it["type"] = "https" }
-        "quic" -> KNOWN_DOH[server.string("server")]?.let { buildDnsObj(it) }
+        // The DoH object keeps what the server carried besides its address: tag, resolver and detour.
+        "quic" -> KNOWN_DOH[server.string("server")]?.let { url ->
+            buildDnsObj(url).also { out -> for (key in listOf("tag", "domain_resolver", "detour")) if (server.contains(key)) out[key] = server[key]!! } }
         else -> server
     }
 }
