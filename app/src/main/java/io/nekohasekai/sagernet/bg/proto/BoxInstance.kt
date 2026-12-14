@@ -198,19 +198,38 @@ abstract class BoxInstance(
         val plans = config.carrierPlans.filter { it.key in config.optionalCarrierKeys }.distinctBy { it.key }
         if (plans.isEmpty()) return
         selectorCarrierJob = CoroutineScope(Dispatchers.IO).launch {
+            // Each member's bridge is watched like a required one: a helper that dies or fails to start is started
+            // again after a pause (2 s, doubling up to a minute) without touching the healthy members; a permanent
+            // refusal (wrong password, cancelled check) leaves only that member out until the next start.
             for (plan in plans) launch {
-                try {
-                    val lease = CarrierPool.acquire(plan)
+                var pause = 2_000L
+                while (isActive) {
+                    var permanent = false
                     try {
-                        launch { runCatching { box.autoSelectorAction(selector.groupTag, "recheck", "") } }
-                        kotlinx.coroutines.awaitCancellation()
-                    } finally {
-                        lease.close()
+                        val lease = CarrierPool.acquire(plan)
+                        try {
+                            launch { runCatching { box.autoSelectorAction(selector.groupTag, "recheck", "") } }
+                            while (true) {
+                                delay(1000)
+                                val failure = CarrierPool.recoveryFailure(plan) ?: continue
+                                Logs.w("Auto selector carrier ${plan.profileId}: ${failure.first}")
+                                permanent = failure.second
+                                break
+                            }
+                            pause = 2_000L
+                        } finally {
+                            lease.close()
+                        }
+                        // The selector leaves the dead bridge at once instead of at its next interval.
+                        runCatching { box.autoSelectorAction(selector.groupTag, "recheck", "") }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Logs.w("Auto selector carrier ${plan.profileId}: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Logs.w("Auto selector carrier ${plan.profileId}: ${error.javaClass.simpleName}")
+                    if (permanent) break
+                    delay(pause)
+                    pause = (pause * 2).coerceAtMost(60_000L)
                 }
             }
         }

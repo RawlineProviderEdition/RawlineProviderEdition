@@ -79,6 +79,11 @@ internal class TestProbe private constructor(
     fun reportedTags(): List<String> =
         if (fullConfigProfileId > 0) listOf(TestTags.defaultOutbound(core.coreConfig)) else tagToProfileId.keys.toList()
 
+    /** One plain outbound: no carrier, Xray or full config of its own, so many can run at once. */
+    val light: Boolean
+        get() = fullConfigProfileId <= 0 && carrierPlans.isEmpty() && tagToProfileId.size == 1 &&
+            !core.needXray && core.xrayConfig.isNullOrEmpty() && core.xrayFullConfigs.isEmpty()
+
     fun request(): TestRequest = TestRequest().apply {
         core.applyTo(this)
         useDefaultOutbound = fullConfigProfileId > 0
@@ -203,7 +208,7 @@ private const val CHECK_PARALLELISM = 4
  * wake-up.
  */
 internal abstract class LatencySweep(protected val session: TestSession) {
-    private val probeLanes = ProbeLanes(MAX_PARALLEL_PROBES)
+    private val probeLanes = ProbeLanes(MAX_PARALLEL_PROBES, lightParallelProbes())
 
     protected open val batchSize: Int get() = TEST_BATCH_SIZE
 
@@ -307,7 +312,7 @@ internal abstract class LatencySweep(protected val session: TestSession) {
                 for (probe in TestProbe.plan(generated)) launch {
                     // Scoped URL callbacks belong to one request, even when two boxes use the same tag.
                     suspend fun measureProbe(): String? =
-                        probeLanes.run(probe.carrierPlans.isNotEmpty()) { runProbe(probe, batch, results) }
+                        probeLanes.run(probe.carrierPlans.isNotEmpty(), probe.light) { runProbe(probe, batch, results) }
                     val failure = (if (session.kind == TestSpec.KIND_URL) measureProbe()
                         else TestTags.holding(probe.reportedTags()) { measureProbe() }) ?: return@launch
                     val profileIds = probe.profileIds

@@ -243,6 +243,12 @@ internal class ChainBuilder(
                 } catch (e: app.rawline.mobile.outbound.types.MrttConfigError) {
                     return e.message ?: "MRTT: проверьте параметры профиля."
                 } catch(_:IllegalArgumentException) { return "Native transport: invalid configuration" }
+                // No usable account (unlinked or missing slot): this hop's own error, so an auto selector drops only
+                // this member; a cancelled start still ends the whole build.
+                catch(e:IllegalStateException) {
+                    if(e is java.util.concurrent.CancellationException) throw e
+                    return e.message ?: "Native transport: no usable account"
+                }
             } else stored
             if (outbound.invalid) return "Profile $id has a type this build cannot use: ${outbound.type}"
             if (!inXray && outbound.isXray()) {
@@ -477,6 +483,8 @@ internal class ChainBuilder(
             }
             val obj = result.json
             obj["tag"] = tag
+            if (!state.forTest && ((hop.outbound as? app.rawline.mobile.outbound.types.OpenVpn)?.only_advertised_routes == true ||
+                    (hop.outbound as? app.rawline.mobile.outbound.types.OpenConnect)?.only_advertised_routes == true)) state.vpnGateTags.add(tag)
             if (state.carrierPlans[hop.id]?.tcpOnly == true) {
                 obj["network"] = "tcp"
                 if (tag == Tags.PROXY) state.proxyTcpOnly = true

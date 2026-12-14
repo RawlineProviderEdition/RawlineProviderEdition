@@ -66,6 +66,16 @@ class DeployServer(val json: JSONObject) {
         }
         if(get("auth") == "key") require(get("key").isNotBlank()) { "Загрузите SSH-ключ" }
         else require(get("sshPassword").isNotBlank()) { "Введите пароль SSH" }
+        if(kind=="csqtt") {
+            // CSQTT's validate_distinct_network_ports refuses these on the server, after the upload.
+            val peer=port("peerPort"); val web=port("webPort"); val ssh=port("sshPort")
+            require(peer!=ssh) { "Порт туннеля совпадает с портом SSH" }
+            require(peer!=80) { "Порт туннеля не может быть 80: его не принимает установщик CSQTT" }
+            require(web!=ssh) { "Порт панели совпадает с портом SSH" }
+            require(peer!=web) { "Порт туннеля совпадает с портом панели" }
+        }
+        // FreeTurn's install.sh refuses a new WireGuard on the relay's own port; an external VPN does not use it.
+        if(kind=="freeturn" && get("ftBackend")!="external") require(port("peerPort")!=port("wgPort")) { "Порт WireGuard должен отличаться от порта FreeTurn" }
         if(kind=="mrtt") {
             if(get("manualPorts")=="true" && get("mrttRawPort").isNotBlank()) {
                 require(port("mrttRawPort") != port("peerPort")) { "UDP-порты RAW и MRTT должны различаться" }
@@ -80,7 +90,7 @@ class DeployServer(val json: JSONObject) {
             return
         }
         if(kind == "freeturn") {
-            if(get("ftBackend") == "external") require(get("ftConnect").matches(Regex("""[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}"""))) { "Укажите адрес VPN на сервере: хост:порт" }
+            if(get("ftBackend") == "external") require(externalAddress(get("ftConnect"))) { "Укажите адрес VPN на сервере: хост:порт (порт 1–65535, IPv6 в квадратных скобках)" }
             return
         }
         require(get("password").isNotBlank() && get("password").none { it == '|' }) { "Задайте пароль туннеля" }
@@ -88,6 +98,11 @@ class DeployServer(val json: JSONObject) {
         if(kind == "wdttplus") {
             require(get("password").length in 8..256) { "Главный пароль: от 8 до 256 символов" }
             require(get("dns").isBlank() || get("dns").matches(Regex("[0-9a-fA-F:.,]{1,255}"))) { "DNS: адреса через запятую" }
+            // As WDTT Plus's deploy.sh parses WDTT_DNS: one to four addresses, no empty entries.
+            if(get("dns").isNotBlank()) get("dns").split(',').let { list ->
+                require(list.size<=4) { "DNS: не больше четырёх адресов" }
+                list.firstOrNull { !ipLiteral(it) }?.let { throw IllegalArgumentException("DNS: некорректный адрес «$it»") }
+            }
         } else if(kind == "csqtt") {
             require(get("password").matches(Regex("[A-Za-z0-9]{16}"))) { "Пароль туннеля: ровно 16 латинских букв и цифр" }
             require(get("webUser").matches(Regex("[A-Za-z0-9]+")) && get("webPassword").matches(Regex("[A-Za-z0-9]+"))) { "Логин и пароль панели: латиница и цифры" }
@@ -99,6 +114,24 @@ class DeployServer(val json: JSONObject) {
         }
     }
     companion object {
+        internal fun ipLiteral(value: String): Boolean {
+            if(value.contains('.') && !value.contains(':'))
+                return value.split('.').let { it.size==4 && it.all { part -> part.length in 1..3 && part.all(Char::isDigit) && part.toInt() in 0..255 } }
+            if(!value.matches(Regex("[0-9a-fA-F:]{2,39}")) || value.split("::").size>2) return false
+            val groups=value.split(':').filter { it.isNotEmpty() }
+            return groups.all { it.length<=4 } && (if(value.contains("::")) groups.size<8 else groups.size==8)
+        }
+
+        /** install.sh's --connect: host:port, the port 1-65535, an IPv6 host in brackets. */
+        internal fun externalAddress(value: String): Boolean {
+            if(!value.matches(Regex("""[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}"""))) return false
+            val split=value.lastIndexOf(':')
+            val host=value.substring(0,split); val port=value.substring(split+1).toInt()
+            if(port !in 1..65535 || host.isEmpty()) return false
+            return if(host.startsWith('[')) host.endsWith(']') && ipLiteral(host.substring(1,host.length-1)) && host.substring(1,host.length-1).contains(':')
+                else !host.contains(':') && !host.contains('[') && !host.contains(']')
+        }
+
         fun create(kind: String) = DeployServer(JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("kind",kind)).apply {
             set("name","");set("user","root");set("auth","password");set("sshPort","22")
             set("peerPort",if(kind == "csqtt" || kind == "mrtt") "46000" else "56000");set("localPort","9000");set("dns","")
@@ -123,13 +156,21 @@ object DeployStore {
                 .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
         }.generateKey()
     }
+    /**
+     * The list as last read or written in this process. A server screen draws from it at once instead of opening empty
+     * and filling in after the KeyStore decryption; it then reads the file and redraws only if something changed.
+     */
+    @Volatile private var snapshot: String? = null
+    private fun parse(text: String): List<DeployServer> = JSONArray(text).let { items -> (0 until items.length()).map { DeployServer(items.getJSONObject(it)) } }
+    fun cached(): List<DeployServer>? = snapshot?.let { runCatching { parse(it) }.getOrNull() }
     @Synchronized fun all(): List<DeployServer> {
-        if(!file().baseFile.exists()) return emptyList()
+        if(!file().baseFile.exists()) { snapshot = "[]"; return emptyList() }
         val bytes = file().readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
-        val items = JSONArray(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
-        return (0 until items.length()).map { DeployServer(items.getJSONObject(it)) }
+        val text = String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8)
+        snapshot = text
+        return parse(text)
     }
     @Synchronized fun save(server: DeployServer) {
         val items = all().filter { it.id != server.id } + server
@@ -145,8 +186,9 @@ object DeployStore {
     @Synchronized fun removeEmptyDrafts() { savedServers() }
     private fun write(items: List<DeployServer>) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()) }
-        val data = cipher.iv+cipher.doFinal(JSONArray(items.map { it.json }).toString().toByteArray(Charsets.UTF_8))
+        val text = JSONArray(items.map { it.json }).toString()
+        val data = cipher.iv+cipher.doFinal(text.toByteArray(Charsets.UTF_8))
         val output = file().startWrite()
-        try { output.write(data);file().finishWrite(output) } catch(e: Exception) { file().failWrite(output);throw e }
+        try { output.write(data);file().finishWrite(output);snapshot = text } catch(e: Exception) { file().failWrite(output);snapshot = null;throw e }
     }
 }

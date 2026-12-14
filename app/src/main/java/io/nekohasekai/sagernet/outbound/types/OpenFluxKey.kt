@@ -38,6 +38,8 @@ class OpenFluxKey:Outbound("openfluxkey"),NativeCarrier {
         data=JsonObject()
         for(key in KEYS) if(obj.contains(key)) data[key]=obj[key]!!
         name=obj.string("name").ifEmpty { obj.string("tag") }
+        // "mtu":"1400" from another exporter: the bridge decodes numbers and switches typed.
+        app.rawline.mobile.outbound.json.TypedFields.normalize(data,listOf("mtu","max_uid"),listOf("e2e_encryption"))
         data["transport"]=data.string("transport").lowercase().ifEmpty { "yandex" }
         val transport=data.string("transport")
         if(transport in NO_E2E) data.remove("e2e_encryption")
@@ -63,6 +65,9 @@ class OpenFluxKey:Outbound("openfluxkey"),NativeCarrier {
     fun problem():String? {
         val transport=data.string("transport")
         if(transport !in TRANSPORTS) return "OpenFlux Key: неизвестный транспорт"
+        app.rawline.mobile.outbound.json.TypedFields.firstInvalid(data,listOf("mtu","max_uid"),listOf("e2e_encryption"))?.let {
+            return if(it=="mtu") "OpenFlux Key: MTU должен быть целым числом" else "OpenFlux Key: неверное значение поля $it"
+        }
         // The engine wraps the carrier in E2E only with the key's token: a switch that does nothing must not look on.
         if(data.bool("e2e_encryption") && data.string("key_token").isBlank())
             return "OpenFlux Key: сквозному шифрованию нужен токен ключа (key_token). Выключите его или импортируйте ключ заново"

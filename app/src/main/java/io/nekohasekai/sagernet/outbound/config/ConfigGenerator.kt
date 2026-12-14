@@ -1104,6 +1104,12 @@ class ConfigGenerator @JvmOverloads constructor(
             state.error = "Auto selector produced no usable members"
             return
         }
+        // DNS through the group goes through whichever member it picks: one TCP-only bridge among them (CSQTT, MRTT,
+        // a DNS tunnel...) makes the group's resolvers stream-based, or names stop resolving on that member.
+        if (memberTags.strings().any { it in state.tcpOnlyTags }) {
+            state.tcpOnlyTags.add(groupTag)
+            if (groupTag == Tags.PROXY) state.proxyTcpOnly = true
+        }
 
         val group = jsonObjectOf(
             "type" to "auto-selector",
@@ -1634,6 +1640,14 @@ class ConfigGenerator @JvmOverloads constructor(
             OutboundIds.BLOCK -> Tags.DIRECT
             OutboundIds.WARP_BYPASS -> if (settings.enableWarp) Tags.WARP_BYPASS else Tags.PROXY
             else -> OutboundIds.toName(defaultOutbound)
+        }
+        // A VPN that carries only its advertised routes (a corporate split tunnel) takes what they cover; anything
+        // else is refused at once, as on the desktop (generate.cpp vpnFallthroughRules), instead of timing out inside it.
+        if (!state.forTest && finalTag in state.vpnGateTags) {
+            append(jsonObjectOf("action" to "resolve").also { if (settings.resolveDomainStrategy.isNotEmpty()) it["strategy"] = settings.resolveDomainStrategy },
+                RouteRuleOriginKind.RESOLVE)
+            append(jsonObjectOf("preferred_by" to JsonArray.of(finalTag), "action" to "route", "outbound" to finalTag), RouteRuleOriginKind.REMOTE_NETWORK)
+            append(jsonObjectOf("action" to "reject"), RouteRuleOriginKind.BLOCK_FINAL)
         }
         val routeObj = JsonObject()
         // One switch for every proxy, WireGuard and AmneziaWG included.

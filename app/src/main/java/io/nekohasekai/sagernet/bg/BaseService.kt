@@ -646,15 +646,23 @@ class BaseService {
                                 // The original waits 4 s for the networks to settle; a default that flips between
                                 // Wi-Fi and mobile data while both stay up keeps the transport (it looped before).
                                 delay(4000)
+                                // A change during the start is decided once the start is over, against the networks
+                                // the transport started on: no second event may come after it.
+                                var waited=0
+                                while(data.state==State.Connecting && waited<180) { delay(1000);waited++ }
                                 val networks=validatedNetworks()
-                                if(data.state==State.Connected && SagerNet.underlyingNetwork==network &&
-                                    data.proxy?.config?.carrierPlans?.isNotEmpty()==true &&
-                                    networks.isNotEmpty() && networks!=carrierNetworks) {
+                                if(data.state!=State.Connected || SagerNet.underlyingNetwork!=network ||
+                                    data.proxy?.config?.carrierPlans?.isNotEmpty()!=true || networks.isEmpty()) return@launch
+                                if(networks!=carrierNetworks) {
                                     carrierNetworks=networks
                                     // The core can rebind its sockets; external TURN/native clients cannot.
                                     TestEngine.stopAndJoin()
                                     Logs.i("Underlying network changed; reconnecting native transport")
                                     SagerNet.reloadService()
+                                } else if(previousNetwork==null) {
+                                    // The same network came back after a loss: test the tunnel and reconnect only if it
+                                    // stays dead, as after sleep, instead of restarting healthy transports.
+                                    data.proxy?.checkAfterWake()
                                 }
                             }
                         }

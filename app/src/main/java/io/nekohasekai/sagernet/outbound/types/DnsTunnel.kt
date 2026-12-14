@@ -25,6 +25,9 @@ class DnsTunnel(type:String="dnstt"):Outbound(type),NativeCarrier {
 
     companion object {
         val TYPES=listOf("dnstt","vaydns","slipstream","masterdns","cottendns","soar")
+        /** Fields the dnstun / MasterDNS bridges decode as numbers and switches (carriers/dnstun, masterdns, cottendns). */
+        private val BRIDGE_INTS=listOf("clientid_size","keep_alive_interval","encryption")
+        private val BRIDGE_BOOLS=listOf("dnstt_compat","authoritative")
         val TITLES=mapOf("dnstt" to "DNSTT","vaydns" to "VayDNS","slipstream" to "SlipStream","masterdns" to "MasterDNS",
             "cottendns" to "CottenDNS","soar" to "Soar")
         /** The engines with a domain and key of their own and their own client, not VayDNS's. */
@@ -77,6 +80,7 @@ class DnsTunnel(type:String="dnstt"):Outbound(type),NativeCarrier {
         type=kind
         data=obj.copy();data.remove("type");data.remove("tag")
         name=obj.string("name").ifEmpty { obj.string("tag") };data.remove("name")
+        app.rawline.mobile.outbound.json.TypedFields.normalize(data,BRIDGE_INTS,BRIDGE_BOOLS)
         data["domain"]=if(type=="masterdns" || type=="cottendns") data.string("domain").split(Regex("[,\\s]+"))
             .filter { it.isNotEmpty() }.joinToString(",") { it.trimEnd('.') }
             else data.string("domain").trim().trimEnd('.')
@@ -91,6 +95,7 @@ class DnsTunnel(type:String="dnstt"):Outbound(type),NativeCarrier {
         val domains=if(type=="masterdns" || type=="cottendns") domain.split(',') else listOf(domain)
         if(domains.any { it.isEmpty() || it.length>253 || it.any { c -> c.isWhitespace() || c=='/' } }) return false
         if(data.contains("options") && !data.isObject("options")) return false
+        if(app.rawline.mobile.outbound.json.TypedFields.firstInvalid(data,BRIDGE_INTS,BRIDGE_BOOLS)!=null) return false
         when(type) {
             "dnstt","vaydns" -> if(!data.string("pubkey").matches(HEX64)) return false
             "masterdns","cottendns" -> if(data.string("mkey").isBlank() || data.int("encryption") !in 0..5) return false
