@@ -69,6 +69,10 @@ class CarrierPlan private constructor(
             }
             profile is Qwdtt && profile.type in listOf("qwdtt","wdttplus") && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,profile.password,if(profile.preferTeams) "teams" else "")=="teams" ->
                 copyOf(profile).also { it.teams=true }
+            // An imported CSQTT profile carries its own VK token (Auto JS) or its own call hashes: it connects with them
+            // as it did before 1.2.0. The lab is consulted only when the profile names a lab account or brings neither.
+            profile is Csqtt && profile.turnAccount == null && ownsCsqttAccess(profile) &&
+                !AccountLab.profileAccount(profile.type, profile.server, profile.serverPort, profile.password).startsWith("account") -> profile
             profile is Qwdtt -> {
                 val account = profile.turnAccount ?: AccountLab.turnAccount(profile.type, profile.server, profile.serverPort, "vk", interactive, profile.password)
                 when {
@@ -80,6 +84,11 @@ class CarrierPlan private constructor(
             }
             else -> profile
         }
+
+        /** The profile can reach VK by itself: its own Auto JS token, or manual call hashes. */
+        internal fun ownsCsqttAccess(profile: Csqtt): Boolean =
+            (profile.hashSource == "auto_js" && profile.vkAccessToken.isNotBlank()) ||
+                (profile.hashSource == "manual" && profile.hashes.isNotEmpty())
 
         /** A configuration check only: the account is the launch's, so a stand-in takes its place. */
         internal fun forValidation(profile: NativeCarrier): NativeCarrier = when {

@@ -90,6 +90,16 @@ internal object NativeSessionPolicy {
         return a.string("peer").isNotEmpty() && a.string("device_id").isNotEmpty() &&
             a.string("peer")==b.string("peer") && a.string("device_id")==b.string("device_id")
     }
+    /**
+     * A reason the native client logs right before it gives up and exits with code 0, e.g. MRTT's
+     * "[ГРУППА #1] Ошибка кредов: VK: VPS не получил токен звонка". Without it the user only saw "exit code 0".
+     */
+    fun exitReason(line:String):String? {
+        val marker = listOf("Ошибка кредов:", "Фатальная ошибка:").firstOrNull { line.contains(it) } ?: return null
+        val text = line.substringAfter(marker).trim().removePrefix("FATAL_AUTH:").trim()
+        if (text.isEmpty()) return null
+        return if (marker.startsWith("Ошибка кредов")) "не удалось получить TURN-доступ: $text" else text
+    }
     fun startupFailure(line:String):String? = when {
         line.startsWith("Soar:") -> "Ошибка Soar: " + line.substringAfter("Soar:").trim()
         line.contains("[MRTT] FATAL_AUTH:") -> line.substringAfter("[MRTT] FATAL_AUTH:").trim()
@@ -102,6 +112,9 @@ internal object NativeSessionPolicy {
         line.contains("SSTP connection failed:") -> "Ошибка SSTP: " + line.substringAfter("SSTP connection failed:").trim()
         line.contains("SSTP configuration error:") -> "Ошибка SSTP: " + line.substringAfter("SSTP configuration error:").trim()
         line.contains("SSTP virtualNet error:") -> "Ошибка SSTP: " + line.substringAfter("SSTP virtualNet error:").trim()
+        // Said apart from a wrong password: the same server account is in use by another device or client.
+        line.contains("FATAL_AUTH:") && (line.contains("привязан к другому устройству") || line.contains("уже привязан")) ->
+            "Пароль уже привязан к другому устройству. Для этого устройства или клиента создайте на сервере отдельный доступ или сбросьте привязку"
         line.contains("FATAL_AUTH:") || line.contains("Сервер отказал в авторизации CSQTT") ||
             line.contains("Пароль CSQTT привязан к другому устройству") -> "Сервер отклонил авторизацию: проверьте пароль, срок доступа и привязку устройства"
         line.contains("FATAL_PROTOCOL:") || line.contains("Клиент и сервер CSQTT несовместимы") -> "Сервер отклонил несовместимый протокол подключения"

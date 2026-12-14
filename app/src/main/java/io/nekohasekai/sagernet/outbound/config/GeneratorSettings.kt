@@ -128,7 +128,6 @@ data class GeneratorSettings(
     val blockUnownedTunStrict: Boolean = false,
     /** block_quic (SettingsRepo.h): QUIC (UDP 443) headed for a proxy is refused so browsers fall back to TCP. */
     val blockQuic: Boolean = true,
-    val blockWgQuic: Boolean = false,
     /** Off: the sniffed domain replaces the destination, so the server gets the domain instead of the IP. */
     val sniffRouteOnly: Boolean = true,
     /** Off: the shared HTTP proxy (VPN mode with LAN sharing) takes no login; the SOCKS one keeps it. */

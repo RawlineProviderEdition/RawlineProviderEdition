@@ -137,7 +137,7 @@ object CoreConfigs {
             val enabled = route.rules.filterNot { it.disabled }
             val sites = enabled.count { it.domain.isNotEmpty() || it.domain_suffix.isNotEmpty() || it.domain_keyword.isNotEmpty() || it.domain_regex.isNotEmpty() }
             val apps = enabled.count { it.package_name.isNotEmpty() }
-            moe.matsuri.nb4a.utils.CoreLog.write("[Info] Routing profile=${route.id} group=${profile.groupId} rules=${enabled.size} domains=$sites apps=$apps block_quic=${settings.blockQuic} block_wg_quic=${settings.blockWgQuic}")
+            moe.matsuri.nb4a.utils.CoreLog.write("[Info] Routing profile=${route.id} group=${profile.groupId} rules=${enabled.size} domains=$sites apps=$apps block_quic=${settings.blockQuic}")
         }
         var routing = SettingsMapper.routingInput(route)
         val fullJson = profile.outbound.isXrayFullConfig()

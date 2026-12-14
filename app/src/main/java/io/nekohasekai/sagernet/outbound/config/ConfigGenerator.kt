@@ -1624,9 +1624,9 @@ class ConfigGenerator @JvmOverloads constructor(
             else -> OutboundIds.toName(defaultOutbound)
         }
         val routeObj = JsonObject()
-        fun blockUdp443(tag: String) = if (tag in state.wireGuardTags) settings.blockWgQuic else settings.blockQuic
-        routeObj["rules"] = if (!state.forTest && (settings.blockQuic || settings.blockWgQuic))
-            guardQuic(rules, quicGuardFrom, finalTag != Tags.DIRECT && blockUdp443(finalTag), ::blockUdp443) else rules
+        // One switch for every proxy, WireGuard and AmneziaWG included.
+        routeObj["rules"] = if (!state.forTest && settings.blockQuic)
+            guardQuic(rules, quicGuardFrom, finalTag != Tags.DIRECT) else rules
         val ruleSetDetour = when {
             settings.deferRuleSets -> Tags.PROXY
             settings.enableWarp && settings.warpMode == "masque" && finalTag == Tags.PROXY -> Tags.WARP_BYPASS

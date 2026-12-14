@@ -56,6 +56,8 @@ class CarrierProcess private constructor(private val process: Process, private v
     private val closed = AtomicBoolean(false)
     private val startupFailure = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private val unavailableCall = AtomicBoolean(false)
+    /** The last reason the child logged for giving up, shown when it then exits cleanly before it was ready. */
+    private val lastExitReason = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private class UnavailableCall:IllegalStateException("VK: выбранный хеш недоступен; звонок не найден")
     private class TransientStartup(message: String = "Временная ошибка авторизации VK; повторите подключение"):IllegalStateException(message)
     private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT,CarrierKind.MRTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; CarrierKind.OPENFLUX -> "openflux"; CarrierKind.OPENFLUXKEY -> "openfluxkey"; CarrierKind.FREETURN,CarrierKind.FREETURN_TCP -> "freeturn"; else -> "qwdtt" })
@@ -345,6 +347,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 NativeSessionPolicy.startupFailure(line)?.let(redactor::redact)?.let {
                                     running.startupFailure.compareAndSet(null, it)
                                 }
+                                NativeSessionPolicy.exitReason(line)?.let(redactor::redact)?.let { running.lastExitReason.set(it) }
                                 redactor.redact(line)?.let { safe -> moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] $safe") }
                             }
                         } }.also { running.captcha.close() } }, "Rawline-carrier-output").apply { isDaemon = true; start() }
@@ -370,7 +373,8 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 running.startupFailure.get()?.let { throw IllegalStateException(it) }
                                 if(kind==CarrierKind.QWDTT && running.unavailableCall.get()) throw UnavailableCall()
                                 if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure) throw TransientStartup()
-                                val reason = "${kind.name} stopped before becoming ready (exit code $exitCode)"
+                                val reason = running.lastExitReason.get()?.let { "${kind.name}: $it" }
+                                    ?: "${kind.name} stopped before becoming ready (exit code $exitCode)"
                                 // An interface change can terminate the child before it reports its health.
                                 // Explicit configuration/credential failures were handled above.
                                 if (kind == CarrierKind.CSQTT && exitCode == 1) throw TransientStartup(reason)
@@ -442,7 +446,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                 socket.soTimeout = 200
                 socket.getOutputStream().write(byteArrayOf(5, 1, 0))
                 val input = socket.getInputStream()
-                if (input.read() != 5 || input.read() != 255) return@runCatching false
+                // Only a listener that picks "no authentication" fails here. RFC 1928 asks for 0xFF, but olcRTC (and
+                // other bridges) answer with their own method (2) or close: neither lets a client in without the password.
+                val version = input.read()
+                val method = input.read()
+                if (version == 5 && method == 0) return@runCatching false
             }
             Socket().use { socket ->
                 socket.connect(InetSocketAddress("127.0.0.1", port), 200)

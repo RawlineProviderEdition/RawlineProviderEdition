@@ -107,5 +107,13 @@ class NativeSessionPolicyTest {
         assertNotNull(NativeSessionPolicy.startupFailure("FATAL_PROTOCOL: other version"))
         assertNull(NativeSessionPolicy.startupFailure("[READY] worker is up"))
         assertEquals("Ошибка Soar: soar: no usable resolvers", NativeSessionPolicy.startupFailure("Soar: soar: no usable resolvers"))
+        // A password bound to another device is named as such, not as a generic rejection.
+        assertTrue(NativeSessionPolicy.startupFailure("[ВОРКЕР #1] Фатальная ошибка: FATAL_AUTH: secret привязан к другому устройству")!!.contains("другому устройству"))
+    }
+    @Test fun aCleanExitIsExplainedByTheLastLoggedReason() {
+        assertEquals("не удалось получить TURN-доступ: VK: VPS не получил токен звонка (messages.getCallToken)",
+            NativeSessionPolicy.exitReason("2026/12/13 19:39:50.389349 [ГРУППА #1] Ошибка кредов: VK: VPS не получил токен звонка (messages.getCallToken)"))
+        assertNull(NativeSessionPolicy.exitReason("[КЛИЕНТ] Все воркеры завершены"))
+        assertNull(NativeSessionPolicy.exitReason("[ГРУППА #1] Ошибка кредов:   "))
     }
 }

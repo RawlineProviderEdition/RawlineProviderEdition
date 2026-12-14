@@ -36,4 +36,18 @@ class OlcRtcLinkTest {
         assertTrue(profile.parseFromLink(prefix + "https%3A%2F%2Fmeet.example.org%2Froom" + tail))
         assertEquals(prefix + "https://meet.example.org/room" + tail, profile.exportToLink())
     }
+
+    @Test fun subscriptionLinksWithCasingShortTransportsAndAnchoredRoomsRead() {
+        val key = "b".repeat(64)
+        val upper = OlcRtc()
+        assertTrue(upper.parseFromLink("  olcrtc://KTalk?DC@room-01#$key\$MSK / ktalk / dc\n"))
+        assertEquals("ktalk", upper.exportToJson().string("provider"))
+        assertEquals("datachannel", upper.exportToJson().string("transport"))
+        assertEquals("MSK / ktalk / dc", upper.name)
+        // A Jitsi room link with its own fragment keeps it; the key is the hex run that ends the link.
+        val anchored = OlcRtc()
+        assertTrue(anchored.parseFromLink("olcrtc://jitsi?datachannel@https://meet.example.org/room#config.startWithAudioMuted=true#$key\$SPB"))
+        assertEquals("https://meet.example.org/room#config.startWithAudioMuted=true", anchored.exportToJson().string("room"))
+        assertEquals(key, anchored.exportToJson().string("key"))
+    }
 }

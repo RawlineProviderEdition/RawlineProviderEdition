@@ -94,7 +94,7 @@ class RemoteLanAndSharingTest {
             })
         }
         for (block in listOf(false,true)) {
-            val result = ConfigGenerator(ProfileProvider { wg }, GeneratorSettings(vpnMode=true,blockQuic=!block,blockWgQuic=block),
+            val result = ConfigGenerator(ProfileProvider { wg }, GeneratorSettings(vpnMode=true,blockQuic=block),
                 routing=RoutingInput(route,app.rawline.mobile.route.RuleSetCatalog(emptyList()))).build(1)
             assertNull(result.error)
             val generated = JsonInput.parseObject(result.coreConfig)

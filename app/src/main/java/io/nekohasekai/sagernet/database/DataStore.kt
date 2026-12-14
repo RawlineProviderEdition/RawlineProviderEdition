@@ -239,7 +239,6 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         ))
     }
 
-    var blockWgQuic by SettingsRegistry.BLOCK_WG_QUIC
     var blockQuic by SettingsRegistry.BLOCK_QUIC
     var sniffRouteOnly by SettingsRegistry.SNIFF_ROUTE_ONLY
     var httpProxyAuth by SettingsRegistry.HTTP_PROXY_AUTH

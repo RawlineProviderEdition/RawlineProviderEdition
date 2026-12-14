@@ -286,6 +286,16 @@ internal abstract class LatencySweep(protected val session: TestSession) {
             if (!generated.ok) {
                 val error = generated.error ?: "config generation failed"
                 Logs.w("Failed to build test config for batch: $error")
+                // One profile that cannot be built (a relay without a linked VK account) must not fail the whole
+                // batch: halves are built on their own down to the profile at fault, as for a probe that cannot start.
+                if (ids.size > 1 && !session.cancelled) {
+                    val half = ids.size / 2
+                    coroutineScope {
+                        launch { runBuild(ids.subList(0, half), batch, results) }
+                        launch { runBuild(ids.subList(half, ids.size), batch, results) }
+                    }
+                    return
+                }
                 ids.forEach { results.trySend(ProbeResult(it, error = error, measured = false)) }
                 return
             }

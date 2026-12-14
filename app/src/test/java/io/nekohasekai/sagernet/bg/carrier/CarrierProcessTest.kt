@@ -365,12 +365,13 @@ class CarrierProcessTest {
     }
 
     @Test fun readinessRequiresSuccessfulPasswordAuthentication() {
-        for (accepted in listOf(true, false)) {
+        // olcRTC answers the no-auth greeting with its own method (2) instead of 0xFF; both mean "password required".
+        for ((accepted, refusal) in listOf(true to (-1).toByte(), false to (-1).toByte(), true to 2.toByte())) {
             val ready = probeServer { listener ->
                 listener.accept().use { socket ->
                     socket.soTimeout = 2000
                     DataInputStream(socket.getInputStream()).readFully(ByteArray(3))
-                    socket.getOutputStream().write(byteArrayOf(5, -1))
+                    socket.getOutputStream().write(byteArrayOf(5, refusal))
                 }
                 listener.accept().use { socket ->
                     socket.soTimeout = 2000

@@ -693,7 +693,6 @@
     <string name="block_unowned_tun_strict">Расширенная защита tun0</string>
     <string name="block_unowned_tun_strict_sum">Строгая проверка трафика без определённого приложения-владельца: UDP, включая QUIC и DNS по UDP, ICMP/ping и раздача VPN, включая пересылаемый TCP. Может нарушить их работу. Для UDP используется кэш владельца на 10 секунд. Доступна только при включённой защите tun0. Изменения применяются после перезапуска VPN.</string>
     <string name="enable_tun_routing_sum">Оставлять прямые IP-правила маршрутизирующего профиля вне tun</string>
-    <string name="block_wg_quic">Блокировать QUIC для WireGuard и AmneziaWG</string>
     <string name="block_quic">Блокировать QUIC для остальных прокси</string>
     <string name="block_quic_sum">Отклонять QUIC (UDP 443), идущий через прокси: браузер сразу переходит на TCP. Прямой трафик не затрагивается</string>
     <string name="fakeip_disable_ipv6">FakeIP: отключить IPv6</string>

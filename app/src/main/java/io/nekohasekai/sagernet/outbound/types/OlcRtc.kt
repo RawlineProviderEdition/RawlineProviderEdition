@@ -50,12 +50,15 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         return true
     }
     override fun parseFromLink(link:String):Boolean {
-        if(!link.startsWith("olcrtc://") || link.length>16384) return false
-        val text=link.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1);val hash=text.indexOf('#',at+1)
+        val trimmed=link.trim()
+        if(!trimmed.startsWith("olcrtc://",ignoreCase=true) || trimmed.length>16384) return false
+        val text=trimmed.substring(9);val question=text.indexOf('?');val at=text.indexOf('@',question+1)
+        // The key is the 64 hex digits closing the link or followed by the comment: a room URL may carry its own '#'.
+        val hash=if(at<0) -1 else KEY_MARK.findAll(text,at+1).lastOrNull()?.range?.first ?: text.indexOf('#',at+1)
         if(question<1 || at<=question || hash<=at) return false
         val dollar=text.indexOf('$',hash+1)
         val room = text.substring(at + 1, hash)
-        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question),"room" to if (room.startsWith("https://")) room else LinkCodec.decodeFully(room),
+        val obj=jsonObjectOf("type" to type,"provider" to text.substring(0,question).trim().lowercase(),"room" to if (room.startsWith("https://")) room else LinkCodec.decodeFully(room),
             "key" to text.substring(hash+1,if(dollar<0) text.length else dollar),"name" to if(dollar<0) "" else LinkCodec.decodeFully(text.substring(dollar+1)))
         var spec=text.substring(question+1,at);val bracket=spec.indexOf('<')
         if(bracket>=0) {
@@ -65,7 +68,7 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
             for((key,value) in query.items) { if(options.contains(key)) return false;if(key !in listOf("video-bitrate","video-hw")) options[key]=LinkCodec.decodeFully(value) }
             obj["options"]=options;spec=spec.substring(0,bracket)
         }
-        obj["transport"]=spec;return parseFromJson(obj)
+        obj["transport"]=TRANSPORT_ALIASES[spec.trim().lowercase()] ?: spec.trim().lowercase();return parseFromJson(obj)
     }
     override fun exportToJson()=data.copy().also { it["type"]=type;it["name"]=name;it["device_id"]=deviceId }
     override fun exportIdentity()=exportToJson().also { it.remove("name");it.remove("tag");it.remove("device_id") }
@@ -79,6 +82,11 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
         return "olcrtc://"+data.string("provider")+"?"+spec+"@"+linkRoom+"#"+data.string("key")+if(name.isEmpty()) "" else "$"+LinkCodec.percentEncodeAll(name)
     }
     override fun build(ctx:BuildContext)=BuildResult(JsonObject(),"olcRTC requires a prepared native transport bridge")
+    companion object {
+        private val KEY_MARK=Regex("#[0-9a-fA-F]{64}(?=\\$|$)")
+        /** Short names some subscriptions use in place of the transport ids of the URI convention. */
+        private val TRANSPORT_ALIASES=mapOf("dc" to "datachannel","data" to "datachannel","vp8" to "vp8channel","sei" to "seichannel","video" to "videochannel")
+    }
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials)=exportToJson().also {
         require(valid() && deviceId.isNotBlank());it["socks"]="127.0.0.1:$port";it["socks_user"]=credentials.username;it["socks_pass"]=credentials.password
     }

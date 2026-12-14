@@ -193,7 +193,6 @@ object SettingsRegistry {
     @JvmField val ENABLE_TUN_ROUTING = bool("enable_tun_routing", false)
     @JvmField val BLOCK_UNOWNED_TUN = bool("block_unowned_tun", true)
     @JvmField val BLOCK_UNOWNED_TUN_STRICT = bool("block_unowned_tun_strict", false)
-    @JvmField val BLOCK_WG_QUIC = bool("block_wg_quic", false)
     @JvmField val BLOCK_QUIC = bool("block_quic", true)
     /** The sniffed domain only picks the route (on), or also replaces the IP the server is asked for (off), as Xray's routeOnly. */
     @JvmField val SNIFF_ROUTE_ONLY = bool("sniff_route_only", true)
