@@ -29,9 +29,9 @@ class RemoteLanAndSharingTest {
         """.trimIndent()))
         val saved = app.rawline.mobile.outbound.types.WireGuard()
         assertTrue(saved.parseFromJson(wg.exportToJson()))
-        for (bypass in listOf(false, true)) {
+        for (bypass in listOf(false, true)) for (block in listOf(false, true)) {
             val result = ConfigGenerator(ProfileProvider { saved }, GeneratorSettings(vpnMode=true, bypassLan=bypass,
-                remoteDns="https://cloudflare-dns.com/dns-query", blockQuic=true)).build(1)
+                remoteDns="https://cloudflare-dns.com/dns-query", blockQuic=block)).build(1)
             assertNull(result.error)
             val root = JsonInput.parseObject(result.coreConfig)
             val remote = root.obj("dns").array("servers").filterIsInstance<JsonObject>().single { it.string("tag")=="dns-remote" }
@@ -41,7 +41,8 @@ class RemoteLanAndSharingTest {
             assertEquals("proxy",root.obj("route").string("final"))
             val rules = root.obj("route").array("rules").filterIsInstance<JsonObject>()
             assertTrue(rules.any { it.string("action")=="hijack-dns" })
-            assertFalse(rules.any { it.string("action")=="reject" && it.int("port")==443 })
+            // WireGuard follows the one Block QUIC switch like every other proxy.
+            assertEquals(block, rules.any { it.string("action")=="reject" && it.int("port")==443 })
             assertEquals(1376,root.array("endpoints").filterIsInstance<JsonObject>().first { it.string("tag")=="proxy" }.int("mtu"))
         }
     }
