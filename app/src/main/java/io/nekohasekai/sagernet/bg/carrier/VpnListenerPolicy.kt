@@ -21,6 +21,18 @@ object VpnListenerPolicy {
                 "VPN proxy listeners must bind to loopback and require authentication"
             }
             val users=inbound.array("users")
+            // LAN sharing the user turned on: its listeners use the account other devices type in, and the HTTP
+            // one may stay open (Wi-Fi proxy settings of many devices have no login), as ConfigGenerator writes it.
+            if(explicitSharing) {
+                check(users.isNotEmpty() || inbound.string("tag")=="http-in") { "Shared SOCKS listener requires authentication" }
+                for(user in users) {
+                    val account=user as? JsonObject ?: error("Invalid VPN proxy credentials")
+                    check(account.string("username").isNotEmpty() && account.string("password").isNotEmpty()) {
+                        "Shared proxy listener requires a login and a password"
+                    }
+                }
+                continue
+            }
             check(users.isNotEmpty()) { "VPN proxy listener requires authentication to prevent routing bypass" }
             for(user in users) {
                 val account=user as? JsonObject ?: error("Invalid VPN proxy credentials")

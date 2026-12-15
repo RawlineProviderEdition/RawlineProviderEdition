@@ -6,6 +6,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FreeturnCallsTest {
+    @Test fun missingCallIsProvidedByTheSelectedAccountOnlyAtLaunch() {
+        val profile = Freeturn().apply { server = "vpn.example.org" }
+        val started = profile.forAccount { "example" }
+        assertEquals(Freeturn.CALL_LINK + "example", started.links)
+        assertEquals("", profile.links)
+        assertEquals(started.links, started.forAccount { error("must reuse call") }.links)
+    }
+
     @Test fun anyFormOfACallBecomesTheOneTheClientReads() {
         assertEquals(listOf("https://vk.com/call/join/abc", "https://vk.com/call/join/def"),
             Freeturn.callLinks("https://vk.ru/call/join/abc?x=1\nabc\n, vk.com/call/join/def/"))

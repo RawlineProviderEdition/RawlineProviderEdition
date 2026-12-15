@@ -190,9 +190,9 @@ object OutboundFactory {
     /** typeForScheme (SubscriptionParser.cpp:69-76): case-sensitive prefix match. */
     @JvmStatic
     fun typeForScheme(link: String): String? {
-        // The desktop reads qWDTT and CSQTT schemes in any letter case.
+        // These schemes are read in any letter case, on the desktop too.
         for (p in PROTOCOLS) for (scheme in p.schemes)
-            if (link.startsWith(scheme, ignoreCase = p.type in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "sstp", "shadowsocksr"))) return p.type
+            if (link.startsWith(scheme, ignoreCase = p.type in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "sstp", "olcrtc", "shadowsocksr"))) return p.type
         return null
     }
 

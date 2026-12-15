@@ -248,15 +248,25 @@ open class DeployEditorFragment : Fragment() {
         val s=host.server
         host.toolbar.title=if(s==null) "Деплой "+DeployActivity.title(host.kind) else "Управление сервером"
         if(s==null) {
-            listLoad=viewLifecycleOwner.lifecycleScope.launch {
-                val result=withContext(Dispatchers.IO) { runCatching { DeployStore.savedServers().filter { it.kind==host.kind } } }
-                if(host.server!=null) return@launch
-                result.onSuccess { servers -> for(item in servers) {
-                    serverTile(item["name"],item["host"].ifBlank { "Укажите адрес VPS" },R.drawable.ic_mobile_core,item) { host.server=item;build() }
-                } }.onFailure { Toast.makeText(context,"Не удалось загрузить список VPS",Toast.LENGTH_LONG).show() }
+            fun list(servers: List<DeployServer>) {
+                body.removeAllViews()
+                for(item in servers) serverTile(item["name"],item["host"].ifBlank { "Укажите адрес VPS" },R.drawable.ic_mobile_core,item) { host.server=item;build() }
                 serverTile("Добавить VPS для деплоя",null,R.drawable.ic_mobile_add) {
                     host.server=DeployServer.create(host.kind)
                     build()
+                }
+            }
+            // The list in memory draws the screen at once; the file only redraws it when it differs.
+            val shown=DeployStore.cached()?.filter { it.kind==host.kind && !it.isEmptyDraft() }
+            if(shown!=null) list(shown)
+            listLoad=viewLifecycleOwner.lifecycleScope.launch {
+                val result=withContext(Dispatchers.IO) { runCatching { DeployStore.savedServers().filter { it.kind==host.kind } } }
+                if(host.server!=null) return@launch
+                result.onSuccess { servers ->
+                    if(shown==null || servers.map { it.json.toString() }!=shown.map { it.json.toString() }) list(servers)
+                }.onFailure {
+                    Toast.makeText(context,"Не удалось загрузить список VPS",Toast.LENGTH_LONG).show()
+                    if(shown==null) list(emptyList())
                 }
             }
             return

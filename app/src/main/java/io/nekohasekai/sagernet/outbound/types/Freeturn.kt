@@ -54,6 +54,12 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** A bare hash from the hash screen is a call link too. */
     private fun linkList() = callLinks(links)
 
+    internal fun forAccount(call: () -> String): Freeturn {
+        if (links.isBlank()) return withCalls(listOf(call()))
+        require(linkList().isNotEmpty()) { "Проверьте ссылку на звонок VK" }
+        return Freeturn().also { check(it.parseFromJson(exportToJson())) }
+    }
+
     /** A launch-only copy, as for qWDTT: account calls stay out of stored profiles, exports and subscriptions. */
     fun withCalls(hashes: List<String>): Freeturn {
         val copy = Freeturn()
@@ -87,7 +93,8 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         obfTiming = obj.int("obf_timing")
         clientId = obj.string("client_id").trim()
         dnsMode = obj.string("dns_mode").ifEmpty { "auto" }
-        dnsServers = obj.string("dns_servers").trim()
+        // "1.1.1.1, 8.8.8.8" is the same list as the PC writes it: spaces around commas are dropped, not refused.
+        dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()

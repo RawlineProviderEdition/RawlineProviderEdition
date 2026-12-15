@@ -210,7 +210,7 @@ object CoreConfigs {
         }
         val tGeo = android.os.SystemClock.elapsedRealtime()
         var context = SettingsMapper.buildContext(dns)
-        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles)) {
+        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles, landing, front)) {
             settings = app.rawline.mobile.outbound.config.TransportIpPolicy.settings(settings)
             context = app.rawline.mobile.outbound.config.TransportIpPolicy.context(context)
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] ${profile.outbound.displayType()} uses IPv4-only tunnel and DNS; saved IPv6 preference is unchanged")
@@ -219,13 +219,13 @@ object CoreConfigs {
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceProviderSettings(settings)
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
         context = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceBuildContext(context)
-        moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null))
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
         val tGen = android.os.SystemClock.elapsedRealtime()
         moe.matsuri.nb4a.utils.CoreLog.write(
             "[Debug] Profile ${profile.id} prep timings: route=${tRoute - t0}ms settings=${tSettings - tRoute}ms pkg=${tPkg - tSettings}ms guard=${tApps - tPkg}ms geo=${tGeo - tApps}ms gen=${tGen - tGeo}ms"
         )
         if (!generated.ok) error(generated.error ?: "config generation failed")
+        moe.matsuri.nb4a.utils.CoreLog.write("[Info] "+DnsDiagnostics.summary(settings,providerRouting!=null,generated.tunnelDnsLabel))
         generated
     }
 

@@ -17,10 +17,12 @@ import javax.crypto.spec.SecretKeySpec
  * binding over MDTT). Links and modes follow the MRTT app (LegacyMrttLink, TurnBindings, TunnelManager) and the
  * desktop's mrtt.cpp. A link imports with no account; one with server access uses the server's account.
  */
+internal class MrttConfigError(reason: String) : IllegalArgumentException("MRTT: $reason")
+
 class Mrtt:Qwdtt() {
     override val carrierKind get() = app.rawline.mobile.bg.carrier.CarrierKind.MRTT
     /** vk or max: whose call gives TURN. */
-    var provider="vk"
+    var provider=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","provider") }.getOrNull()?.ifEmpty { null } ?: "vk"
     /** The link's server access (sa): pin, bp, prov, dns, dk. With dns and dk the server's account can serve this profile. */
     var serverAccess=""
     /** A v3 link's server binding (ProfileTurnBindings JSON), as the app stores it. */
@@ -28,12 +30,13 @@ class Mrtt:Qwdtt() {
     /** The server binding when the link has one; otherwise, or when switched off, the client's own account. */
     var useServer=true
     var clientPort=9000
-    var turnTransport="udp"
+    var turnTransport=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","turn_transport") }.getOrNull()?.ifEmpty { null } ?: "udp"
     var srtpMode="auto"
     init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
     override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else if(provider=="teams") "VK Teams" else "VK")+")"
 
-    override fun parseFromJson(obj:JsonObject):Boolean {
+    override fun parseFromJson(source:JsonObject):Boolean {
+        val obj=app.rawline.mobile.outbound.RelayImportDefaults.apply("mrtt",source)
         if(obj.string("type")!="mrtt") return false
         name=obj.string("tag").ifEmpty { obj.string("name") }
         server=obj.string("server").trim()
@@ -44,9 +47,11 @@ class Mrtt:Qwdtt() {
         serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
         binding=obj.string("binding")
         val saved=jsonObject(binding)
+        val access=jsonObject(serverAccess)
         useServer=when {
             obj.contains("use_server") -> obj.bool("use_server")
             saved?.contains("server_selected")==true -> saved.bool("server_selected")
+            saved==null && access?.contains("server_selected")==true -> access.bool("server_selected")
             else -> true
         }
         workers=(if(obj.contains("workers")) obj.int("workers") else DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
@@ -65,7 +70,15 @@ class Mrtt:Qwdtt() {
             serverAccess.length<=2048 && binding.length<=8192
     }
 
-    override fun parseFromLink(link:String):Boolean = importLink(link)?.let(::parseFromJson) ?: false
+    override fun parseFromLink(link:String):Boolean {
+        val fields=importLink(link) ?: return false
+        if (!parseFromJson(fields)) return false
+        // A link that names no service and carries no binding takes the chosen one (VK, MAX or VK Teams).
+        if (provider=="vk" && !hasServerBinding() && !fields.contains("use_server") &&
+            jsonObject(serverAccess)?.string("prov").isNullOrEmpty())
+            provider=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","provider") }.getOrNull()?.ifEmpty { null } ?: "vk"
+        return true
+    }
 
     override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
         "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
@@ -100,7 +113,9 @@ class Mrtt:Qwdtt() {
     fun hasServerBinding():Boolean {
         if(binding.isNotEmpty()) return true
         val access=jsonObject(serverAccess) ?: return false
-        return access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty()
+        // An explicit server assignment must not silently request personal VK credentials
+        // when an administrator omitted MDTT. serverBinding explains the missing setup.
+        return access.bool("server_selected") || (access.string("dk").isNotEmpty() && access.string("dns").isNotEmpty())
     }
 
     /** TurnBindings.forProfile of the app: the link's binding for [wanted], else one derived from the config password. */
@@ -117,16 +132,20 @@ class Mrtt:Qwdtt() {
             grant=jsonObjectOf("provider" to wanted,"peer" to peer,"url" to "https://${Hosts.displayAddress(server,apiPort)}/api/turn-binding",
                 "grant" to bindingGrant(wanted,password),"workers" to MAX_WORKERS,"pin" to access.string("pin"),"dns" to access.string("dns"),"dk" to access.string("dk"))
         }
-        check(validGrant(grant,peer)) { "У привязки другой адрес или порт подключения." }
-        check(grant.string("dns").isNotEmpty() && grant.string("dk").isNotEmpty()) {
-            "Серверная привязка работает через MDTT. Попросите у владельца сервера новую ссылку на конфиг."
+        check(grant.string("peer") == peer) { "У привязки другой адрес или порт подключения." }
+        check(grant.string("dns").isEmpty() == grant.string("dk").isEmpty()) {
+            "Неполные параметры MDTT. Обновите ссылку профиля."
         }
+        check(grant.string("pin").isNotEmpty()) { "В ссылке нет отпечатка сертификата сервера. Обновите ссылку профиля." }
+        check(validGrant(grant,peer)) { "Некорректные данные серверной привязки. Обновите ссылку профиля." }
         return grant
     }
 
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials):JsonObject {
-        require(server.isNotBlank() && serverPort in 1..65535)
-        require(validPassword(password)) { "MRTT: пароль без пробелов и «|», не длиннее 128 байт" }
+        if (server.isBlank() || serverPort !in 1..65535) throw MrttConfigError("Проверьте адрес и порт сервера.")
+        // Owner password creation has stricter rules than imported tunnel credentials.
+        if (password.isBlank() || password.toByteArray().size > 256 || password.any { it == '|' || it.isISOControl() })
+            throw MrttConfigError("Проверьте пароль профиля. Допускается до 256 байт.")
         val config=jsonObjectOf("peer" to Hosts.displayAddress(server,serverPort),"password" to password,"device_id" to deviceId,
             "turn_transport" to turnTransport,"native_srtp" to srtpMode,"custom_turn_ips" to customTurnIps,"diag_key" to diagKey,
             "network_dns" to JsonArray.of(*DnsTunnel.systemResolvers().toTypedArray()),
@@ -135,11 +154,13 @@ class Mrtt:Qwdtt() {
         var limit=MAX_WORKERS
         if(provider=="teams") config["teams"]=true
         else if(useServer && hasServerBinding()) {
-            val grant=runCatching { serverBinding(provider) }.getOrElse { throw IllegalArgumentException("MRTT: "+it.message) }
+            val grant=try { serverBinding(provider) } catch (e: IllegalStateException) {
+                throw MrttConfigError(e.message ?: "Проверьте серверную привязку.")
+            }
             limit=if(grant.contains("workers")) grant.int("workers") else MAX_WORKERS
             config["binding"]=jsonObjectOf("provider" to grant.string("provider"),"url" to grant.string("url"),"grant" to grant.string("grant"),
                 "pin" to grant.string("pin"),"dns" to grant.string("dns"),"dk" to grant.string("dk"))
-        } else config["turn_account"]=turnAccount ?: throw IllegalArgumentException("MRTT: привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов")
+        } else config["turn_account"]=turnAccount ?: throw MrttConfigError("Привяжите аккаунт VK или MAX в лаборатории аккаунтов.")
         config["workers"]=workers.coerceIn(1,limit.coerceIn(1,MAX_WORKERS))
         return config
     }

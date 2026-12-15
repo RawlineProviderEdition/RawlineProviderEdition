@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"RawlineCore/internal/ssr"
+	"RawlineCore/internal/juicity"
 	"RawlineCore/internal/karing"
 	"strings"
 	"sync"
@@ -56,6 +57,7 @@ type WireGuardObfsOutboundOptions struct {
 // Register adds the obfuscating WireGuard endpoint and the Phobos SOCKS5 outbound to the sing-box registries.
 func Register(outbounds *outbound.Registry, endpoints *endpoint.Registry) {
 	ssr.Register(outbounds)
+	juicity.RegisterOutbound(outbounds)
 	outbound.Register[WireGuardObfsOutboundOptions](outbounds, TypeWireGuardObfs, newWireGuardObfsOutbound)
 	outbound.Register[PhobosOutboundOptions](outbounds, TypePhobos, newPhobosOutbound)
 	endpoint.Register[WireGuardEndpointOptions](endpoints, C.TypeWireGuard, newWireGuardEndpoint)

@@ -20,6 +20,12 @@
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
             app:icon="@drawable/ic_baseline_domain_24"
+            app:key="dns"
+            app:title="DNS"
+            app:dialogMessage="@string/one_per_line"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_domain_24"
             app:key="address"
             app:title="@string/wireguard_local_address"
             app:dialogMessage="@string/one_per_line"

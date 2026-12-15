@@ -134,10 +134,17 @@ internal class BuildState(val forTest: Boolean, val ports: PortLease) {
     var singToXrayTransitioned = false
     var xrayToSingTransitioned = false
     var proxyUsesXray = false
+    /** The main proxy is a native bridge that carries TCP only (olcRTC data channels, FreeTurn TCP, DNS tunnels). */
+    var proxyTcpOnly = false
+    /** Chains with a hop that carries TCP only, by ingress tag: a resolver behind them must be stream-based. */
+    val tcpOnlyTags = mutableSetOf<String>()
+    /** OpenVPN / OpenConnect hops that carry only the routes their server advertises, by tag (the desktop's vpnGateTags). */
+    val vpnGateTags = mutableSetOf<String>()
     var remotePrivateNetworks = false
     var sstpRemoteLan = false
     var sstpDnsTag = ""
     var wireGuardDns = ""
+    var tunnelDnsLabel: String? = null
     val vpnDnsEndpoints = linkedMapOf<String, String>()
     var vpnStrictDnsTag = ""
     val prerequisites = Prerequisites()

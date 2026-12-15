@@ -19,10 +19,21 @@ go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
 go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
 export PATH="$(go env GOPATH)/bin:$PATH"
 
+# The same pins and patches as .github/actions/rawline-core, in its order.
+python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
+python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
+python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
+python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
+python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
 python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
 
+# The app imports app.rawline.core.mobile.*: the desktop script still names the package io.throneproj.
+sed -i -e 's/ThroneCore.aar/RawlineCore.aar/g' -e 's/-javapkg=io.throneproj/-javapkg=app.rawline.core/g' -e 's/-libname=throne/-libname=rawline/g' "$CORE_DIR/script/build_android.sh"
 DEST="$PWD/app/libs"
 (cd "$CORE_DIR" && DEST="$DEST" bash script/build_android.sh)
+test -s "$DEST/RawlineCore.aar"
+# Native transport clients are not built here: the release stages them from the verified archives in
+# native-transports.lock.json (scripts/stage_native_transports.py), which a from-source build must replace.
 
 SCHEMA="$PWD/app/src/main/assets/schema/sing-box.json"
 mkdir -p "$(dirname "$SCHEMA")"

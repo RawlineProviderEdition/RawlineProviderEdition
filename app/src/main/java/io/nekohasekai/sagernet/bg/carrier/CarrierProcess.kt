@@ -56,6 +56,8 @@ class CarrierProcess private constructor(private val process: Process, private v
     private val closed = AtomicBoolean(false)
     private val startupFailure = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private val unavailableCall = AtomicBoolean(false)
+    /** The last reason the child logged for giving up, shown when it then exits cleanly before it was ready. */
+    private val lastExitReason = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private class UnavailableCall:IllegalStateException("VK: выбранный хеш недоступен; звонок не найден")
     private class TransientStartup(message: String = "Временная ошибка авторизации VK; повторите подключение"):IllegalStateException(message)
     private val captcha=CarrierCaptchaBridge(process,allowUi=allowInteractions,client=when(kind) { CarrierKind.CSQTT,CarrierKind.MRTT -> "csqtt"; CarrierKind.WDTTPLUS -> "wdttplus"; CarrierKind.OPENFLUX -> "openflux"; CarrierKind.OPENFLUXKEY -> "openfluxkey"; CarrierKind.FREETURN,CarrierKind.FREETURN_TCP -> "freeturn"; else -> "qwdtt" })
@@ -75,6 +77,8 @@ class CarrierProcess private constructor(private val process: Process, private v
         // WDTT Plus v20 keeps a live Go process through loss of workers, DNS and network handovers.
         // Its native connection policy repairs individual channels without creating new VK calls.
         if(kind == CarrierKind.WDTTPLUS) {
+            // The account's TURN helper died under a running client: its relays cannot be renewed, reconnect.
+            turnAccount?.lostReason()?.let { return it to false }
             if(!exited) { wdttDeadSince=0L; return null }
             val now=System.nanoTime()/1_000_000
             if(wdttDeadSince == 0L) wdttDeadSince=now
@@ -121,6 +125,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             apiLevel: Int, privateJson: String, socksPort: Int,
             bridgeCredentials: CarrierBridgeCredentials,
             timeoutMs: Long = 60_000,
+            freeTurnVkSlot: String? = null,
             allowInteractions: Boolean = true,
             onStatus: (NativeConnectionStage) -> Unit = {},
             onCreated: ((CarrierProcess) -> Unit)? = null,
@@ -132,12 +137,14 @@ class CarrierProcess private constructor(private val process: Process, private v
             val deadline=System.nanoTime()+NativeSessionPolicy.startupTimeoutMs(kind,timeoutMs)*1_000_000
             var attempt=0
             var retries=0
+            val vkRetry = FreeTurnRetry(freeTurnVkSlot.takeIf { kind.isFreeTurn })
+            var currentJson = privateJson
             while(attempt<attempts) {
                 coroutineContext.ensureActive()
                 val remaining=(deadline-System.nanoTime())/1_000_000
                 check(remaining>0) { "Transport client startup timed out" }
                 try {
-                    var launchJson=NativeSessionPolicy.rotatedHashes(privateJson,attempt)
+                    var launchJson=NativeSessionPolicy.rotatedHashes(currentJson,attempt)
                     // Every launch is a new epoch on the server, as in the original app; a retry included.
                     if(kind==CarrierKind.CSQTT) {
                         launchJson=CsqttEpoch.apply(launchJson,CsqttEpoch.reserve(),CsqttEpoch.salt())
@@ -156,6 +163,19 @@ class CarrierProcess private constructor(private val process: Process, private v
                     runCatching { onStatus(NativeConnectionStage.RECONNECTING) }
                     moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] Retrying transient transport startup ($retries/2)")
                     delay(retries*2_000L)
+                } catch (error: IllegalStateException) {
+                    coroutineContext.ensureActive()
+                    currentJson = vkRetry.retry(error) { slot ->
+                        val config = app.rawline.mobile.outbound.json.JsonInput.parseObject(currentJson)
+                        val budget = (deadline - System.nanoTime()) / 1_000_000
+                        val token = kotlinx.coroutines.withTimeoutOrNull(budget) {
+                            kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                                AccountLab.vk(slot).replaceRejectedToken(config.string("vk_token"))
+                            }
+                        } ?: error("Transport client startup timed out")
+                        config["vk_token"] = token
+                        config.toCompact()
+                    }
                 }
             }
             error("No transport candidate")
@@ -204,6 +224,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                         check(config.setReadable(false, false) && config.setWritable(false, false)
                             && config.setReadable(true, true) && config.setWritable(true, true)) { "Cannot protect transport configuration" }
                         config.writeText(privateJson, Charsets.UTF_8)
+                        val startedAt = System.nanoTime()
                         val launchConfig = if (kind == CarrierKind.WDTTPLUS) org.json.JSONObject(privateJson) else null
                         val command = if (launchConfig != null) {
                             val args = launchConfig.getJSONArray("args")
@@ -241,8 +262,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                         if (launchConfig != null) builder.environment()["LD_LIBRARY_PATH"] = nativeDirectory.absolutePath
                         if (launchConfig?.has("turn_account") == true) {
                             val redact = CarrierLogRedactor(privateJson, bridgeCredentials)
-                            pendingAccount = TurnAccountHelper.start(nativeDirectory, config, timeoutMs) { line ->
-                                redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
+                            // Cancellable: stopping the service while VK answers ends the wait and the helper.
+                            pendingAccount = kotlinx.coroutines.runInterruptible {
+                                TurnAccountHelper.start(nativeDirectory, config, timeoutMs, redact::redact) { line ->
+                                    redact.redact(line)?.let { moe.matsuri.nb4a.utils.CoreLog.write("[Info] [TURN] $it") }
+                                }
                             }
                             pendingAccount!!.environment(builder.environment())
                         }
@@ -329,10 +353,12 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 NativeSessionPolicy.startupFailure(line)?.let(redactor::redact)?.let {
                                     running.startupFailure.compareAndSet(null, it)
                                 }
+                                NativeSessionPolicy.exitReason(line)?.let(redactor::redact)?.let { running.lastExitReason.set(it) }
                                 redactor.redact(line)?.let { safe -> moe.matsuri.nb4a.utils.CoreLog.write("[Info] [${kind.name}] $safe") }
                             }
                         } }.also { running.captcha.close() } }, "Rawline-carrier-output").apply { isDaemon = true; start() }
-                        var deadline = System.nanoTime() + timeoutMs * 1_000_000
+                        // One budget for the whole start: the TURN helper's wait counts against it.
+                        var deadline = startedAt + timeoutMs * 1_000_000
                         var lastWaitTick=System.nanoTime()
                         var interactionBudget=20L*60*1_000_000_000L
                         while (System.nanoTime() < deadline) {
@@ -353,8 +379,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 outputReader.join(200)
                                 running.startupFailure.get()?.let { throw IllegalStateException(it) }
                                 if(kind==CarrierKind.QWDTT && running.unavailableCall.get()) throw UnavailableCall()
-                                if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure) throw TransientStartup()
-                                val reason = "${kind.name} stopped before becoming ready (exit code $exitCode)"
+                                val logged = running.lastExitReason.get()?.let { "${kind.name}: $it" }
+                                // A transient failure is retried; when the retries run out the user sees the logged reason.
+                                if(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT) && running.health.transientFailure)
+                                    throw if(logged != null) TransientStartup(logged) else TransientStartup()
+                                val reason = logged ?: "${kind.name} stopped before becoming ready (exit code $exitCode)"
                                 // An interface change can terminate the child before it reports its health.
                                 // Explicit configuration/credential failures were handled above.
                                 if (kind == CarrierKind.CSQTT && exitCode == 1) throw TransientStartup(reason)
@@ -398,7 +427,12 @@ class CarrierProcess private constructor(private val process: Process, private v
         /** The resolvers of the physical network, the VPN's own excluded. */
         private fun physicalDns(context: android.content.Context): String {
             val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return ""
-            val network = connectivity.allNetworks.firstOrNull {
+            // The network the service follows (Wi-Fi or mobile, whichever carries traffic), not the first one listed.
+            val network = app.rawline.mobile.SagerNet.underlyingNetwork?.takeIf {
+                connectivity.getNetworkCapabilities(it)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+            } ?: connectivity.activeNetwork?.takeIf {
+                connectivity.getNetworkCapabilities(it)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+            } ?: connectivity.allNetworks.firstOrNull {
                 val capabilities = connectivity.getNetworkCapabilities(it)
                 capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                     capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -426,7 +460,11 @@ class CarrierProcess private constructor(private val process: Process, private v
                 socket.soTimeout = 200
                 socket.getOutputStream().write(byteArrayOf(5, 1, 0))
                 val input = socket.getInputStream()
-                if (input.read() != 5 || input.read() != 255) return@runCatching false
+                // Only a listener that picks "no authentication" fails here. RFC 1928 asks for 0xFF, but olcRTC (and
+                // other bridges) answer with their own method (2) or close: neither lets a client in without the password.
+                val version = input.read()
+                val method = input.read()
+                if (version == 5 && method == 0) return@runCatching false
             }
             Socket().use { socket ->
                 socket.connect(InetSocketAddress("127.0.0.1", port), 200)

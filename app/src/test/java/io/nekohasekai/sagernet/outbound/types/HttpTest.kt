@@ -22,4 +22,11 @@ class HttpTest {
         assertEquals("HTTP",profile.displayType())
         assertFalse(profile.tls.enabled)
     }
+
+    @org.junit.Test fun subscriptionWebLinksAreNotProxies() {
+        org.junit.Assert.assertFalse(Http().parseFromLink("https://t.me/rawvpn_support"))
+        org.junit.Assert.assertFalse(Http().parseFromLink("https://raw-vpn.example.org"))
+        org.junit.Assert.assertTrue(Http().parseFromLink("https://proxy.example.org#Office"))
+        org.junit.Assert.assertTrue(Http().parseFromLink("http://user:pass@proxy.example.org"))
+    }
 }

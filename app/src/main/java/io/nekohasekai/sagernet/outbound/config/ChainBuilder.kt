@@ -240,7 +240,15 @@ internal class ChainBuilder(
             val outbound = if(stored is app.rawline.mobile.bg.carrier.NativeCarrier) {
                 try {
                     state.carrierPlans.getOrPut(id) { app.rawline.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored,interactive=!state.forTest) }.outbound()
+                } catch (e: app.rawline.mobile.outbound.types.MrttConfigError) {
+                    return e.message ?: "MRTT: проверьте параметры профиля."
                 } catch(_:IllegalArgumentException) { return "Native transport: invalid configuration" }
+                // No usable account (unlinked or missing slot): this hop's own error, so an auto selector drops only
+                // this member; a cancelled start still ends the whole build.
+                catch(e:IllegalStateException) {
+                    if(e is java.util.concurrent.CancellationException) throw e
+                    return e.message ?: "Native transport: no usable account"
+                }
             } else stored
             if (outbound.invalid) return "Profile $id has a type this build cannot use: ${outbound.type}"
             if (!inXray && outbound.isXray()) {
@@ -316,8 +324,9 @@ internal class ChainBuilder(
         val carrierIds = if (req.selectorMember) state.selectorCarriers else state.requiredCarriers
         hops.mapTo(carrierIds) { it.id }
 
-        val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound,
-            hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true })
+        val tcpOnly = hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true }
+        if (tcpOnly) state.tcpOnlyTags.add(ingressTag)
+        val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound, tcpOnly)
         if (warpError.isNotEmpty()) { state.error = warpError; return ingressTag }
 
         val last = hops.lastOrNull()
@@ -466,7 +475,7 @@ internal class ChainBuilder(
             if (tag in listOf(Tags.PROXY, Tags.WARP_BYPASS) &&
                 (profiles.get(hop.id) as? app.rawline.mobile.outbound.types.Sstp)?.useServerDns == true
             ) state.sstpDnsTag = tag
-            if (tag == Tags.PROXY) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.dnsServer()?.takeIf { it.isNotEmpty() }?.let { state.wireGuardDns = it }
+            if (tag == Tags.PROXY) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.tunnelResolvers()?.joinToString(",")?.takeIf { it.isNotEmpty() }?.let { state.wireGuardDns = it }
             val result = hop.outbound.buildChecked(ctx)
             if (!result.ok) {
                 state.error += result.error
@@ -474,7 +483,12 @@ internal class ChainBuilder(
             }
             val obj = result.json
             obj["tag"] = tag
-            if (state.carrierPlans[hop.id]?.tcpOnly == true) obj["network"] = "tcp"
+            if (!state.forTest && ((hop.outbound as? app.rawline.mobile.outbound.types.OpenVpn)?.only_advertised_routes == true ||
+                    (hop.outbound as? app.rawline.mobile.outbound.types.OpenConnect)?.only_advertised_routes == true)) state.vpnGateTags.add(tag)
+            if (state.carrierPlans[hop.id]?.tcpOnly == true) {
+                obj["network"] = "tcp"
+                if (tag == Tags.PROXY) state.proxyTcpOnly = true
+            }
             if (idx == 0 || (opts.warpWrap && idx == 1)) {
                 val tunnelDns = when (val outbound = hop.outbound) {
                     is app.rawline.mobile.outbound.types.OpenConnect -> outbound.tunnel_dns

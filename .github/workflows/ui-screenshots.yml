@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 25]
+        api: [35, 25, 26, 27]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -43,8 +43,10 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          yes | "$SDK/sdkmanager" 'system-images;android-${{ matrix.api }};google_apis;x86_64' 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/google_apis/x86_64"
-          "$SDK/avdmanager" create avd -n rawline-preview -k 'system-images;android-${{ matrix.api }};google_apis;x86_64' --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
+          IMAGE=google_apis
+          if [[ "${{ matrix.api }}" == 27 ]]; then IMAGE=default; fi
+          yes | "$SDK/sdkmanager" "system-images;android-${{ matrix.api }};$IMAGE;x86_64" 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/$IMAGE/x86_64"
+          "$SDK/avdmanager" create avd -n rawline-preview -k "system-images;android-${{ matrix.api }};$IMAGE;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
           test -f "$ANDROID_AVD_HOME/rawline-preview.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx rawline-preview
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
@@ -73,7 +75,7 @@ jobs:
           test -n "$PACKAGE"
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package "$PACKAGE" | grep -F 'primaryCpuAbi=x86_64'
       - name: Capture real application screens
-        if: ${{ inputs.full_ui || matrix.api == 25 }}
+        if: ${{ inputs.full_ui || matrix.api <= 27 }}
         env:
           TEST_ANDROID_API: ${{ matrix.api }}
           ADB: ${{ env.ANDROID_HOME }}/platform-tools/adb
@@ -111,9 +113,18 @@ jobs:
         run: python3 scripts/smoke_vpn.py
       - name: Save emulator diagnostics
         if: always()
+        timeout-minutes: 1
         run: |
           mkdir -p ui-screenshots
-          "$ANDROID_HOME/platform-tools/adb" logcat -d > ui-screenshots/emulator-final-logcat.txt
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for attempt in 1 2 3; do
+            if "$adb" logcat -b main -b system -b crash -d -t 10000 > ui-screenshots/emulator-final-logcat.txt &&
+               test -s ui-screenshots/emulator-final-logcat.txt; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:

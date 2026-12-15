@@ -39,6 +39,7 @@ class WireGuardSettingsActivity : BindingSettingsActivity<WireGuard>() {
         pbm.text("peer.address")
         pbm.int("peer.port")
         pbm.text("address")
+        pbm.text("dns")
         pbm.text("private_key")
         pbm.text("peer.public_key")
         pbm.text("peer.pre_shared_key")
@@ -67,6 +68,7 @@ class WireGuardSettingsActivity : BindingSettingsActivity<WireGuard>() {
     override fun WireGuard.serialize() {
         pbm.fromCacheAll(this)
         WireGuardChecks.wireguardReserved(reservedText(DataStore.profileCacheStore.getString("peer.reserved").orEmpty()), peer.reserved)
+        dns = dns.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
         address = address.flatMapTo(ArrayList()) { it.split(',') }
         fixAddress()
     }

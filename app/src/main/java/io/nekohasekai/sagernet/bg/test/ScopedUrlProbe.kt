@@ -39,3 +39,9 @@ internal fun urlProbeBudgetMs(profiles: Int, concurrency: Int, timeoutMs: Int): 
     // Two HTTP requests plus tunnel handshake allowance; box setup/cleanup gets its own margin.
     return 30_000L + rounds * (2L * timeoutMs.coerceAtLeast(3_000) + 15_000L)
 }
+
+internal fun retryUrlFailure(error: String): Boolean {
+    val reason = error.trim().lowercase()
+    return reason == "eof" || reason.endsWith(": eof") || reason.endsWith("context deadline exceeded") ||
+        reason.endsWith("i/o timeout") || reason.endsWith("connection reset by peer")
+}

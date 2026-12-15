@@ -82,14 +82,15 @@ class Sstp : Outbound("sstp"), NativeCarrier {
         name = url.fragment.orEmpty()
         server = url.host
         serverPort = if (url.port == -1) 443 else url.port
-        username = url.userName
+        username = url.userName.trim()
         password = url.password
         sni = if (url.query.has("sni")) url.query.valueFully("sni").trim() else ""
         allowInsecure = if (url.query.has("insecure")) {
             val v = url.query.valueFully("insecure")
             v == "1" || v.equals("true", ignoreCase = true)
         } else false
-        useServerDns = url.query.value("use_server_dns") in listOf("1", "true")
+        // As the desktop reads it (sstp.cpp): "1" or "true" in any case.
+        useServerDns = url.query.value("use_server_dns").trim().let { it == "1" || it.equals("true", ignoreCase = true) }
         return isValid()
     }
 

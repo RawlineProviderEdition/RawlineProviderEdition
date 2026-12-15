@@ -95,14 +95,20 @@ if api >= 33:
     shell('pm', 'grant', packages[0], 'android.permission.POST_NOTIFICATIONS')
 shell('dumpsys', 'deviceidle', 'whitelist', '+' + packages[0])
 shell('am', 'force-stop', packages[0])
-shell('logcat', '-c')
+# Oreo's logd can refuse to clear the busy main buffer during boot.
+# Keep the crash buffer intact and check only new crash records.
+initial_crashes = shell('logcat', '-b', 'crash', '-d')
+for attempt in range(3):
+    if subprocess.call([adb, 'shell', 'logcat', '-b', 'main', '-c']) == 0:
+        break
+    time.sleep(1)
 time.sleep(3)
 shell('am', 'start', '-n', activity)
 time.sleep(8)
 screen_xml()
 capture('01-home-empty')
-# The Nougat job exercises the group picker. Settings coverage runs on the current image.
-if api != 25:
+# The Nougat and Oreo jobs exercise the group picker. Settings coverage runs on the current image.
+if api > 27:
     shell('input','swipe','1','650','700','650','400')
     assert 'Configuration' not in screen_xml() and 'Sing-box dashboard' not in screen_xml(), 'Legacy navigation drawer opened'
     # An edge swipe can be Android's Back gesture on the home page; resume the app before checking its controls.
@@ -222,7 +228,11 @@ tap_text('Server list', first=True)
 tap_text('Demo subscription')
 assert 'Demo subscription description' in scroll_to_text('Subscription-Finland'), 'Profiles appeared before their stored description'
 
-if api == 25:
+if api <= 27:
+    # Reproduce group switching with a non-empty app log in the debug emulator.
+    if api in (26, 27) and subprocess.call([adb, 'shell', 'run-as', packages[0], 'id']) == 0:
+        subprocess.run([adb, 'shell', 'run-as', packages[0], 'sh', '-c', shlex.quote('cat >> files/core.log')],
+                       input='UI test: switching groups\n' * 4096, text=True, check=True, timeout=20)
     for _ in range(3):
         tap_text('Demo subscription', first=True)
         tap_text('Server list')
@@ -231,8 +241,8 @@ if api == 25:
         tap_text('Demo subscription')
         assert 'Subscription-Finland' in scroll_to_text('Subscription-Finland')
     capture('07-nougat-group-switch')
-    assert 'FATAL EXCEPTION' not in subprocess.check_output([adb, 'logcat', '-b', 'crash', '-d'], text=True)
-    print('PASS: Android 7.1 subscription switching')
+    assert 'FATAL EXCEPTION' not in shell('logcat', '-b', 'crash', '-d').removeprefix(initial_crashes)
+    print(f'PASS: API {api} subscription switching')
     raise SystemExit(0)
 
 def profile_bounds(label, tile=False):

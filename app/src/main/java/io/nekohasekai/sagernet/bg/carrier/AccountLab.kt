@@ -65,9 +65,9 @@ object AccountLab {
     }
 
     /** The profile's account: empty for the first bound one, a slot, or [HASHES]. */
-    fun profileAccount(type: String, server: String, port: Int, password: String = ""): String = if (!app.rawline.mobile.SagerNet.hasApplication) "" else runCatching {
+    fun profileAccount(type: String, server: String, port: Int, password: String = "", fallback: String = ""): String = if (!app.rawline.mobile.SagerNet.hasApplication) "" else runCatching {
         val all = JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" })
-        all.optString(profileKey(type, server, port, password), all.optString(profileKey(type, server, port)))
+        all.optString(profileKey(type, server, port, password), all.optString(profileKey(type, server, port), fallback))
     }.getOrDefault("")
 
     @Synchronized fun setProfileAccount(type: String, server: String, port: Int, slot: String, password: String = "") {

@@ -27,6 +27,26 @@ object DeployProtocol {
         "chmod 600 /etc/wdtt/.android-deploy-preserved.new; " +
         "mv -f /etc/wdtt/.android-deploy-preserved.new /etc/wdtt/.android-deploy-preserved; " +
         "echo WDTT_PRESERVED_MARKER=ready"
+    /**
+     * Desktop qwdttForeignInstallProbe: WDTT Plus's own markers on the paths qWDTT's deploy.sh cleans (its server-installer's
+     * ownership file, the unit its deploy writes, the marker of its kept data). A qWDTT install or removal stops on them.
+     */
+    fun qwdttForeignProbe(prefix: String = ""): String = "p="+quote(prefix.trimEnd('/'))+"\nunit=\"\$p/etc/systemd/system/wdtt.service\"\nif [ -e \"\$p/var/lib/wdtt-server-installer/ownership\" ] || [ -L \"\$p/var/lib/wdtt-server-installer/ownership\" ] ||\n   [ -e \"\$p/etc/wdtt/.android-deploy-preserved\" ] || [ -L \"\$p/etc/wdtt/.android-deploy-preserved\" ] ||\n   { [ -f \"\$unit\" ] && grep -Eq '^# (Managed by WDTT Plus|WDTT deploy compatibility:)' \"\$unit\"; }; then\n  printf 'QWDTT_FOREIGN=1\\n'\nelse\n  printf 'QWDTT_FOREIGN=0\\n'\nfi"
+    fun qwdttForeign(output: String): Boolean? = Regex("""(?m)^QWDTT_FOREIGN=([01])\s*$""").find(output)?.groupValues?.get(1)?.let { it == "1" }
+    const val QWDTT_FOREIGN_REFUSAL = "На сервере установлен WDTT Plus или хранятся его ключи: установщик qWDTT использует те же файлы и удалил бы их. " +
+        "Выберите другой VPS или сначала удалите WDTT Plus из Rawline, сохранив резервную копию"
+
+    /**
+     * Desktop qwdttGuardedInstall: qWDTT's deploy.sh stops and deletes the running server before the new one is ready, so
+     * the old unit, binary and /etc/wdtt are copied first and put back (and started) unless WDTT_DEPLOY_OK appears.
+     */
+    fun qwdttGuardedInstall(installer: String, prefix: String = ""): String = "set -u\np="+quote(prefix.trimEnd('/'))+"\nunit=\"\$p/etc/systemd/system/wdtt.service\"; bin=\"\$p/usr/local/bin/wdtt-server\"; conf=\"\$p/etc/wdtt\"\nkeep=\"\$p/var/backups/rawline-qwdtt\"; log=\"\$keep.log\"\nhad=0\nif [ -f \"\$unit\" ] && [ ! -L \"\$unit\" ] && [ -f \"\$bin\" ] && [ ! -L \"\$bin\" ]; then\n  rm -rf \"\$keep\" && mkdir -p \"\$keep\" && chmod 700 \"\$keep\" &&\n    cp -p \"\$unit\" \"\$keep/wdtt.service\" && cp -p \"\$bin\" \"\$keep/wdtt-server\" &&\n    { [ ! -d \"\$conf\" ] || cp -a \"\$conf\" \"\$keep/wdtt\"; } || { echo 'WDTT_BACKUP_FAILED=1'; exit 70; }\n  had=1\nfi\n"+installer+" 2>&1 | tee \"\$log\"\nrc=\${PIPESTATUS[0]}\nif [ \"\$rc\" = 0 ] && grep -q WDTT_DEPLOY_OK \"\$log\"; then\n  rm -rf \"\$keep\" \"\$log\"\n  exit 0\nfi\nrm -f \"\$log\"\nif [ \"\$had\" = 1 ]; then\n  systemctl stop wdtt >/dev/null 2>&1 || true\n  rm -rf \"\$conf\" && { [ ! -d \"\$keep/wdtt\" ] || cp -a \"\$keep/wdtt\" \"\$conf\"; } &&\n    mkdir -p \"\$(dirname \"\$bin\")\" && cp -p \"\$keep/wdtt-server\" \"\$bin\" && cp -p \"\$keep/wdtt.service\" \"\$unit\" &&\n    systemctl daemon-reload && systemctl enable --now wdtt >/dev/null 2>&1 &&\n    { rm -rf \"\$keep\"; echo 'WDTT_RESTORED=1'; } || echo 'WDTT_RESTORED=0'\nfi\nexit 1"
+    fun qwdttInstallFailure(exit: Int, output: String): String = when {
+        output.contains("WDTT_BACKUP_FAILED=1") -> "Не удалось сохранить копию работающего сервера qWDTT. Установка не начиналась, сервис не изменён"
+        output.contains("WDTT_RESTORED=1") -> "Установка новой версии qWDTT не удалась (код $exit); прежний сервер восстановлен и запущен"
+        output.contains("WDTT_RESTORED=0") -> "Установка qWDTT не удалась (код $exit), и прежний сервер не запустился. Копия осталась в /var/backups/rawline-qwdtt"
+        else -> "Установщик завершился с кодом $exit"
+    }
     fun wdttPlusMarked(output: String) = Regex("""(?m)^WDTT_PRESERVED_MARKER=ready\s*$""").containsMatchIn(output)
     fun successful(kind: String,exit: Int,output: String): Boolean = exit == 0 && when(kind) {
         "qwdtt" -> output.contains("WDTT_DEPLOY_OK") && Regex("WDTT_ADMIN_PIN\\|(sha256/[A-Za-z0-9+/=]+)").containsMatchIn(output)

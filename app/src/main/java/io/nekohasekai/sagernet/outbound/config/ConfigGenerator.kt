@@ -155,6 +155,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val anyXray = state.isXrayNeeded || state.xrayFullConfigs.isNotEmpty()
         return GeneratedConfig(
             coreConfig = state.coreConfig.toCompact(),
+            tunnelDnsLabel = state.tunnelDnsLabel,
             xrayConfig = if (state.isXrayNeeded) state.xrayConfig.toCompact() else null,
             needXray = state.isXrayNeeded,
             xrayDnsStrategy = if (anyXray) buildContext.xrayOutboundDomainStrategy() else "",
@@ -675,6 +676,7 @@ class ConfigGenerator @JvmOverloads constructor(
 
         return GeneratedConfig(
             coreConfig = state.coreConfig.toCompact(),
+            tunnelDnsLabel = state.tunnelDnsLabel,
             xrayConfig = if (state.isXrayNeeded) state.xrayConfig.toCompact() else null,
             needXray = state.isXrayNeeded,
             xrayDnsStrategy = xrayDnsStrategy,
@@ -1102,6 +1104,12 @@ class ConfigGenerator @JvmOverloads constructor(
             state.error = "Auto selector produced no usable members"
             return
         }
+        // DNS through the group goes through whichever member it picks: one TCP-only bridge among them (CSQTT, MRTT,
+        // a DNS tunnel...) makes the group's resolvers stream-based, or names stop resolving on that member.
+        if (memberTags.strings().any { it in state.tcpOnlyTags }) {
+            state.tcpOnlyTags.add(groupTag)
+            if (groupTag == Tags.PROXY) state.proxyTcpOnly = true
+        }
 
         val group = jsonObjectOf(
             "type" to "auto-selector",
@@ -1216,6 +1224,15 @@ class ConfigGenerator @JvmOverloads constructor(
         val remoteBases = ArrayList<JsonObject>()
         fun addresses(text: String) = DnsServers.splitAddresses(text).ifEmpty { listOf(text) }
         fun roleTags(tag: String, count: Int) = (0 until count).map { if (it == 0) tag else hopTag(tag, it) }
+        // A TCP-only bridge, alone or as a hop of the chain, cannot carry a udp, h3 or quic resolver (DnsServers.streamOnly).
+        fun tcpOnlyDns(server: JsonObject, detour: String = Tags.PROXY): JsonObject {
+            val tcpOnly = detour in state.tcpOnlyTags || (detour == Tags.PROXY && state.proxyTcpOnly)
+            if (!tcpOnly) return server
+            return DnsServers.streamOnly(server) ?: server.also {
+                if (state.error.isEmpty()) state.error = "DNS quic://${server.string("server")} не проходит через транспорт, который передаёт только TCP. " +
+                    "Укажите адрес tls:// или https:// того же DNS-сервера."
+            }
+        }
 
         if (!state.forTest) {
             // The authenticated SSTP bridge resolves this alias using only negotiated VPN resolvers.
@@ -1232,6 +1249,14 @@ class ConfigGenerator @JvmOverloads constructor(
                 // Xray resolves through this server's transport and cannot carry udp or quic (:882-885).
                 if (state.proxyUsesXray && (remoteDnsObj.string("type") == "udp" || remoteDnsObj.string("type") == "quic")) {
                     remoteDnsObj = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(remoteDnsObj.string("server")))
+                }
+                remoteDnsObj = tcpOnlyDns(remoteDnsObj)
+                if (index == 0) {
+                    state.tunnelDnsLabel = when {
+                        state.sstpDnsTag.isNotEmpty() -> "tcp/sstp"
+                        state.wireGuardDns.isNotEmpty() && !state.proxyUsesXray -> "udp/wireguard"
+                        else -> null
+                    }
                 }
                 remoteDnsObj["tag"] = tags[index]
                 remoteDnsObj["domain_resolver"] = Tags.DNS_LOCAL
@@ -1332,6 +1357,7 @@ class ConfigGenerator @JvmOverloads constructor(
             // Through Xray a resolver cannot use udp or quic, as for dns-remote.
             if (viaProxy && state.proxyUsesXray && (type == "udp" || type == "quic"))
                 server = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(server.string("server")))
+            if (viaProxy && state.sstpDnsTag.isEmpty()) server = tcpOnlyDns(server)
             server["tag"] = tag
             if (type != "local" && type != "dhcp") server["domain_resolver"] = Tags.DNS_LOCAL
             if (viaProxy) server["detour"] = state.sstpDnsTag.ifEmpty { Tags.PROXY }
@@ -1349,7 +1375,8 @@ class ConfigGenerator @JvmOverloads constructor(
                     val tags = roleTags(entry.serverTag, remoteBases.size)
                     dnsMembers[entry.serverTag] = tags
                     for ((index, resolver) in remoteBases.withIndex()) {
-                        val clone = resolver.copy()
+                        // The application's own chain may carry TCP only where the main one does not.
+                        val clone = tcpOnlyDns(resolver.copy(), entry.chainTag)
                         clone["tag"] = tags[index]
                         clone["detour"] = entry.chainTag
                         servers.add(clone)
@@ -1413,7 +1440,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val queryTimeout = validDuration(settings.dnsQueryTimeout)
         if (queryTimeout.isNotEmpty()) dns["timeout"] = queryTimeout
         // The core refuses the config outright when optimistic meets either cache switch.
-        if (settings.dnsOptimistic && !settings.dnsDisableCache && !settings.dnsDisableExpire) {
+        if (state.wireGuardDns.isEmpty() && settings.dnsOptimistic && !settings.dnsDisableCache && !settings.dnsDisableExpire) {
             val optimisticTimeout = validDuration(settings.dnsOptimisticTimeout)
             dns["optimistic"] = if (optimisticTimeout.isEmpty()) true
             else jsonObjectOf("enabled" to true, "timeout" to optimisticTimeout)
@@ -1614,8 +1641,18 @@ class ConfigGenerator @JvmOverloads constructor(
             OutboundIds.WARP_BYPASS -> if (settings.enableWarp) Tags.WARP_BYPASS else Tags.PROXY
             else -> OutboundIds.toName(defaultOutbound)
         }
+        // A VPN that carries only its advertised routes (a corporate split tunnel) takes what they cover; anything
+        // else is refused at once, as on the desktop (generate.cpp vpnFallthroughRules), instead of timing out inside it.
+        if (!state.forTest && finalTag in state.vpnGateTags) {
+            append(jsonObjectOf("action" to "resolve").also { if (settings.resolveDomainStrategy.isNotEmpty()) it["strategy"] = settings.resolveDomainStrategy },
+                RouteRuleOriginKind.RESOLVE)
+            append(jsonObjectOf("preferred_by" to JsonArray.of(finalTag), "action" to "route", "outbound" to finalTag), RouteRuleOriginKind.REMOTE_NETWORK)
+            append(jsonObjectOf("action" to "reject"), RouteRuleOriginKind.BLOCK_FINAL)
+        }
         val routeObj = JsonObject()
-        routeObj["rules"] = if (settings.blockQuic && !state.forTest) guardQuic(rules, quicGuardFrom, finalTag != Tags.DIRECT) else rules
+        // One switch for every proxy, WireGuard and AmneziaWG included.
+        routeObj["rules"] = if (!state.forTest && settings.blockQuic)
+            guardQuic(rules, quicGuardFrom, finalTag != Tags.DIRECT) else rules
         val ruleSetDetour = when {
             settings.deferRuleSets -> Tags.PROXY
             settings.enableWarp && settings.warpMode == "masque" && finalTag == Tags.PROXY -> Tags.WARP_BYPASS
@@ -1824,6 +1861,7 @@ class ConfigGenerator @JvmOverloads constructor(
          * The JSON fields of the fork's RawRouteOptionsActionOptions (option/rule_action.go). network_type is a match
          * condition there, not an option, so it never keeps a route-options rule from being empty.
          */
+        internal val routeOptionKeys get() = ROUTE_OPTION_KEYS
         private val ROUTE_OPTION_KEYS = listOf(
             "override_address", "override_port", "network_strategy", "fallback_delay", "udp_disable_domain_unmapping",
             "udp_connect", "udp_timeout", "tls_fragment", "tls_fragment_fallback_delay", "tls_record_fragment", "tls_spoof",
@@ -1887,17 +1925,17 @@ private class RecordingProfiles(private val inner: ProfileProvider) : ProfilePro
  * QUIC that a proxy carries badly stalls the browser without an error; refused, it falls back to TCP at once.
  * Only traffic headed for a proxy is refused: each proxy rule from [from] on gets a QUIC twin that rejects.
  */
-internal fun guardQuic(rules: JsonArray, from: Int, finalIsProxy: Boolean): JsonArray {
+internal fun guardQuic(rules: JsonArray, from: Int, finalIsProxy: Boolean, block: (String) -> Boolean = { true }): JsonArray {
     val quic = jsonObjectOf("network" to "udp", "port" to 443)
     val guarded = JsonArray()
     for ((index, item) in rules.withIndex()) {
         val rule = item as? JsonObject
         val outbound = rule?.string("outbound").orEmpty()
-        if (rule != null && index >= from && rule.string("action").ifEmpty { "route" } == "route" && outbound.isNotEmpty() && outbound != Tags.DIRECT) {
+        if (rule != null && index >= from && rule.string("action").ifEmpty { "route" } == "route" && outbound.isNotEmpty() && outbound != Tags.DIRECT && block(outbound)) {
             val condition = rule.copy()
-            for (key in listOf("action", "outbound", "override_address", "override_port", "network_strategy", "network_type",
-                "fallback_network_type", "fallback_delay", "udp_disable_domain_unmatch", "udp_connect", "udp_timeout",
-                "tls_fragment", "tls_fragment_fallback_delay", "tls_record_fragment")) condition.remove(key)
+            // Only the action and its options go: network_type is a match condition (Wi-Fi, cellular) and stays,
+            // or a Wi-Fi-only proxy rule would refuse QUIC on every network.
+            for (key in listOf("action", "outbound", "fallback_network_type") + ConfigGenerator.routeOptionKeys) condition.remove(key)
             guarded.add(if (condition.isEmpty()) quic.copy().also { it["action"] = "reject" }
                 else jsonObjectOf("type" to "logical", "mode" to "and", "rules" to JsonArray().add(condition).add(quic.copy()), "action" to "reject"))
         }

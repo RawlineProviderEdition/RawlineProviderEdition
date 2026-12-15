@@ -5,9 +5,9 @@ import java.net.URI
 
 /** Only fixed labels enter logs: never a resolver's URL, credentials, query token or private hostname. */
 internal object DnsDiagnostics {
-    fun summary(settings:GeneratorSettings,providerRouting:Boolean):String =
+    fun summary(settings:GeneratorSettings,providerRouting:Boolean,tunnelDnsLabel:String?=null):String =
         "Effective DNS: source=${if(providerRouting) "subscription" else "user"}; " +
-            "direct=${describe(settings.directDns)}; remote=${describe(settings.remoteDns)}; " +
+            "direct=${describe(settings.directDns)}; remote=${tunnelDnsLabel ?: describe(settings.remoteDns)}; " +
             "underlying=${describe(settings.underlyingDns)}"
 
     fun describe(address:String):String {

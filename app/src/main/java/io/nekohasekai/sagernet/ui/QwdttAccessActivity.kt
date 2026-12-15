@@ -34,7 +34,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
     private lateinit var server: DeployServer
     private lateinit var admin: QwdttAdmin
     private var items: List<QwdttAdmin.Access> = emptyList()
-    /** An MRTT 2.4 server: the same admin API, and its configs get TURN from the server's own accounts. */
+    /** An MRTT 2.5.2 server: the same admin API, and its configs get TURN from the server's own accounts. */
     private val mrtt by lazy { server.kind == "mrtt" }
     private val mrttAdmin by lazy { app.rawline.mobile.deploy.MrttAdmin(server) }
     /** The server's accounts: id → provider. */
@@ -186,7 +186,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
                 body.addView(pick, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
             }
             body.addView(ui.text(if (serverAccounts.isEmpty()) "На сервере нет аккаунтов: конфиг работает через аккаунт VK или MAX того, кто его импортирует. Аккаунты сервера добавляются кнопкой «Аккаунты сервера»."
-                else "С аккаунтом сервера конфиг получает TURN от сервера через MDTT; без него клиент работает через свой аккаунт VK или MAX.", 13f, MobilePalette.muted)
+                else "С аккаунтом сервера клиент получает TURN через MDTT или HTTPS. Для личного режима выберите свой аккаунт VK или MAX.", 13f, MobilePalette.muted)
                 .apply { setPadding(0, ui.dp(8), 0, 0) })
         }
         val left = ui.column(); val right = ui.column()
@@ -590,7 +590,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
         val sheet = MobileSheetDialog(this)
         val body = ui.column(20).apply { setBackgroundColor(MobilePalette.surface) }
         body.addView(ui.text("Аккаунты сервера", 22f, bold = true))
-        body.addView(ui.text("Аккаунты VK и MAX, через которые сервер выдаёт TURN конфигам с серверной привязкой (MDTT). Загружаются из лаборатории аккаунтов этого телефона.", 13f, MobilePalette.muted)
+        body.addView(ui.text("Аккаунты VK и MAX, через которые сервер выдаёт TURN конфигам с серверной привязкой. Загружаются из лаборатории аккаунтов этого телефона.", 13f, MobilePalette.muted)
             .apply { setPadding(0, ui.dp(6), 0, ui.dp(10)) })
         if (serverAccounts.isEmpty()) body.addView(ui.text("На сервере нет аккаунтов", 14f, MobilePalette.muted))
         for ((id, provider) in serverAccounts.toSortedMap()) body.addView(LinearLayout(this).apply {

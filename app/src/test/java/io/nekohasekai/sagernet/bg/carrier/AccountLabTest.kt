@@ -77,6 +77,13 @@ class AccountLabTest {
         assertEquals("http://127.0.0.1:40123/turn" to key, TurnAccountHelper.parse("TURN_ACCOUNT|http://127.0.0.1:40123/turn|$key\n"))
         assertNull(TurnAccountHelper.parse("TURN_ACCOUNT|http://192.0.2.1:40123/turn|$key"))
         assertNull(TurnAccountHelper.parse("TURN_ACCOUNT|http://127.0.0.1:40123/turn|short"))
+        // The helper's own refusal or a check it cannot show ends the wait at once, not after five minutes.
+        assertNotNull(TurnAccountHelper.failure("CAPTCHA_SOLVE|1|auto|https://vk.com/c|token"))
+        // A credentials error may still be retried by the helper: it only names the cause once the helper exits.
+        assertNull(TurnAccountHelper.failure("[ГРУППА #1] Ошибка кредов: VK: VPS не получил токен звонка"))
+        assertNotNull(TurnAccountHelper.lastError("[ГРУППА #1] Ошибка кредов: VK: VPS не получил токен звонка"))
+        assertNotNull(TurnAccountHelper.failure("FATAL_AUTH: неверный пароль"))
+        assertNull(TurnAccountHelper.failure("[КЛИЕНТ] Запрос кредов"))
         assertNull(TurnAccountHelper.parse("[qwdtt] TURN_ACCOUNT|http://127.0.0.1:1/turn|$key"))
     }
     @org.junit.Test fun verifiedVkAccountIdentity() {

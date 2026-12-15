@@ -24,6 +24,8 @@ type config struct {
 	DocURL    string   `json:"doc_url"`
 	DocURLs   []string `json:"doc_urls,omitempty"`
 	KeyToken  string   `json:"key_token,omitempty"`
+	MaxToken  string   `json:"max_token,omitempty"`
+	MaxUID    int64    `json:"max_uid,omitempty"`
 	E2E       bool     `json:"e2e_encryption,omitempty"`
 	MTU       int      `json:"mtu,omitempty"`
 	SOCKS     string   `json:"socks"`
@@ -62,12 +64,27 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "OpenFlux: authenticated bridge required")
 		return 2
 	}
-	if c.DocURL == "" && len(c.DocURLs) == 0 {
-		fmt.Fprintln(os.Stderr, "OpenFlux: document link required")
-		return 2
+	// The engine's own rules (openflux-server bridge/mobile.go): MAX needs its token and user id,
+	// multistream two or more documents, every other transport one document.
+	switch c.Transport {
+	case "max":
+		if c.MaxToken == "" || c.MaxUID == 0 {
+			fmt.Fprintln(os.Stderr, "OpenFlux: MAX token and user id required")
+			return 2
+		}
+	case "yandex_multistream":
+		if len(c.DocURLs) < 2 {
+			fmt.Fprintln(os.Stderr, "OpenFlux: at least two document links required")
+			return 2
+		}
+	default:
+		if c.DocURL == "" {
+			fmt.Fprintln(os.Stderr, "OpenFlux: document link required")
+			return 2
+		}
 	}
 	engine, _ := json.Marshal(map[string]any{"mode": "manual", "transport": c.Transport, "doc_url": c.DocURL, "doc_urls": c.DocURLs,
-		"key_token": c.KeyToken, "e2e_encryption": c.E2E && c.KeyToken != "", "mtu": c.MTU})
+		"max_token": c.MaxToken, "max_uid": c.MaxUID, "key_token": c.KeyToken, "e2e_encryption": c.E2E && c.KeyToken != "", "mtu": c.MTU})
 	session, err := mobile.StartRawline(string(engine))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "OpenFlux: %v\n", err)

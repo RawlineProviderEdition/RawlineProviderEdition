@@ -37,6 +37,8 @@ class ServerActivity : ServerScreenActivity() {
             setTitleTextColor(MobilePalette.text); setSubtitleTextColor(MobilePalette.text)
             setNavigationIcon(R.drawable.baseline_arrow_back_24); setNavigationOnClickListener { finish() }
             title = "Управление сервером"
+            // Reserves the subtitle's line: the host arriving with the server must not grow the toolbar.
+            subtitle = "\u00A0"
         }
         body = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24)) }
         root.addView(toolbar)
@@ -50,9 +52,12 @@ class ServerActivity : ServerScreenActivity() {
     override fun onResume() {
         super.onResume()
         val id = intent.getStringExtra("server") ?: return finish()
+        // Drawn at once from the list in memory; the stored copy then redraws it only when it differs.
+        if (server == null) DeployStore.cached()?.firstOrNull { it.id == id }?.let { server = it; render(it) }
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { Toast.makeText(this@ServerActivity, "Не удалось открыть VPS", Toast.LENGTH_LONG).show(); finish(); return@launch }
+            if (server?.json?.toString() == loaded.json.toString()) return@launch
             server = loaded; render(loaded)
         }
     }

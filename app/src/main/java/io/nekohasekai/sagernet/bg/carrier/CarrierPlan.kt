@@ -16,6 +16,7 @@ class CarrierPlan private constructor(
     val profileId:Long, val kind:CarrierKind, val port:Int, val key:String,
     val tcpOnly: Boolean,
     val credentials:CarrierBridgeCredentials, val privateJson:String,
+    internal val freeTurnVkSlot: String?,
 ) {
     fun outbound()=Socks().also {
         it.server="127.0.0.1";it.serverPort=port
@@ -31,14 +32,15 @@ class CarrierPlan private constructor(
             val selection=if(withAccount) AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,(profile as? Qwdtt)?.password.orEmpty()) else "validation"
             val key=java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
             CarrierPool.activePlan(key)?.let { return it }
-            val runtimeProfile = if(withAccount) withLabAccount(profile, interactive) else forValidation(profile)
+            var vkSlot: String? = null
+            val runtimeProfile = if(withAccount) withLabAccount(profile, interactive) { vkSlot = it } else forValidation(profile)
             val loopback=InetAddress.getByName("127.0.0.1")
             val credentials=CarrierBridgeCredentials.fresh()
             return ServerSocket(0,1,loopback).use { tcp -> DatagramSocket(0,loopback).use { udp ->
                 CarrierPlan(profileId,profile.carrierKind,tcp.localPort,key,profile.isTcpOnlyBridge,credentials,
                     runtimeProfile.privateConfig(tcp.localPort,udp.localPort,credentials).also {
                         if(profile is Qwdtt && profile.type=="qwdtt" && !it.contains("vk_auth") && profile.hashSource=="auto" && !it.contains("turn_account")) it["vk_auth"]="account"
-                    }.toCompact())
+                    }.toCompact(), vkSlot)
             } }
         }
 
@@ -49,18 +51,28 @@ class CarrierPlan private constructor(
          * The launch's own account, as the desktop's RelayTurnAccount gives it: MRTT the server's binding or a lab account,
          * FreeTurn the VK token of a lab account, the qWDTT family the chosen lab account or explicit VK Teams.
          */
-        internal fun withLabAccount(profile: NativeCarrier, interactive: Boolean): NativeCarrier = when {
+        internal fun withLabAccount(profile: NativeCarrier, interactive: Boolean, onFreeTurnSlot: (String) -> Unit = {}): NativeCarrier = when {
             profile is Mrtt -> if(profile.provider=="teams" || (profile.useServer && profile.hasServerBinding())) profile
                 else (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password) }
             profile is Freeturn -> {
                 if(profile.provider == "direct") profile
                 else {
-                    val token = AccountLab.turnAccount("freeturn", profile.server, profile.serverPort, "vk", interactive)?.string("token").orEmpty()
-                    copyOf(profile).also { it.vkToken = token }
+                    val choice = AccountLab.profileAccount("freeturn", profile.server, profile.serverPort)
+                    val slot = checkNotNull(AccountLab.chooseSlot("freeturn", choice, AccountLab.linkedVk(), "vk"))
+                    onFreeTurnSlot(slot)
+                    val account = AccountLab.vk(slot)
+                    // Creating a call may itself refresh the token.
+                    profile.forAccount { account.hashes(1, interactive).single() }.also {
+                        it.vkToken = account.tokenForCalls(interactive)
+                    }
                 }
             }
-            profile is Qwdtt && profile.type in listOf("qwdtt","wdttplus") && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,(profile as? Qwdtt)?.password.orEmpty())=="teams" ->
+            profile is Qwdtt && profile.type in listOf("qwdtt","wdttplus") && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,profile.password,if(profile.preferTeams) "teams" else "")=="teams" ->
                 copyOf(profile).also { it.teams=true }
+            // An imported CSQTT profile carries its own VK token (Auto JS) or its own call hashes: it connects with them
+            // as it did before 1.2.0. The lab is consulted only when the profile names a lab account or brings neither.
+            profile is Csqtt && profile.turnAccount == null && ownsCsqttAccess(profile) &&
+                !AccountLab.profileAccount(profile.type, profile.server, profile.serverPort, profile.password).startsWith("account") -> profile
             profile is Qwdtt -> {
                 val account = profile.turnAccount ?: AccountLab.turnAccount(profile.type, profile.server, profile.serverPort, "vk", interactive, profile.password)
                 when {
@@ -73,10 +85,15 @@ class CarrierPlan private constructor(
             else -> profile
         }
 
+        /** The profile can reach VK by itself: its own Auto JS token, or manual call hashes. */
+        internal fun ownsCsqttAccess(profile: Csqtt): Boolean =
+            (profile.hashSource == "auto_js" && profile.vkAccessToken.isNotBlank()) ||
+                (profile.hashSource == "manual" && profile.hashes.isNotEmpty())
+
         /** A configuration check only: the account is the launch's, so a stand-in takes its place. */
         internal fun forValidation(profile: NativeCarrier): NativeCarrier = when {
             profile is Mrtt -> (copyOf(profile) as Mrtt).also { it.turnAccount = jsonObjectOf("provider" to profile.provider, "token" to "validation") }
-            profile is Freeturn -> copyOf(profile).also { it.vkToken = "validation" }
+            profile is Freeturn -> (if (profile.provider == "direct") copyOf(profile) else profile.forAccount { "validation" }).also { it.vkToken = "validation" }
             profile is Csqtt -> (copyOf(profile) as Csqtt).also { it.hashSource="auto_js"; it.vkAnonPath="auto_js"; it.vkAccessToken="validation" }
             profile is Qwdtt ->
                 copyOf(profile).also { it.turnAccount = jsonObjectOf("provider" to "vk", "token" to "validation") }

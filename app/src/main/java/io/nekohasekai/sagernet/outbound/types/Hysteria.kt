@@ -586,7 +586,9 @@ class Hysteria : Outbound("hysteria") {
             if (recv_window > 0) url.addQueryItem("recv_window", recv_window.toString())
             if (disable_mtu_discovery) url.addQueryItem("disable_mtu_discovery", "true")
         } else {
-            if (password.contains(":")) {
+            // "demo:" split at its colon would come back as "demo": a pair with nothing after the colon stays one
+            // user name, where the colon is written %3A and read back whole.
+            if (password.contains(":") && QtStrings.substrAfter(password, ":").isNotEmpty()) {
                 linkUser = QtStrings.substrBefore(password, ":")
                 linkPassword = QtStrings.substrAfter(password, ":")
                 url.setUserName(linkUser)

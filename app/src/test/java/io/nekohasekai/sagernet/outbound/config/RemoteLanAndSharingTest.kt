@@ -13,11 +13,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteLanAndSharingTest {
+    @Test fun routerManagedWireGuardUsesRouterDnsWithoutLocalSiteRules() {
+        val wg = app.rawline.mobile.outbound.types.WireGuard()
+        assertTrue(wg.parseFromLink("""
+            [Interface]
+            PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+            Address = 10.10.0.2/32, fd00::a0a:2/128
+            DNS = 192.168.1.1
+            MTU = 1376
+            [Peer]
+            PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=
+            AllowedIPs = 0.0.0.0/0, ::/0
+            PersistentKeepalive = 25
+            Endpoint = 192.0.2.1:51820
+        """.trimIndent()))
+        val saved = app.rawline.mobile.outbound.types.WireGuard()
+        assertTrue(saved.parseFromJson(wg.exportToJson()))
+        for (bypass in listOf(false, true)) for (block in listOf(false, true)) {
+            val result = ConfigGenerator(ProfileProvider { saved }, GeneratorSettings(vpnMode=true, bypassLan=bypass,
+                remoteDns="https://cloudflare-dns.com/dns-query", blockQuic=block)).build(1)
+            assertNull(result.error)
+            val root = JsonInput.parseObject(result.coreConfig)
+            val remote = root.obj("dns").array("servers").filterIsInstance<JsonObject>().single { it.string("tag")=="dns-remote" }
+            assertEquals("udp/wireguard",result.tunnelDnsLabel)
+            assertEquals("192.168.1.1",remote.string("server"))
+            assertEquals("proxy",remote.string("detour"))
+            assertEquals("proxy",root.obj("route").string("final"))
+            val rules = root.obj("route").array("rules").filterIsInstance<JsonObject>()
+            assertTrue(rules.any { it.string("action")=="hijack-dns" })
+            // WireGuard follows the one Block QUIC switch like every other proxy.
+            assertEquals(block, rules.any { it.string("action")=="reject" && it.int("port")==443 })
+            assertEquals(1376,root.array("endpoints").filterIsInstance<JsonObject>().first { it.string("tag")=="proxy" }.int("mtu"))
+        }
+    }
+
     @Test fun wireGuardAllowedNetworksSurviveImportAndExport() {
         val config = """
             [Interface]
             PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
             Address = 10.0.0.2/32
+            DNS = 10.0.0.1, 10.0.0.3, 10.0.0.1
             [Peer]
             PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=
             AllowedIPs = 10.8.0.0/24, fd00:800::/64
@@ -42,6 +77,7 @@ class RemoteLanAndSharingTest {
             [Interface]
             PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
             Address = 10.0.0.2/32
+            DNS = 10.0.0.1, 10.0.0.3, 10.0.0.1
             [Peer]
             PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=
             AllowedIPs = 0.0.0.0/0, ::/0
@@ -62,10 +98,16 @@ class RemoteLanAndSharingTest {
             val result = ConfigGenerator(ProfileProvider { wg }, GeneratorSettings(vpnMode=true,blockQuic=block),
                 routing=RoutingInput(route,app.rawline.mobile.route.RuleSetCatalog(emptyList()))).build(1)
             assertNull(result.error)
-            val config = JsonInput.parseObject(result.coreConfig).obj("route")
+            val generated = JsonInput.parseObject(result.coreConfig)
+            val addresses = generated.obj("dns").array("servers").filterIsInstance<JsonObject>()
+                .filter { it.string("detour")=="proxy" }.map { it.string("server") }
+            assertEquals(listOf("10.0.0.1","10.0.0.3"), addresses)
+            val config = generated.obj("route")
             assertEquals("direct",config.string("final"))
             val rules = config.array("rules").filterIsInstance<JsonObject>()
             val sniff = rules.indexOfFirst { it.string("action")=="sniff" }
+            assertEquals(block, rules.any { it.string("action")=="reject" && it.toCompact().contains("example.org") })
+            assertFalse(generated.obj("dns").contains("optimistic"))
             val site = rules.indexOfFirst { it.array("domain_suffix").contains("example.org") && it.string("outbound")=="proxy" }
             assertTrue(sniff >= 0 && site > sniff)
             assertTrue(rules.any { it.array("package_name").contains("org.example.app") && it.string("outbound")=="proxy" })
@@ -260,6 +302,10 @@ class RemoteLanAndSharingTest {
         assertTrue(TransportIpPolicy.ipv4Only(Qwdtt(),ProfileProvider { null }))
         assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.Csqtt(),ProfileProvider { null }))
         assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { null }))
+        // Every native bridge dials IPv4, as on the desktop, and a group's front or landing bridge carries all traffic.
+        assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.OlcRtc(),ProfileProvider { null }))
+        assertTrue(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { if(it==7L) Qwdtt() else null },-1L,7L))
+        assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { Socks() },-1L,7L))
         val effective=TransportIpPolicy.settings(original)
         assertFalse(effective.ipv6Enabled)
         assertTrue(effective.remoteDnsDisableIpv6)
@@ -285,6 +331,15 @@ class RemoteLanAndSharingTest {
         val first=config.obj("dns").array("rules")[0] as JsonObject
         assertEquals("predefined",first.string("action"))
         assertTrue(first.array("query_type").contains("AAAA"))
+    }
+
+    @Test fun theQuicTwinKeepsTheMatchAndDropsTheRouteOptions() {
+        val rules=JsonArray().add(jsonObjectOf("network_type" to JsonArray.of("wifi"),"udp_disable_domain_unmapping" to true,
+            "tls_spoof" to "example.org","action" to "route","outbound" to Tags.PROXY))
+        val twin=guardQuic(rules,0,finalIsProxy=false).filterIsInstance<JsonObject>().first()
+        // A Wi-Fi-only proxy rule refuses QUIC on Wi-Fi only, and the twin carries no route option sing-box would refuse.
+        assertEquals("logical",twin.string("type"))
+        assertEquals(jsonObjectOf("network_type" to JsonArray.of("wifi")),twin.array("rules")[0])
     }
 
     @Test fun quicIsRefusedOnlyOnTheWayToAProxy() {

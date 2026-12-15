@@ -794,7 +794,12 @@ class WireGuard : Outbound("wireguard") {
         if (obfs.isNotEmpty()) obj["obfs"] = obfs
     }
 
-    /** The first IPv4 `DNS =` resolver, or "" (shortcut: IPv6-only DNS lines are ignored, add them if a server needs it). */
+    fun tunnelResolvers(): List<String> = dns.map { it.trim() }.filter { value ->
+        value.split('.').let { parts -> parts.size==4 && parts.all { part ->
+            part.length in 1..3 && part.all { it in '0'..'9' } && part.toInt() in 0..255
+        } }
+    }.distinct()
+    /** First IPv4 DNS for single-resolver consumers. */
     fun dnsServer(): String = dns.firstOrNull { Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(it) }.orEmpty()
 
     /** The obfuscator in use; the editor's "off" and anything unknown are plain WireGuard. */

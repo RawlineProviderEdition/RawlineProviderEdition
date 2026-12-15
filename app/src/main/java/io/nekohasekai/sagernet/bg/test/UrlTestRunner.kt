@@ -34,7 +34,9 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         // qWDTT and CSQTT both ask VK for credentials: one budget for the two, so a sweep stays below VK's limits.
         val (vk,native)=all.partition { it.type in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn") }
         launch {
-            runIndependentProbes(regular, MAX_PARALLEL_PROBES, { session.cancelled }) { profile ->
+            // Plain outbounds share the wide lane; a heavy probe among them still takes one of the three regular lanes.
+            val lanes = lightParallelProbes()
+            runIndependentProbes(regular, session.options.concurrency.takeIf { it > 0 }?.coerceAtMost(lanes) ?: lanes, { session.cancelled }) { profile ->
                 super.run(listOf(profile))
             }
         }
@@ -53,20 +55,30 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     private val relayTimeoutMs = DataStore.relayTestTimeoutMs.toLong()
 
     private suspend fun runRelay(profile: ProxyEntity) {
-        // MRTT has its own startup deadline (including account and MDTT negotiation).
-        // Apply the HTTP timeout only inside measure(), after CarrierPool reports ready.
-        if (profile.type=="mrtt") {
-            super.run(listOf(profile))
-            return
-        }
-        val completed = withTimeoutOrNull(relayTimeoutMs) {
-            super.run(listOf(profile))
-            true
-        }
-        if (completed == null) report(listOf(ProbeResult(profile.id, error = "Relay test timed out")))
+        // Every carrier has its own startup deadline (CarrierPool's, with account and VK negotiation), and measure()
+        // applies the relay timeout to the HTTP probe once it reports ready. One 10 s limit over both failed carriers
+        // that start in 15-60 s, and every profile queued behind a sibling of the same VK call.
+        super.run(listOf(profile))
     }
 
     override suspend fun measure(probe: TestProbe, batch: List<ProxyEntity>, emit: (ProbeResult) -> Unit) {
+        // A single, independent HTTP retry after transient DNS/connection failures.
+        // Never repeat account negotiation or turn a successful TCP dial into a latency result.
+        if (probe.profileIds.size == 1 && probe.carrierPlans.isEmpty() && batch.none { it.isVpnProfile() }) {
+            val first = AtomicReference<ProbeResult?>()
+            measureOnce(probe, batch) { first.set(it) }
+            val result = first.get() ?: return
+            if (!session.cancelled && retryUrlFailure(result.error)) {
+                kotlinx.coroutines.delay(250)
+                if (!session.cancelled) measureOnce(probe, batch) { first.set(it) }
+            }
+            if (!session.cancelled) emit(first.get() ?: result)
+            return
+        }
+        measureOnce(probe, batch, emit)
+    }
+
+    private suspend fun measureOnce(probe: TestProbe, batch: List<ProxyEntity>, emit: (ProbeResult) -> Unit) {
         val accepting = AtomicBoolean(true)
         val timeout = if (probe.carrierPlans.isNotEmpty()) relayTimeoutMs.toInt() else session.options.timeoutMs
         try {
@@ -105,9 +117,11 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     private suspend fun ping(profile: ProxyEntity): ProbeResult {
         if (session.cancelled) return ProbeResult(profile.id, error = ERROR_ABORTED, measured = false)
         // Detached so that a ping stuck in a blocking call cannot hold its probe slot past the deadline.
-        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, relayTimeoutMs, relayTimeoutMs) }
+        // VK authorization is preparation with its own budget, as on the desktop (qwdttPingAuthBudget); the relay
+        // timeout bounds the measured TURN/DTLS handshake. Under one 10 s limit a slow VK sign-in failed the server.
+        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, QWDTT_PING_AUTH_BUDGET_MS, relayTimeoutMs) }
         val outcome = try {
-            withTimeoutOrNull(relayTimeoutMs) { attempt.await() } ?: run {
+            withTimeoutOrNull(QWDTT_PING_AUTH_BUDGET_MS + relayTimeoutMs + 2_000) { attempt.await() } ?: run {
                 attempt.cancel()
                 QwdttPing.Outcome(0, "Relay test timed out")
             }
@@ -214,5 +228,8 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         val NATIVE_TYPES = listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn","openflux","openfluxkey","olcrtc","dnstt","vaydns","slipstream","masterdns","cottendns","soar","s3bypass","aivpn","sstp")
 
         private val PING_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+        /** desktop qwdttPingAuthBudget: VK hashes and the helper's sign-in, before the handshake is timed. */
+        private const val QWDTT_PING_AUTH_BUDGET_MS = 90_000L
     }
 }

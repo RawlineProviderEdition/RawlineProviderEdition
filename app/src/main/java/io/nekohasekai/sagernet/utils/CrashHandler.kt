@@ -17,7 +17,10 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
     var reporting = false
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
-        // note: libc / go panic is in android log
+        if (reporting || runCatching { moe.matsuri.nb4a.utils.CoreLog.logLevel == "panic" }.getOrDefault(false)) {
+            Process.killProcess(Process.myPid())
+            exitProcess(10)
+        }
 
         try {
             Log.e(thread.toString(), throwable.stackTraceToString())
@@ -30,10 +33,6 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         } catch (e: Exception) {
         }
 
-        if (reporting) {
-            Process.killProcess(Process.myPid())
-            exitProcess(10)
-        }
         ProcessPhoenix.triggerRebirth(app, Intent(app, BlankActivity::class.java).apply {
             putExtra(BlankActivity.EXTRA_SEND_LOG, true)
         })

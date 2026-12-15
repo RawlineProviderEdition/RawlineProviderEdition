@@ -163,7 +163,12 @@ object SettingsRegistry {
     @JvmField val RELAY_DEFAULT_WDTTPLUS_MODE = string("relay_default_wdttplus_mode", "wg") { it in listOf("wg","raw") }
     @JvmField val RELAY_DEFAULT_CSQTT_TRANSPORT = string("relay_default_csqtt_transport", "udp") { it in listOf("udp","tcp_tls") }
     @JvmField val RELAY_DEFAULT_CSQTT_SRTP = string("relay_default_csqtt_srtp", "auto") { it in listOf("auto","wrap","dtls") }
+    @JvmField val RELAY_DEFAULT_QWDTT_AUTH = string("relay_default_qwdtt_auth", "vk") { it in listOf("vk","teams") }
+    @JvmField val RELAY_DEFAULT_WDTTPLUS_AUTH = string("relay_default_wdttplus_auth", "vk") { it in listOf("vk","teams") }
+    @JvmField val RELAY_DEFAULT_MRTT_AUTH = string("relay_default_mrtt_auth", "vk") { it in listOf("vk","teams") }
     @JvmField val RELAY_DEFAULT_MRTT_TRANSPORT = string("relay_default_mrtt_transport", "udp") { it in listOf("udp","tcp_tls") }
+    // RelayImportDefaults: {"<protocol>": {"<field>": value}}, the sets chosen per protocol.
+    @JvmField val RELAY_IMPORT_DEFAULTS = string("relay_import_defaults", "{}") { app.rawline.mobile.outbound.json.JsonInput.parseObjectOrNull(it) != null }
     @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", false)
     @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", true)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)

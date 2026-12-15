@@ -43,6 +43,10 @@ class Http : Outbound("http") {
     override fun parseFromLink(link: String): Boolean {
         val url = LinkParser.parse(link)
         if (!url.isValid) return false
+        // A web page is not a proxy: subscriptions also list their site or support links, which became HTTP profiles.
+        // A proxy link has no page path (its HTTP path goes in ?path=) and names a port, credentials or a profile name.
+        if (url.path.isNotEmpty() && url.path != "/") return false
+        if (url.port == -1 && url.userName.isEmpty() && url.password.isEmpty() && url.fragment.isNullOrEmpty()) return false
         val q = url.query
         super.parseFromLink(url)
         username = url.userName

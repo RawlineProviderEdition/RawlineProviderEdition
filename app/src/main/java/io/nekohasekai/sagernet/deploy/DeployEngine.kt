@@ -137,6 +137,14 @@ object DeployEngine {
         val machine = exec(ssh,server,"uname -m",30_000).second.trim()
         if(server.kind == "wdttplus") { runWdttPlus(ssh,server,uninstall,removeData,machine);return }
         if(server.kind == "freeturn") { runFreeturn(ssh,server,uninstall);return }
+        if(server.kind == "qwdtt") {
+            // qWDTT's deploy.sh cleans wdtt.service, /usr/local/bin/wdtt-server and /etc/wdtt, which WDTT Plus uses too:
+            // the server itself says whose they are, not this phone's list of servers.
+            val probe = exec(ssh,server,root(DeployProtocol.qwdttForeignProbe()),30_000)
+            val foreign = DeployProtocol.qwdttForeign(probe.second).takeIf { probe.first == 0 }
+            require(foreign != null) { "Не удалось проверить, чья установка WDTT на сервере. Операция qWDTT остановлена до изменений" }
+            require(!foreign) { DeployProtocol.QWDTT_FOREIGN_REFUSAL }
+        }
         val source = if(server.kind == "qwdtt") Pair("https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.5.1/qwdtt-1.5.1-universal.apk","f2fd464e22083fa7e60c5d5fc83ab1596e2e35789e97ebe25fc9411c40ee5f9a")
             else Pair("https://github.com/ttrroyy/MRTT/releases/download/v2.5.0-legacy/CSQTT-universal.apk","bbc261eff2fce56b0ee774271416b0764b34ee16349e9e250ce3c8d45d660d0f")
         update(5,"Загрузка официального установщика")
@@ -186,8 +194,14 @@ object DeployEngine {
         val env = if(server.kind == "qwdtt") "WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_RAW_PORT=${server.port("rawPort")} WDTT_DIRECT_PORT=${server.port("directPort")} WDTT_ADMIN_PORT=${server.port("adminPort")} WDTT_SSH_PORT=${server.port("sshPort")} WDTT_ADMIN_ID=${quote(server["adminId"])} WDTT_DNS_SERVERS=${quote(server["dns1"]+","+server["dns2"])}"
             else "CSQTT_PEER_PORT=${server.port("peerPort")} CSQTT_WEB_PORT=${server.port("webPort")} CSQTT_SSH_PORT=${server.port("sshPort")} CSQTT_DEPLOY_MODE=${if(server["docker"] == "true") "docker" else "systemd"} CSQTT_PUBLIC_IP=${quote(server["host"])} CSQTT_WEB_SECRET_PATH=${quote(server["secretPath"])}"
         update(45,if(uninstall) "Удаление" else "Установка и запуск сервиса")
-        val result = exec(ssh,server,root("env $env bash /tmp/deploy.sh ${if(uninstall) "uninstall" else "install"}"),30*60_000L)
-        require(result.first == 0) { if(server.kind=="csqtt") CsqttDeployPolicy.failure(result.first,result.second) else "Установщик завершился с кодом ${result.first}" }
+        val installer = "env $env bash /tmp/deploy.sh ${if(uninstall) "uninstall" else "install"}"
+        // A failed qWDTT reinstall puts the server it replaced back.
+        val result = exec(ssh,server,root(if(server.kind == "qwdtt" && !uninstall) DeployProtocol.qwdttGuardedInstall(installer) else installer),30*60_000L)
+        require(result.first == 0) { when(server.kind) {
+            "csqtt" -> CsqttDeployPolicy.failure(result.first,result.second)
+            "qwdtt" -> DeployProtocol.qwdttInstallFailure(result.first,result.second)
+            else -> "Установщик завершился с кодом ${result.first}"
+        } }
         if(!uninstall) {
             require(DeployProtocol.successful(server.kind,result.first,result.second)) { "Установщик не подтвердил запуск сервиса" }
             if(server.kind == "qwdtt") {
