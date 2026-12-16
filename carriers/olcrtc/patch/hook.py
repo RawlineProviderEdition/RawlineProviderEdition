@@ -42,3 +42,10 @@ patch("internal/engine/vkcalls/vkcalls.go",
       '''		"mediaSettings": rawlineMediaSettings(s.endpoint),
 ''',
       'rawlineMediaSettings(s.endpoint)')
+# The upstream registry test lists every provider by name.
+test = root / "pkg/olcrtc/client/defaults_test.go"
+if test.exists():
+    s = test.read_text(encoding="utf-8")
+    if '"vkcalls", "vkteams"' not in s:
+        assert s.count('"vkcalls", "wbstream"') == 2, "defaults_test.go changed upstream"
+        test.write_text(s.replace('"vkcalls", "wbstream"', '"vkcalls", "vkteams", "wbstream"'), encoding="utf-8", newline="\n")
