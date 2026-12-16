@@ -20,18 +20,22 @@ s = s.replace(old, "parent := bridgeContext\n" + ("\tif len(parents) > 0 && pare
     "\tif parent == nil { parent = context.Background() }\n\twaitCtx, cancel := context.WithTimeout(parent, timeout)")
 p.write_text(s, encoding="utf-8")
 
-# Preserve account TURN authorization in the private bridge configuration.
+# Preserve account TURN authorization in the private bridge configuration. Cores from 5f4d15d7 on carry
+# vk_auth themselves (account, anonymous and VK Teams): those are left as they are.
 p = root / "bridge_config.go"
 s = p.read_text(encoding="utf-8")
-marker = "type bridgeConfig struct {"
-assert s.count(marker) == 1
-s = s.replace(marker, marker + '\n\tVKAuth string `json:"vk_auth"`')
-marker = '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": "anonymous", "vk-anon-path": c.VKAnonPath,'
-assert s.count(marker) == 1
-s = s.replace(marker, '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": c.VKAuth, "vk-anon-path": c.VKAnonPath,')
-marker = '\tif c.Mode == "" {'
-assert s.count(marker) == 1
-s = s.replace(marker, '\tif c.VKAuth == "" { c.VKAuth = "anonymous" }\n\tif c.VKAuth != "anonymous" && c.VKAuth != "account" { return nil, fmt.Errorf("invalid VK account mode") }\n' + marker)
+if '`json:"vk_auth"`' not in s:
+    marker = "type bridgeConfig struct {"
+    assert s.count(marker) == 1
+    s = s.replace(marker, marker + '\n\tVKAuth string `json:"vk_auth"`')
+    marker = '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": "anonymous", "vk-anon-path": c.VKAnonPath,'
+    assert s.count(marker) == 1
+    s = s.replace(marker, '\t\t"captcha-mode": c.CaptchaMode, "vk-auth": c.VKAuth, "vk-anon-path": c.VKAnonPath,')
+    marker = '\tif c.Mode == "" {'
+    assert s.count(marker) == 1
+    s = s.replace(marker, '\tif c.VKAuth == "" { c.VKAuth = "anonymous" }\n\tif c.VKAuth != "anonymous" && c.VKAuth != "account" { return nil, fmt.Errorf("invalid VK account mode") }\n' + marker)
+else:
+    assert '"vk-auth": c.VKAuth' in s, "bridge_config.go passes vk_auth differently"
 p.write_text(s, encoding="utf-8")
 p = root / "csqtt_bridge.go"
 s = p.read_text(encoding="utf-8")
