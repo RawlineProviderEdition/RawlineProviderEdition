@@ -374,7 +374,8 @@ open class DeployEditorFragment : Fragment() {
                     .setPositiveButton(android.R.string.ok,null).show()
             }
             heading(access,"Секретный путь и ссылка панели")
-            access.addView(ServerUi(requireContext()).linkRow("Адрес HTTPS-панели",s.panelUrl(),lines=3))
+            panelShown=s.panelUrl()
+            access.addView(ServerUi(requireContext()).linkRow("Адрес HTTPS-панели",panelShown,lines=3))
             button(access,"Открыть панель",R.drawable.baseline_public_24) {
                 startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(s.panelUrl())))
             }
@@ -416,6 +417,7 @@ open class DeployEditorFragment : Fragment() {
         }
     }
     private var shownLog=""
+    private var panelShown=""
     fun revealConsole() {
         (requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(scroll.windowToken,0)
         scroll.post { consoleCard?.let { scroll.smoothScrollTo(0,it.top) } }
@@ -425,6 +427,10 @@ open class DeployEditorFragment : Fragment() {
         val s=host.server
         if(relevant && s!=null) {
             if(!state.running) for((key,value) in state.stored) if(value.isNotEmpty()) s[key]=value
+            // The panel's address follows a port the install moved (the card was built with the old one).
+            if(s.kind=="csqtt" && panelShown.isNotEmpty() && runCatching { s.panelUrl() }.getOrDefault(panelShown)!=panelShown) {
+                panelShown=""; scroll.post { if(isAdded) build() }
+            }
             if(state.configCleared) s.recordUninstall()
             else if(state.config.isNotBlank()) s["config"]=state.config
         }

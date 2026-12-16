@@ -61,13 +61,26 @@ object DeployEngine {
         if(state.value.running) return
         rolledBack = false
         val copy = DeployServer(JSONObject(server.json.toString()))
+        val saved = runCatching { DeployStore.all() }.getOrDefault(emptyList())
+        val formerPeer = runCatching { copy.port("peerPort") }.getOrDefault(0)
         // Removal works on the ports the service was installed with.
-        if(!uninstall && copy["manualPorts"] != "true" && copy.kind != "olcrtc") DeployPorts.chooseAuto(copy,runCatching { DeployStore.all() }.getOrDefault(emptyList()))
-        // "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
-        if(!uninstall) applyProfileLogin(copy)
+        if(!uninstall && copy["manualPorts"] != "true" && copy.kind != "olcrtc") DeployPorts.chooseAuto(copy,saved)
         state.value = DeployState(server.id,true,0,"Подключение",config=server["config"])
         job = scope.launch {
-            try { run(copy,uninstall,removeData) }
+            try {
+                run(copy,uninstall,removeData)
+                // "Вход в профилях", once the service is on the VPS with its ports: VK Teams for every profile of
+                // this server, or each profile's own choice. A moved tunnel takes the server's VK Teams with it; the
+                // old port goes back to the server of this kind that has it on this VPS (Save wrote this one's there).
+                if(!uninstall) {
+                    val peer = runCatching { copy.port("peerPort") }.getOrDefault(0)
+                    val owner = saved.firstOrNull { it.id != copy.id && it.kind == copy.kind &&
+                            it["host"].trim().equals(copy["host"].trim(), true) && runCatching { it.port("peerPort") }.getOrNull() == formerPeer }
+                    if(peer != formerPeer && formerPeer > 0 && owner?.get("profileLogin") != "teams")
+                        runCatching { if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)=="teams") AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer) }
+                    applyProfileLogin(copy)
+                }
+            }
             catch(e: Exception) {
                 // Breaking off a blocking call surfaces as its own error; after Stop it is the stop, not a failure.
                 if(e is CancellationException || state.value.stopping) {

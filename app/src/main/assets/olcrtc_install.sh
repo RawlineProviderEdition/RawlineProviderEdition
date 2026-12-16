@@ -104,9 +104,11 @@ if [[ -f $dir/config.json ]]; then
     fi
 fi
 # olcRTC needs a resolver (net.dns): the VPS's own, as its other services use; 1.1.1.1 when it names none.
+# 127.0.0.53 (systemd-resolved) and 169.254.169.253/.254 (AWS, GCP) are such resolvers; an IPv6 link-local
+# address needs its interface, which net.dns cannot carry.
 dns=$(awk '$1 == "nameserver" {print $2; exit}' /etc/resolv.conf 2>/dev/null || true)
 if [[ $dns =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then dns=$dns:53
-elif [[ $dns =~ ^[0-9a-fA-F:]+$ && $dns == *:* ]]; then dns=[$dns]:53
+elif [[ $dns =~ ^[0-9a-fA-F:]+$ && $dns == *:* && ! ${dns,,} =~ ^fe[89ab][0-9a-f]: ]]; then dns=[$dns]:53
 else dns=1.1.1.1:53; fi
 if [[ $provider == vkteams && -z $room ]]; then
     printf '{"mode":"gen","auth":{"provider":"vkteams"},"net":{"transport":"vp8channel","dns":"%s"},"gen":{"amount":1}}\n' "$dns" >"$stage/gen.json"

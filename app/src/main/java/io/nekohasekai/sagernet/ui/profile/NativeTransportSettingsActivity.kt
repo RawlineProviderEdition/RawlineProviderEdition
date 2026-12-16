@@ -445,7 +445,14 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         fun cachedPort()=DataStore.profileCacheStore.getString(cache("server_port"))?.toIntOrNull() ?: 0
         // An unsaved choice in the draft (the screen was recreated) wins over the stored one.
         val draftChoice=DataStore.profileCacheStore.getString(cache("account_choice"))?.takeIf { it.startsWith("slot:") }?.removePrefix("slot:")
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
+        // A CSQTT profile with its own VK token or call hashes uses them unless a choice was made for this very
+        // profile, as CarrierPlan and the desktop editor read it: a server-wide or import default does not show here
+        // (a Save would otherwise store it for the profile and drop its own access).
+        val csqttOwn=accountType=="csqtt" && DataStore.profileCacheStore.getString(cache("hash_source")).orEmpty().let { source ->
+            (source=="auto_js" && DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty().isNotBlank()) ||
+                (source=="manual" && DataStore.profileCacheStore.getString(cache("hashes")).orEmpty().isNotBlank()) }
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: if(csqttOwn)
+            lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
             if(accountType in TEAMS_TYPES && ((editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true ||
                     (editingOutbound as? app.rawline.mobile.outbound.types.Freeturn)?.preferTeams==true)) "teams" else "")
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
