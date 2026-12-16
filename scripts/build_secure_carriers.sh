@@ -48,7 +48,7 @@ printf 'Rawline %s\nWDTT-Plus %s\nCSQTT %s\nAndroid ABI %s\nLocal IPC hardening 
 python3 - "$OUT" "$REF" "$WDTTPLUS" "$CSQTT" <<'PY'
 from pathlib import Path
 import hashlib,json,os,sys
-paths=['scripts/build_secure_carriers.sh','scripts/prepare_mobile_carrier_socks.py','scripts/prepare_private_csqtt.py','scripts/prepare_csqtt_rebirth.py']
+paths=['scripts/build_secure_carriers.sh','scripts/prepare_mobile_carrier_socks.py','scripts/prepare_private_csqtt.py','scripts/prepare_csqtt_rebirth.py','scripts/csqtt_turn_account.py']
 paths+=sorted(str(p).replace('\\','/') for p in Path('core-patches/carrier-socks/wdttplus').rglob('*.go'))
 metadata={'build_commit':os.environ['GITHUB_SHA'],'core_commit':sys.argv[2],'wdtt_commit':sys.argv[3],'csqtt_commit':sys.argv[4],
           'inputs':{name:hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in paths}}

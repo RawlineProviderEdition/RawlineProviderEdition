@@ -70,6 +70,12 @@ object AccountLab {
         all.optString(profileKey(type, server, port, password), all.optString(profileKey(type, server, port), fallback))
     }.getOrDefault("")
 
+    /** Drops the server-wide choice, so profiles of that server follow their own setting again. */
+    @Synchronized fun clearProfileAccount(type: String, server: String, port: Int) {
+        val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
+        if (all.remove(profileKey(type, server, port)) != null) DataStore.configurationStore.putString(SELECTION, all.toString())
+    }
+
     @Synchronized fun setProfileAccount(type: String, server: String, port: Int, slot: String, password: String = "") {
         val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
         // An explicit default must override a previous endpoint-wide choice.

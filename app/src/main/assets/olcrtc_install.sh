@@ -5,7 +5,13 @@ umask 077
 action=$1
 id=$2
 room=${3:-}
+# The call service: a Jitsi room the user gives, or VK Teams, whose guest call the server makes itself when no
+# invite is given. VK Teams is Rawline's olcRTC provider: its two Go files come base64-encoded in the next arguments.
+provider=${4:-jitsi}
+teams_auth=${5:-}
+teams_engine=${6:-}
 [[ $id =~ ^[a-fA-F0-9-]{36}$ ]] || exit 2
+[[ $provider == jitsi || $provider == vkteams ]] || exit 2
 service="rawline-olcrtc-$id.service"
 unit="/etc/systemd/system/$service"
 dir="/opt/rawline-olcrtc/$id"
@@ -26,7 +32,13 @@ if [[ $action == remove ]]; then
     fi
     exit
 fi
-[[ $action == install && $room =~ ^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+$ ]] || exit 2
+[[ $action == install ]] || exit 2
+if [[ $provider == jitsi ]]; then
+    [[ $room =~ ^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+$ ]] || exit 2
+else
+    [[ -z $room || $room =~ ^https://calls\.myteam\.mail\.ru/join/[a-zA-Z0-9_-]+$ ]] || exit 2
+    [[ -n $teams_auth && -n $teams_engine ]] || exit 2
+fi
 case "$(uname -m)" in
     x86_64) arch=amd64; go_sha=ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5 ;;
     aarch64) arch=arm64; go_sha=94f3e30b8e374bc285e7dadc11e0865726b9bc6e85b841ccceaabc0214c6b7c8 ;;
@@ -66,6 +78,18 @@ download https://codeload.github.com/ghostlane-project/olcrtc/tar.gz/00189effcb0
 mkdir "$stage/source"
 tar -xzf "$stage/go.tar.gz" -C "$stage"
 tar -xzf "$stage/source.tar.gz" -C "$stage/source" --strip-components=1
+if [[ $provider == vkteams ]]; then
+    # The edits of Rawline's script/olcrtc/patch/hook.py, on the pinned source checked above.
+    src=$stage/source/internal
+    printf '%s' "$teams_auth" | base64 -d >"$src/auth/vkcalls/vkteams.go"
+    printf '%s' "$teams_engine" | base64 -d >"$src/engine/vkcalls/vkteams_engine.go"
+    perl -0pi -e 's/(\tregister\("vkcalls", authVKCalls\.New\(\)\)\n)/$1\tregister("vkteams", authVKCalls.NewTeams())\n/' "$src/engine/builtin/builtin.go"
+    perl -0pi -e 's/\tq\.Set\("clientType", "VK"\)\n/\tif q.Get("clientType") == "" {\n\t\tq.Set("clientType", "VK")\n\t}\n/' "$src/engine/vkcalls/signaling.go"
+    perl -0pi -e 's/"mediaSettings": map\[string\]any\{"isAudioEnabled": false, "isVideoEnabled": false,\n\t+"isScreenSharingEnabled": false, "isFastScreenSharingEnabled": false,\n\t+"isAudioSharingEnabled": false, "isAnimojiEnabled": true\},/"mediaSettings": rawlineMediaSettings(s.endpoint),/' "$src/engine/vkcalls/vkcalls.go"
+    grep -q 'register("vkteams"' "$src/engine/builtin/builtin.go"
+    grep -q 'q.Get("clientType") == ""' "$src/engine/vkcalls/signaling.go"
+    grep -q 'rawlineMediaSettings(s.endpoint)' "$src/engine/vkcalls/vkcalls.go"
+fi
 (cd "$stage/source"; GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 "$stage/go/bin/go" build -mod=readonly -trimpath -o "$stage/olcrtc" ./cmd/olcrtc)
 key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 if [[ -f $dir/config.json ]]; then
@@ -73,9 +97,20 @@ if [[ -f $dir/config.json ]]; then
     cp "$dir/olcrtc" "$stage/old.bin"
     previous=$(sed -n 's/.*"key":"\([0-9a-f]\{64\}\)".*/\1/p' "$stage/old.json")
     if [[ ${#previous} == 64 ]]; then key=$previous; fi
+    # A reinstall keeps the server's VK Teams call, so the profiles' link stays valid.
+    if [[ $provider == vkteams && -z $room ]]; then
+        room=$(sed -n 's/.*"provider":"vkteams".*"id":"\(https:\/\/calls\.myteam\.mail\.ru\/join\/[a-zA-Z0-9_-]*\)".*/\1/p' "$stage/old.json")
+    fi
 fi
+if [[ $provider == vkteams && -z $room ]]; then
+    printf '{"mode":"gen","auth":{"provider":"vkteams"},"net":{"transport":"vp8channel","dns":"1.1.1.1:53"},"gen":{"amount":1}}\n' >"$stage/gen.json"
+    room=$("$stage/olcrtc" "$stage/gen.json" | grep -m1 -oE '^https://calls\.myteam\.mail\.ru/join/[a-zA-Z0-9_-]+$' || true)
+    [[ -n $room ]] || { echo 'olcRTC: VK Teams did not create a call' >&2; exit 1; }
+fi
+transport=datachannel
+if [[ $provider == vkteams ]]; then transport=vp8channel; fi
 if [[ -f $unit ]]; then cp "$unit" "$stage/old.unit"; fi
-printf '{"mode":"srv","auth":{"provider":"jitsi"},"room":{"id":"%s"},"crypto":{"key":"%s"},"net":{"transport":"datachannel","dns":"1.1.1.1:53"}}\n' "$room" "$key" >"$stage/config.json"
+printf '{"mode":"srv","auth":{"provider":"%s"},"room":{"id":"%s"},"crypto":{"key":"%s"},"net":{"transport":"%s","dns":"1.1.1.1:53"}}\n' "$provider" "$room" "$key" "$transport" >"$stage/config.json"
 cat >"$stage/unit" <<UNIT
 [Unit]
 Description=Rawline olcRTC
@@ -106,3 +141,4 @@ sleep 2
 systemctl is-active --quiet "$service"
 committing=0
 printf 'OLCRTC_KEY=%s\n' "$key"
+printf 'OLCRTC_ROOM=%s\n' "$room"

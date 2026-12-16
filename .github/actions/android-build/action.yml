@@ -60,7 +60,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: deployment/freeturn
-        key: freeturn-ndk28-${{ hashFiles('scripts/build_freeturn.sh', 'carriers/freeturn/**/*.go') }}
+        key: freeturn-ndk28-${{ hashFiles('scripts/build_freeturn.sh', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py') }}
     - name: Build FreeTurn clients from pinned source
       if: steps.freeturn-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -83,7 +83,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: deployment/olcrtc
-        key: olcrtc-ndk28-${{ hashFiles('scripts/build_olcrtc.sh', 'carriers/olcrtc/*.go') }}
+        key: olcrtc-ndk28-${{ hashFiles('scripts/build_olcrtc.sh', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
     - name: Build olcRTC clients from pinned source
       if: steps.olcrtc-cache.outputs.cache-hit != 'true'
       shell: bash

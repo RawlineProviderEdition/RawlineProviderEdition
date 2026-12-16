@@ -203,12 +203,13 @@ open class DeployEditorFragment : Fragment() {
         },LinearLayout.LayoutParams(-1,-2))
     }
     /** One setting of a few values, in the look of the sign-in choice above it. */
-    private fun choice(parent: LinearLayout,s: DeployServer,key: String,title: String,options: List<Pair<String,String>>) {
+    private fun choice(parent: LinearLayout,s: DeployServer,key: String,title: String,options: List<Pair<String,String>>,default: String?=null) {
         heading(parent,title)
         row(parent) { r ->
             for((value,label) in options) button(r,label,pair=true) { s[key]=value;refreshSaveAction();build() }.apply {
-                if(MobileStyle.new) glassButton(this,s[key]==value)
-                else { strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(if(s[key]==value) MobilePalette.accent(requireContext()) else MobilePalette.muted) }
+                val chosen=s[key]==value || (s[key].isEmpty() && value==default)
+                if(MobileStyle.new) glassButton(this,chosen)
+                else { strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(if(chosen) MobilePalette.accent(requireContext()) else MobilePalette.muted) }
             }
         }
     }
@@ -326,6 +327,9 @@ open class DeployEditorFragment : Fragment() {
             setOnCheckedChangeListener { _,checked -> s["auth"]=if(checked) "key" else "password";build() }
         })
         if(s.kind=="qwdtt") { field(access,s,"dns1","DNS 1");field(access,s,"dns2","DNS 2") }
+        // As on the desktop: where the profiles of this server take TURN.
+        if(s.kind in listOf("qwdtt","csqtt","wdttplus","freeturn"))
+            choice(access,s,"profileLogin","Вход в профилях",listOf("vk" to "Аккаунт VK","teams" to "VK Teams"),default="vk")
         if(s.kind=="freeturn") {
             choice(access,s,"ftBackend","VPN на сервере",listOf("new" to "Новый WireGuard","external" to "Уже установлен"))
             if(s["ftBackend"]=="external") {
@@ -337,7 +341,8 @@ open class DeployEditorFragment : Fragment() {
         }
         if (s.kind == "olcrtc") {
             field(access,s,"sshPort","Порт SSH",number=true)
-            field(access,s,"olcRoom","Ссылка на комнату Jitsi")
+            choice(access,s,"olcService","Сервис звонков",listOf("jitsi" to "Jitsi","vkteams" to "VK Teams"),default="jitsi")
+            field(access,s,"olcRoom",if(s["olcService"]=="vkteams") "Приглашение VK Teams (пусто: сервер создаст звонок)" else "Ссылка на комнату Jitsi")
         } else switch(access,s,"manualPorts","Ручное управление портами",true)
         if(s.kind=="mrtt") {
             if(s["manualPorts"]=="true") {

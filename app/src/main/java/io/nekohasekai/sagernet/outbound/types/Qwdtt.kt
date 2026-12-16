@@ -149,7 +149,7 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
         "workers" to workers,"turn_tcp" to turnTcp,"obfs" to obfs,"go_dns" to goDns,"device_id" to deviceId,
         "direct_port" to directPort,"diag_key" to diagKey,"custom_turn_ips" to customTurnIps,
         "vk_anon_path" to vkAnonPath,"captcha_mode" to captchaMode).also {
-            if (preferTeams && type in listOf("qwdtt","wdttplus")) it["prefer_teams"]=true
+            if (preferTeams && type in listOf("qwdtt","wdttplus","csqtt")) it["prefer_teams"]=true
             if(manualHashesOverride) it["manual_hashes_override"]=true
             if(wdttLink) { it["legacy"]=true;it["wg_port"]=wdttWgPort;it["local_port"]=wdttLocalPort }
         }

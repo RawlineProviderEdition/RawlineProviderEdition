@@ -44,6 +44,8 @@ type profile struct {
 	SOCKSPass string          `json:"socks_pass"`
 	// The account lab's VK token: FreeTurn 5 joins calls only from an account.
 	VKToken string `json:"vk_token"`
+	// VK Teams instead of the account: TURN from guest VK Teams calls (teams.go).
+	Teams bool `json:"teams"`
 }
 
 func readConfig(path string) (profile, error) {
@@ -204,7 +206,17 @@ func main() {
 
 	var vn *virtualNet
 	deps := session.Deps{Logger: logger, Options: session.Options{Traffic: true}}
-	if cfg.Provider.Name == "vk" {
+	if cfg.Provider.Name == "vk" && p.Teams {
+		dir := p.StateDir
+		if dir == "" {
+			dir = os.TempDir()
+		}
+		stopTeams, err := useTeamsTURN(dir)
+		if err != nil {
+			fatal("Cannot start VK Teams: %v", err)
+		}
+		defer stopTeams()
+	} else if cfg.Provider.Name == "vk" {
 		if p.VKToken == "" {
 			fatal("Bind a VK account in the account lab")
 		}

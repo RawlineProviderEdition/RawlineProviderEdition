@@ -52,6 +52,12 @@ object DeployEngine {
             copy["peerPort"]=if(copy.kind=="csqtt") "46000" else "56000";copy["localPort"]="9000"
             copy["wgPort"]=if(copy.kind=="freeturn") "51820" else "56001";copy["directPort"]="56002";copy["rawPort"]="56003";copy["adminPort"]="56002";copy["webPort"]="46002"
         }
+        // "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
+        if(!uninstall && copy.kind in listOf("qwdtt","csqtt","wdttplus","freeturn") && copy["host"].isNotBlank()) runCatching {
+            val host=copy["host"].trim(); val port=copy.port("peerPort")
+            if(copy["profileLogin"]=="teams") app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(copy.kind,host,port,"teams")
+            else if(app.rawline.mobile.bg.carrier.AccountLab.profileAccount(copy.kind,host,port)=="teams") app.rawline.mobile.bg.carrier.AccountLab.clearProfileAccount(copy.kind,host,port)
+        }
         state.value = DeployState(server.id,true,0,"Подключение",config=server["config"])
         job = scope.launch {
             try { run(copy,uninstall,removeData) }
@@ -481,7 +487,13 @@ object DeployEngine {
         val script = app.assets.open("olcrtc_install.sh").bufferedReader().use { it.readText() }.replace("\r\n", "\n")
         val action = if (uninstall) "remove" else "install"
         val room = server["olcRoom"].trim()
-        val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}"
+        // Jitsi: a room the user gives. VK Teams: the server makes its own guest call; the provider is Rawline's
+        // olcRTC patch, which the installer builds in (carriers/olcrtc/patch, copied into the assets).
+        val teams = server["olcService"] == "vkteams"
+        fun asset(name: String) = android.util.Base64.encodeToString(app.assets.open("olcrtc/$name").use { it.readBytes() }
+            .toString(Charsets.UTF_8).replace("\r\n", "\n").toByteArray(), android.util.Base64.NO_WRAP)
+        val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}" +
+            if (teams) " vkteams ${asset("vkteams.go.txt")} ${asset("vkteams_engine.go.txt")}" else ""
         update(20, "olcRTC: подготовка сервиса на VPS")
         val (status, output) = exec(ssh, server, root(command), 20 * 60_000L, quiet = true)
         check(status == 0) { "Установка или удаление olcRTC завершилось с кодом $status" }
@@ -491,7 +503,9 @@ object DeployEngine {
         } else {
             val key = Regex("(?m)^OLCRTC_KEY=([a-f0-9]{64})\\r?$").find(output)?.groupValues?.get(1)
                 ?: error("Установщик olcRTC не вернул ключ подключения")
-            val link = "olcrtc://jitsi?datachannel@$room#$key$${android.net.Uri.encode(server["name"])}"
+            val joined = Regex("(?m)^OLCRTC_ROOM=(https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+)\\r?$").find(output)?.groupValues?.get(1) ?: room
+            check(joined.isNotEmpty()) { "Установщик olcRTC не вернул звонок VK Teams" }
+            val link = (if (teams) "olcrtc://vkteams?vp8channel@" else "olcrtc://jitsi?datachannel@") + "$joined#$key$${android.net.Uri.encode(server["name"])}"
             server.recordInstallation(link)
             state.update { it.copy(config = link) }
         }

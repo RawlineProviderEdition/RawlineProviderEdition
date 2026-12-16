@@ -50,7 +50,12 @@ class DeployServer(val json: JSONObject) {
             port("sshPort")
             require(if (get("auth") == "key") get("key").isNotBlank() else get("sshPassword").isNotBlank()) { "Укажите данные для входа по SSH" }
             require(id.matches(Regex("[a-fA-F0-9-]{36}")))
-            require(!install || get("olcRoom").trim().matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+"))) {
+            val room = get("olcRoom").trim()
+            if (get("olcService") == "vkteams")
+                require(!install || room.isEmpty() || room.matches(Regex("https://calls\\.myteam\\.mail\\.ru/join/[a-zA-Z0-9_-]+"))) {
+                    "Укажите приглашение VK Teams вида https://calls.myteam.mail.ru/join/код или оставьте поле пустым"
+                }
+            else require(!install || room.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+"))) {
                 "Укажите адрес комнаты Jitsi вида https://сервер/комната"
             }
             return

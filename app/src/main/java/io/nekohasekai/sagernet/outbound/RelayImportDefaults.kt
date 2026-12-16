@@ -51,6 +51,7 @@ object RelayImportDefaults {
             Field("srtp_mode", "Режим SRTP", srtp, "auto"),
         )),
         Protocol("csqtt", "CSQTT", listOf(
+            Field("prefer_teams", "Вход", teams, false),
             Field("turn_transport", "Транспорт TURN", listOf(Option("udp", "UDP"), Option("tcp_tls", "TCP/TLS")), "udp", listOf("turn_tcp")),
             Field("srtp_mode", "Режим SRTP", srtp, "auto"),
             Field("obfs", "Обфускация", listOf(Option("unified", "Универсальная"), Option("audio", "Аудио"), Option("video", "Видео")), "unified"),

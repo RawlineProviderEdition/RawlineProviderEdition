@@ -111,7 +111,7 @@ internal class NativeTransportHealth(
 }
 
 internal fun mrttAuthorization(config: app.rawline.mobile.outbound.json.JsonObject): NativeConnectionStage = when {
-    config.bool("teams") -> NativeConnectionStage.AUTH_TEAMS
+    config.bool("teams") || config.obj("turn_account").string("provider")=="teams" -> NativeConnectionStage.AUTH_TEAMS
     config.obj("binding").string("provider")=="max" -> NativeConnectionStage.BIND_MAX
     config.contains("binding") -> NativeConnectionStage.BIND_VK
     config.obj("turn_account").string("provider")=="max" -> NativeConnectionStage.AUTH_MAX

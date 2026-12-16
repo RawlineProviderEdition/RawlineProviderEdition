@@ -98,3 +98,8 @@ main.write_text(s, encoding="utf-8", newline="\n")
 
 # The original app uses an abstract name; our authenticated socketpair uses an
 # app-private filesystem endpoint. Peer UID is checked by prepare_private_csqtt.
+
+# VK Teams: TURN from the bridge when it serves one (csqtt_turn_account.py).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import csqtt_turn_account  # noqa: E402
+csqtt_turn_account.apply(root)

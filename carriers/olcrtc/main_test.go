@@ -74,7 +74,7 @@ func TestVP8DefaultsMatchOriginalClient(t *testing.T) {
 }
 
 func TestGhostlaneCallsUseVP8(t *testing.T) {
-	for _, provider := range []string{"vkcalls", "mtslink"} {
+	for _, provider := range []string{"vkcalls", "vkteams", "mtslink"} {
 		c := fixture()
 		c.Provider = provider
 		if _, err := makeClient(c); err == nil {

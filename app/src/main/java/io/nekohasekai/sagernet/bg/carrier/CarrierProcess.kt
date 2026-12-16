@@ -334,7 +334,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                                 send(command)
                             }
                         }
-                        val authStage = if (kind == CarrierKind.MRTT)
+                        val authStage = if (kind in listOf(CarrierKind.MRTT, CarrierKind.CSQTT, CarrierKind.FREETURN, CarrierKind.FREETURN_TCP))
                             mrttAuthorization(app.rawline.mobile.outbound.json.JsonInput.parseObject(privateJson))
                         else NativeConnectionStage.AUTHORIZING
                         runCatching { onStatus(originalStage(kind, if (kind in listOf(CarrierKind.QWDTT, CarrierKind.CSQTT, CarrierKind.MRTT, CarrierKind.WDTTPLUS, CarrierKind.FREETURN, CarrierKind.FREETURN_TCP)) authStage else NativeConnectionStage.CONNECTING)) }

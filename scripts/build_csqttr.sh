@@ -2,7 +2,7 @@
 set -euo pipefail
 ABI=${1:?Android ABI is required}
 ROOT=$(pwd)
-REF=e2acdb2417b8796b9c368323920baffcf37bd018
+REF=4470a1f1848c3b02812335d38b99ab79b8f2fde6
 COMPAT=84a2ce84dd4ac0716ceabd1b9a9ae455e6e86806
 SOURCE=$(mktemp -d "${RUNNER_TEMP:?}/csqttr.XXXXXX")
 OUT="$ROOT/deployment/csqttr/$ABI"

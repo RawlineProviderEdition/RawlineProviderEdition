@@ -21,6 +21,9 @@ cp carriers/freeturn/*.go "$SOURCE/cmd/rawline/"
 # FreeTurn 5 joins calls from an account: the lab's OAuth token goes in as its web token.
 cp carriers/freeturn/patch/vkauth/*.go "$SOURCE/internal/provider/vk/internal/vkauth/"
 cp carriers/freeturn/patch/vk/*.go "$SOURCE/internal/provider/vk/"
+# VK Teams: TURN from the bundled qwdtt helper's guest calls instead of the account (teams.go).
+cp carriers/freeturn/patch/session/*.go "$SOURCE/internal/session/"
+python3 carriers/freeturn/patch/session/hook.py "$SOURCE/internal/session/provider.go"
 (cd "$SOURCE"; go get "gvisor.dev/gvisor@$GVISOR"; go test -mod=mod -count=1 -timeout 300s ./cmd/rawline ./internal/provider/vk/internal/vkauth)
 export GOOS=android GOARCH="$ARCH" CGO_ENABLED=1
 export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang"
@@ -35,7 +38,7 @@ import hashlib,json,subprocess,sys
 from pathlib import Path
 abi,out,freeturn=sys.argv[1],Path(sys.argv[2]),sys.argv[3]
 commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-paths=sorted(Path('carriers/freeturn').rglob('*.go'))+[Path('scripts/build_freeturn.sh')]
+paths=sorted(Path('carriers/freeturn').rglob('*.go'))+[Path('carriers/freeturn/patch/session/hook.py'),Path('scripts/build_freeturn.sh')]
 inputs={p.as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 (out/'FreeTurn.json').write_text(json.dumps({'build_commit':commit,'abi':abi,'inputs':inputs},indent=2)+'\n')
 (out/'SOURCES.txt').write_text(f'RawlineMobile FreeTurn {commit}\nfree-turn-proxy {freeturn}\nAndroid ABI {abi}\n')
