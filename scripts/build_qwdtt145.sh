@@ -11,7 +11,7 @@ test "$(git -C "$SOURCE" rev-parse HEAD)" = "$REF"
 python3 scripts/prepare_qwdtt145.py "$SOURCE/qwdtt"
 python3 scripts/prepare_android_qwdtt.py "$SOURCE/qwdtt"
 python3 scripts/prepare_csqtt_compat_bridge.py "$SOURCE/qwdtt"
-(cd "$SOURCE/qwdtt"; gofmt -w .; CGO_ENABLED=0 go test -run 'TestMobileSOCKS|TestPrivateBridgeConfig|TestTurnAccountServer' -count=1 .)
+(cd "$SOURCE/qwdtt"; gofmt -w .; CGO_ENABLED=0 go test -run 'TestMobileSOCKS|TestPrivateBridgeConfig|TestTurnAccountServer|TestTeamsTurnAccountNeedsNoAccount|TestCSQTTTeamsNeedsTheTeamsProvider|TestTeamsMemoryCacheWithoutFile' -count=1 .)
 NDK="$ANDROID_HOME/ndk/28.2.13676358"
 if [ ! -d "$NDK" ]; then
   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' > /dev/null || test -d "$NDK"
@@ -28,5 +28,5 @@ for ABI in arm64-v8a armeabi-v7a x86_64; do
     CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang" \
     go build -trimpath -buildmode=pie -ldflags='-s -w -checklinkname=0' -o "$OUT/libqwdtt.so" .)
   "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$OUT/libqwdtt.so" | grep -q 'Type:.*DYN'
-  printf 'Rawline %s\nAndroid ABI %s\nRawline qWDTT bridge with VK Teams from qWDTT v1.5.1 (81179e5476d5a761872479383e82a7404f64beb0)\n' "$REF" "$ABI" > "$OUT/SOURCES.txt"
+  printf 'Rawline %s\nAndroid ABI %s\nRawline qWDTT bridge with VK Teams (qWDTT v1.5.1 guest calls; CSQTT, FreeTurn and WDTT Plus TURN helper) (81179e5476d5a761872479383e82a7404f64beb0)\n' "$REF" "$ABI" > "$OUT/SOURCES.txt"
 done

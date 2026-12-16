@@ -70,6 +70,11 @@ object AccountLab {
         all.optString(profileKey(type, server, port, password), all.optString(profileKey(type, server, port), fallback))
     }.getOrDefault("")
 
+    /** Only the choice made for this very profile (server, port and password); empty when there is none. */
+    fun profileChoice(type: String, server: String, port: Int, password: String): String = if (!app.rawline.mobile.SagerNet.hasApplication || password.isEmpty()) "" else runCatching {
+        JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }).optString(profileKey(type, server, port, password))
+    }.getOrDefault("")
+
     /** Drops the server-wide choice, so profiles of that server follow their own setting again. */
     @Synchronized fun clearProfileAccount(type: String, server: String, port: Int) {
         val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }

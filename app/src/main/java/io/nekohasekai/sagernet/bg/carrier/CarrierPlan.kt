@@ -72,7 +72,10 @@ class CarrierPlan private constructor(
             profile is Qwdtt && profile.type in listOf("qwdtt","wdttplus") && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,profile.password,if(profile.preferTeams) "teams" else "")=="teams" ->
                 copyOf(profile).also { it.teams=true }
             // VK Teams, chosen in the profile or for its server at deploy: guest calls, no account and no own token.
-            profile is Csqtt && AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,profile.password,if(profile.preferTeams) "teams" else "")=="teams" ->
+            // A link that brings its own token or hashes keeps them, as on the desktop: only a choice made for this
+            // very profile overrides it, never the import default or the server-wide choice.
+            profile is Csqtt && (if(ownsCsqttAccess(profile)) AccountLab.profileChoice(profile.type,profile.server,profile.serverPort,profile.password)
+                else AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,profile.password,if(profile.preferTeams) "teams" else ""))=="teams" ->
                 (copyOf(profile) as Csqtt).also { it.teams=true }
             // An imported CSQTT profile carries its own VK token (Auto JS) or its own call hashes: it connects with them
             // as it did before 1.2.0. The lab is consulted only when the profile names a lab account or brings neither.

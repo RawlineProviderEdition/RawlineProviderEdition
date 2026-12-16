@@ -83,9 +83,10 @@ if [[ $provider == vkteams ]]; then
     src=$stage/source/internal
     printf '%s' "$teams_auth" | base64 -d >"$src/auth/vkcalls/vkteams.go"
     printf '%s' "$teams_engine" | base64 -d >"$src/engine/vkcalls/vkteams_engine.go"
-    perl -0pi -e 's/(\tregister\("vkcalls", authVKCalls\.New\(\)\)\n)/$1\tregister("vkteams", authVKCalls.NewTeams())\n/' "$src/engine/builtin/builtin.go"
-    perl -0pi -e 's/\tq\.Set\("clientType", "VK"\)\n/\tif q.Get("clientType") == "" {\n\t\tq.Set("clientType", "VK")\n\t}\n/' "$src/engine/vkcalls/signaling.go"
-    perl -0pi -e 's/"mediaSettings": map\[string\]any\{"isAudioEnabled": false, "isVideoEnabled": false,\n\t+"isScreenSharingEnabled": false, "isFastScreenSharingEnabled": false,\n\t+"isAudioSharingEnabled": false, "isAnimojiEnabled": true\},/"mediaSettings": rawlineMediaSettings(s.endpoint),/' "$src/engine/vkcalls/vkcalls.go"
+    # GNU sed only (perl is missing on some minimal images); each edit is checked below.
+    sed -i 's/^\tregister("vkcalls", authVKCalls\.New())$/&\n\tregister("vkteams", authVKCalls.NewTeams())/' "$src/engine/builtin/builtin.go"
+    sed -i 's/^\tq\.Set("clientType", "VK")$/\tif q.Get("clientType") == "" {\n\t\tq.Set("clientType", "VK")\n\t}/' "$src/engine/vkcalls/signaling.go"
+    sed -i '/"mediaSettings": map\[string\]any{"isAudioEnabled": false, "isVideoEnabled": false,$/{N;N;s/"mediaSettings": map\[string\]any{"isAudioEnabled": false, "isVideoEnabled": false,\n[[:space:]]*"isScreenSharingEnabled": false, "isFastScreenSharingEnabled": false,\n[[:space:]]*"isAudioSharingEnabled": false, "isAnimojiEnabled": true},/"mediaSettings": rawlineMediaSettings(s.endpoint),/}' "$src/engine/vkcalls/vkcalls.go"
     grep -q 'register("vkteams"' "$src/engine/builtin/builtin.go"
     grep -q 'q.Get("clientType") == ""' "$src/engine/vkcalls/signaling.go"
     grep -q 'rawlineMediaSettings(s.endpoint)' "$src/engine/vkcalls/vkcalls.go"
@@ -102,15 +103,20 @@ if [[ -f $dir/config.json ]]; then
         room=$(sed -n 's/.*"provider":"vkteams".*"id":"\(https:\/\/calls\.myteam\.mail\.ru\/join\/[a-zA-Z0-9_-]*\)".*/\1/p' "$stage/old.json")
     fi
 fi
+# olcRTC needs a resolver (net.dns): the VPS's own, as its other services use; 1.1.1.1 when it names none.
+dns=$(awk '$1 == "nameserver" {print $2; exit}' /etc/resolv.conf 2>/dev/null || true)
+if [[ $dns =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then dns=$dns:53
+elif [[ $dns =~ ^[0-9a-fA-F:]+$ && $dns == *:* ]]; then dns=[$dns]:53
+else dns=1.1.1.1:53; fi
 if [[ $provider == vkteams && -z $room ]]; then
-    printf '{"mode":"gen","auth":{"provider":"vkteams"},"net":{"transport":"vp8channel","dns":"1.1.1.1:53"},"gen":{"amount":1}}\n' >"$stage/gen.json"
+    printf '{"mode":"gen","auth":{"provider":"vkteams"},"net":{"transport":"vp8channel","dns":"%s"},"gen":{"amount":1}}\n' "$dns" >"$stage/gen.json"
     room=$("$stage/olcrtc" "$stage/gen.json" | grep -m1 -oE '^https://calls\.myteam\.mail\.ru/join/[a-zA-Z0-9_-]+$' || true)
     [[ -n $room ]] || { echo 'olcRTC: VK Teams did not create a call' >&2; exit 1; }
 fi
 transport=datachannel
 if [[ $provider == vkteams ]]; then transport=vp8channel; fi
 if [[ -f $unit ]]; then cp "$unit" "$stage/old.unit"; fi
-printf '{"mode":"srv","auth":{"provider":"%s"},"room":{"id":"%s"},"crypto":{"key":"%s"},"net":{"transport":"%s","dns":"1.1.1.1:53"}}\n' "$provider" "$room" "$key" "$transport" >"$stage/config.json"
+printf '{"mode":"srv","auth":{"provider":"%s"},"room":{"id":"%s"},"crypto":{"key":"%s"},"net":{"transport":"%s","dns":"%s"}}\n' "$provider" "$room" "$key" "$transport" "$dns" >"$stage/config.json"
 cat >"$stage/unit" <<UNIT
 [Unit]
 Description=Rawline olcRTC

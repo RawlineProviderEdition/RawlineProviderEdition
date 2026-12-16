@@ -27,17 +27,22 @@ class DeployServer(val json: JSONObject) {
         return keys.all { json.optString(it)==defaults.optString(it) }
     }
     fun port(key: String): Int {
+        // Automatic ports: the original defaults until an install chose them (autoPorts); then the ports DeployPorts chose, which the server
+        // keeps (a second service on the VPS moves them). Custom values stay stored for the manual mode meanwhile.
         val value=if(kind=="csqtt" && get("manualPorts")!="true") when(key) {
-            "sshPort" -> "22";"peerPort" -> "46000";"webPort" -> "46002";else -> get(key)
+            "sshPort" -> "22"
+            "peerPort" -> if(get("autoPorts")=="true") get(key) else "46000"
+            "webPort" -> if(get("autoPorts")=="true") get(key) else "46002"
+            else -> get(key)
         } else get(key)
         return value.toInt().also { require(it in 1..65535) }
     }
     fun recordInstallation(config: String) { set("installed","true");set("config",config) }
     fun recordUninstall() { set("installed","false");set("config","") }
     fun panelUrl(): String = "https://"+Hosts.displayAddress(get("host").ifBlank { "IP" },
-        if(get("manualPorts")=="true") port("webPort") else 46002)+get("secretPath").takeIf { it.isNotBlank() }?.let { "/$it" }.orEmpty()
+        port("webPort"))+get("secretPath").takeIf { it.isNotBlank() }?.let { "/$it" }.orEmpty()
     fun editSignature(): String = json.keys().asSequence()
-        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","adminPin","mdttKey") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
+        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","adminPin","mdttKey","autoPorts") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
         .joinToString(";") { key -> val value=json.optString(key);"${key.length}:$key${value.length}:$value" }
     fun validateAddress() {
         require(get("host").matches(Regex("[A-Za-z0-9.:_-]+"))) { "Укажите IP или домен без схемы и порта" }
@@ -52,8 +57,8 @@ class DeployServer(val json: JSONObject) {
             require(id.matches(Regex("[a-fA-F0-9-]{36}")))
             val room = get("olcRoom").trim()
             if (get("olcService") == "vkteams")
-                require(!install || room.isEmpty() || room.matches(Regex("https://calls\\.myteam\\.mail\\.ru/join/[a-zA-Z0-9_-]+"))) {
-                    "Укажите приглашение VK Teams вида https://calls.myteam.mail.ru/join/код или оставьте поле пустым"
+                require(!install || room.isEmpty() || teamsRoom(room).isNotEmpty()) {
+                    "Укажите приглашение VK Teams (https://calls.myteam.mail.ru/join/код или сам код) или оставьте поле пустым"
                 }
             else require(!install || room.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+"))) {
                 "Укажите адрес комнаты Jitsi вида https://сервер/комната"
@@ -137,6 +142,12 @@ class DeployServer(val json: JSONObject) {
                 else !host.contains(':') && !host.contains('[') && !host.contains(']')
         }
 
+        /** A VK Teams invite or its bare code, as olcRTC's provider takes them; "" for anything else. */
+        fun teamsRoom(value: String): String {
+            val trimmed = value.trim()
+            val url = if (trimmed.matches(Regex("[a-zA-Z0-9_-]+"))) "https://calls.myteam.mail.ru/join/$trimmed" else trimmed
+            return url.takeIf { it.matches(Regex("https://calls\\.myteam\\.mail\\.ru/join/[a-zA-Z0-9_-]+")) }.orEmpty()
+        }
         fun create(kind: String) = DeployServer(JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("kind",kind)).apply {
             set("name","");set("user","root");set("auth","password");set("sshPort","22")
             set("peerPort",if(kind == "csqtt" || kind == "mrtt") "46000" else "56000");set("localPort","9000");set("dns","")
@@ -202,7 +213,10 @@ object DeployStore {
  *  host holds one of them. qWDTT, MRTT and TARVIS all start at 56000, so a second one on a VPS used to clash. */
 object DeployPorts {
     private val keys = listOf("peerPort","wgPort","rawPort","directPort","adminPort","webPort","localPort")
-    private fun defaults(kind: String) = mapOf("peerPort" to if(kind=="csqtt") 46000 else 56000,
+    /** What a deploy writes into the server for later operations; the open editor must not lose them. */
+    val storedKeys = keys + listOf("hostKey","adminPin","mdttKey","autoPorts")
+    // MRTT's tunnel starts at 46000 here, as it always has on Android (the desktop starts it at 56000).
+    private fun defaults(kind: String) = mapOf("peerPort" to if(kind=="csqtt" || kind=="mrtt") 46000 else 56000,
         "wgPort" to if(kind=="freeturn") 51820 else 56001,"rawPort" to 56003,"directPort" to 56002,
         "adminPort" to 56002,"webPort" to 46002,"localPort" to 9000)
     /** The ports a deployed service holds on its VPS, as the installers use them. */
@@ -212,13 +226,20 @@ object DeployPorts {
             "wdttplus" -> listOf("peerPort","wgPort","localPort")
             "mrtt" -> listOf("peerPort","adminPort") + if(s["manualPorts"]=="true") listOf("mrttRawPort") else emptyList()
             "olcrtc" -> emptyList()
-            else -> listOf("peerPort","wgPort","webPort")
+            "freeturn" -> listOf("peerPort","wgPort")
+            // CSQTT: the tunnel and its panel; wgPort is only the form's unused default here.
+            else -> listOf("peerPort","webPort")
         }
-        return used.mapNotNull { s[it].toIntOrNull()?.takeIf { p -> p > 0 } }.toSet()
+        // port(): what the service really listens on, e.g. CSQTT's defaults while a custom value waits for manual mode.
+        return used.mapNotNull { key -> runCatching { s.port(key) }.getOrNull() }.toSet()
     }
     fun chooseAuto(server: DeployServer, saved: List<DeployServer>) {
         val host = server["host"].trim().lowercase()
         val taken = saved.filter { it.id != server.id && it["host"].trim().lowercase() == host }.flatMap { held(it) }.toSet()
+        // A reinstall keeps the ports the service already has, unless another service took one of them since.
+        val current = held(server)
+        server["autoPorts"] = "true"
+        if(server["installed"]=="true" && current.isNotEmpty() && current.all { it in 1..65535 } && current.none { it in taken }) return
         val base = defaults(server.kind)
         val step = (0 until 100).firstOrNull { step ->
             for(key in keys) server[key] = (base.getValue(key) + step * 10).toString()

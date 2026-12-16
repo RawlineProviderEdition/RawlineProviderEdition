@@ -18,7 +18,9 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
-data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null)
+data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null,
+    /** What the operation stored in the server (ports it chose, pinned keys): the open editor takes them, so its Save keeps them. */
+    val stored: Map<String,String> = emptyMap())
 
 /** A choice the running operation needs from the user; the answer is an option index or -1. */
 data class DeployQuestion(val title: String,val message: String,val options: List<String>)
@@ -44,19 +46,25 @@ object DeployEngine {
         job?.cancel();trustReply?.complete(false);questionReply?.complete(-1);download?.cancel()
         scope.launch { session?.disconnect();runCatching { socket?.close() } }
     }
+    /** "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
+     *  Applied when the server is saved and when it is installed (the tunnel port may have moved). */
+    fun applyProfileLogin(server: DeployServer) {
+        if(server.kind !in listOf("qwdtt","csqtt","wdttplus","freeturn") || server["host"].isBlank()) return
+        runCatching {
+            val host=server["host"].trim(); val port=server.port("peerPort")
+            if(server["profileLogin"]=="teams") AccountLab.setProfileAccount(server.kind,host,port,"teams")
+            else if(AccountLab.profileAccount(server.kind,host,port)=="teams") AccountLab.clearProfileAccount(server.kind,host,port)
+        }
+    }
     /** [removeData] chooses WDTT Plus's full removal over keeping /etc/wdtt; other protocols ignore it. */
     fun start(server: DeployServer, uninstall: Boolean, removeData: Boolean = false) {
         if(state.value.running) return
         rolledBack = false
         val copy = DeployServer(JSONObject(server.json.toString()))
         // Removal works on the ports the service was installed with.
-        if(!uninstall && copy["manualPorts"] != "true") DeployPorts.chooseAuto(copy,runCatching { DeployStore.all() }.getOrDefault(emptyList()))
+        if(!uninstall && copy["manualPorts"] != "true" && copy.kind != "olcrtc") DeployPorts.chooseAuto(copy,runCatching { DeployStore.all() }.getOrDefault(emptyList()))
         // "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
-        if(!uninstall && copy.kind in listOf("qwdtt","csqtt","wdttplus","freeturn") && copy["host"].isNotBlank()) runCatching {
-            val host=copy["host"].trim(); val port=copy.port("peerPort")
-            if(copy["profileLogin"]=="teams") AccountLab.setProfileAccount(copy.kind,host,port,"teams")
-            else if(AccountLab.profileAccount(copy.kind,host,port)=="teams") AccountLab.clearProfileAccount(copy.kind,host,port)
-        }
+        if(!uninstall) applyProfileLogin(copy)
         state.value = DeployState(server.id,true,0,"Подключение",config=server["config"])
         job = scope.launch {
             try { run(copy,uninstall,removeData) }
@@ -69,7 +77,11 @@ object DeployEngine {
                 } else { log("Ошибка: "+redact(copy,e.message ?: e.javaClass.simpleName));update(state.value.percent,"Ошибка установки или SSH") }
                 if(e is CancellationException) throw e
             }
-            finally { session?.disconnect();session = null;runCatching { socket?.close() };socket = null;download = null;state.update { it.copy(running=false,stopping=false,trust="",question=null) } }
+            finally {
+                session?.disconnect();session = null;runCatching { socket?.close() };socket = null;download = null
+                val stored = DeployPorts.storedKeys.associateWith { copy[it] }
+                state.update { it.copy(running=false,stopping=false,trust="",question=null,stored=stored) }
+            }
         }
     }
     // Stop writes from the UI thread while the job logs, so these changes are atomic.
@@ -485,7 +497,7 @@ object DeployEngine {
     private suspend fun runOlcRtc(ssh: Session, server: DeployServer, uninstall: Boolean) {
         val script = app.assets.open("olcrtc_install.sh").bufferedReader().use { it.readText() }.replace("\r\n", "\n")
         val action = if (uninstall) "remove" else "install"
-        val room = server["olcRoom"].trim()
+        val room = server["olcRoom"].trim().let { if (server["olcService"] == "vkteams" && it.isNotEmpty()) DeployServer.teamsRoom(it) else it }
         // Jitsi: a room the user gives. VK Teams: the server makes its own guest call; the provider is Rawline's
         // olcRTC patch, which the installer builds in (carriers/olcrtc/patch, copied into the assets).
         val teams = server["olcService"] == "vkteams"

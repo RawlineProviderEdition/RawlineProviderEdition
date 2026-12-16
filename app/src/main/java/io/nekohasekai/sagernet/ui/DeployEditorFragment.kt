@@ -280,7 +280,7 @@ open class DeployEditorFragment : Fragment() {
                 val signature=snapshot.editSignature()
                 isEnabled=false
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val result=withContext(Dispatchers.IO) { runCatching { snapshot.validateAddress();DeployStore.save(snapshot) } }
+                    val result=withContext(Dispatchers.IO) { runCatching { snapshot.validateAddress();DeployStore.save(snapshot);DeployEngine.applyProfileLogin(snapshot) } }
                     if(host.server !== s) return@launch
                     saveAction?.isEnabled=true
                     result.onSuccess { Toast.makeText(context,"Сервер сохранён",Toast.LENGTH_SHORT).show();host.saved(signature) }
@@ -424,6 +424,7 @@ open class DeployEditorFragment : Fragment() {
         val relevant=state.serverId==host.server?.id
         val s=host.server
         if(relevant && s!=null) {
+            if(!state.running) for((key,value) in state.stored) if(value.isNotEmpty()) s[key]=value
             if(state.configCleared) s.recordUninstall()
             else if(state.config.isNotBlank()) s["config"]=state.config
         }

@@ -15,16 +15,22 @@ async fn rawline_turn_account(stream_id: usize) -> Option<Result<TurnCredentials
     let url = std::env::var("RAWLINE_TURN_ACCOUNT_URL").ok().filter(|value| !value.is_empty())?;
     let key = std::env::var("RAWLINE_TURN_ACCOUNT_KEY").ok()?;
     // One call per credential set, as Auto JS numbers them (credential_stream_id = id * 100).
-    Some(rawline_turn_lease(&url, &key, stream_id / 100).await)
+    let group = stream_id / 100;
+    // A worker asks for a set again only when its TURN was used up or refused (486 and the like): then the
+    // helper must drop that lease and its call, or it would hand back the same refused credentials.
+    static ASKED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<usize>>> = std::sync::OnceLock::new();
+    let refresh = !ASKED.get_or_init(Default::default).lock().map(|mut asked| asked.insert(group)).unwrap_or(true);
+    Some(rawline_turn_lease(&url, &key, group, refresh).await)
 }
 
-async fn rawline_turn_lease(url: &str, key: &str, group: usize) -> Result<TurnCredentials> {
+async fn rawline_turn_lease(url: &str, key: &str, group: usize, refresh: bool) -> Result<TurnCredentials> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let address = url.strip_prefix("http://").and_then(|rest| rest.split_once('/'));
     let (host, path) = address.ok_or_else(|| anyhow::anyhow!("VK Teams: invalid TURN helper address"))?;
     let exchange = async {
         let mut stream = tokio::net::TcpStream::connect(host).await?;
-        let request = format!("GET /{path}?group={group} HTTP/1.0\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\n\r\n");
+        let refresh = if refresh { "&refresh=1" } else { "" };
+        let request = format!("GET /{path}?group={group}{refresh} HTTP/1.0\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\n\r\n");
         stream.write_all(request.as_bytes()).await?;
         let mut response = Vec::new();
         stream.take(1 << 20).read_to_end(&mut response).await?;
