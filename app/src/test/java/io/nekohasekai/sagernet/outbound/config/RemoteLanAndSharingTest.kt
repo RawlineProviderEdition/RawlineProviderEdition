@@ -44,6 +44,8 @@ class RemoteLanAndSharingTest {
             // WireGuard follows the one Block QUIC switch like every other proxy.
             assertEquals(block, rules.any { it.string("action")=="reject" && it.int("port")==443 })
             assertEquals(1376,root.array("endpoints").filterIsInstance<JsonObject>().first { it.string("tag")=="proxy" }.int("mtu"))
+            // The TUN interface takes the WireGuard MTU (1500 by default), as the WireGuard apps set it.
+            assertEquals(1376,root.array("inbounds").filterIsInstance<JsonObject>().first { it.string("type")=="tun" }.int("mtu"))
         }
     }
 

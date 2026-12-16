@@ -476,7 +476,8 @@ internal class ChainBuilder(
                 (profiles.get(hop.id) as? app.rawline.mobile.outbound.types.Sstp)?.useServerDns == true
             ) state.sstpDnsTag = tag
             if (tag == Tags.PROXY) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.tunnelResolvers()?.joinToString(",")?.takeIf { it.isNotEmpty() }?.let { state.wireGuardDns = it }
-            if (tag == Tags.PROXY && hops.size == 1) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.mtu?.takeIf { it in 576..9000 }?.let { state.wireGuardMtu = it }
+            // The exit hop (the route's proxy) takes the packets of sing-tun's flow path, in a chain too: its MTU bounds the TUN's.
+            if (tag == Tags.PROXY) (hop.outbound as? app.rawline.mobile.outbound.types.WireGuard)?.mtu?.takeIf { it in 576..9000 }?.let { state.wireGuardMtu = it }
             val result = hop.outbound.buildChecked(ctx)
             if (!result.ok) {
                 state.error += result.error
