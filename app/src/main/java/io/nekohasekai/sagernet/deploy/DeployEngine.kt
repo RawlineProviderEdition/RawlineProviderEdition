@@ -1,5 +1,6 @@
 package app.rawline.mobile.deploy
 
+import app.rawline.mobile.bg.carrier.AccountLab
 import app.rawline.mobile.bg.carrier.NativeHashPolicy
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.group.DeviceDetails
@@ -55,8 +56,8 @@ object DeployEngine {
         // "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
         if(!uninstall && copy.kind in listOf("qwdtt","csqtt","wdttplus","freeturn") && copy["host"].isNotBlank()) runCatching {
             val host=copy["host"].trim(); val port=copy.port("peerPort")
-            if(copy["profileLogin"]=="teams") app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(copy.kind,host,port,"teams")
-            else if(app.rawline.mobile.bg.carrier.AccountLab.profileAccount(copy.kind,host,port)=="teams") app.rawline.mobile.bg.carrier.AccountLab.clearProfileAccount(copy.kind,host,port)
+            if(copy["profileLogin"]=="teams") AccountLab.setProfileAccount(copy.kind,host,port,"teams")
+            else if(AccountLab.profileAccount(copy.kind,host,port)=="teams") AccountLab.clearProfileAccount(copy.kind,host,port)
         }
         state.value = DeployState(server.id,true,0,"Подключение",config=server["config"])
         job = scope.launch {
