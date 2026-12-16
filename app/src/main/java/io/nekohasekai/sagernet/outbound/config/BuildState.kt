@@ -144,6 +144,8 @@ internal class BuildState(val forTest: Boolean, val ports: PortLease) {
     var sstpRemoteLan = false
     var sstpDnsTag = ""
     var wireGuardDns = ""
+    /** The main WireGuard/AmneziaWG hop's interface MTU; 0 for any other proxy. */
+    var wireGuardMtu = 0
     var tunnelDnsLabel: String? = null
     val vpnDnsEndpoints = linkedMapOf<String, String>()
     var vpnStrictDnsTag = ""

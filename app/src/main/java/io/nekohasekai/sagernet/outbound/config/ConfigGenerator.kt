@@ -138,6 +138,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val origin = HopOrigin(profile, listOf(ChainGroup(groupName, landing, front)))
         buildOutboundsSection(state, chains, reads, profile, profileId, landing, front, plan, selectorHop, origin)
         if (state.failed) return GeneratedConfig.failure(state.error)
+        clampTunToWireGuard(state)
         buildDnsSection(state, useDnsObj = true)
         buildRouteSection(state, route, storedIndexes)
         if (state.failed) return GeneratedConfig.failure(state.error)
@@ -772,6 +773,21 @@ class ConfigGenerator @JvmOverloads constructor(
      * to the VpnService builder through `platform.http_proxy`, and an explicit 1.14 `dns_mode`. Auto omits `stack`, preserving sing-tun's
      * default, as on the desktop.
      */
+    /**
+     * A WireGuard/AmneziaWG profile's VPN interface takes the config's MTU when it is lower, as the WireGuard apps and
+     * YPtun set it: apps then size packets and TCP segments for the tunnel. With 1500 on the interface and 1376 in a
+     * Keenetic config, large UDP datagrams could not enter the tunnel and some sites stalled behind the router.
+     */
+    private fun clampTunToWireGuard(state: BuildState) {
+        if (state.wireGuardMtu <= 0) return
+        for (inbound in state.coreConfig.array("inbounds")) {
+            val tun = inbound as? JsonObject ?: continue
+            if (tun["type"] != "tun") continue
+            val current = tun.int("mtu").takeIf { it > 0 } ?: continue
+            if (state.wireGuardMtu < current) tun["mtu"] = state.wireGuardMtu
+        }
+    }
+
     private fun buildTunInbound(state: BuildState): JsonObject {
         val tun = JsonObject()
         tun["tag"] = Tags.TUN_IN
