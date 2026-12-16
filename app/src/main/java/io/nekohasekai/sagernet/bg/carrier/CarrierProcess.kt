@@ -271,7 +271,7 @@ class CarrierProcess private constructor(private val process: Process, private v
                             pendingAccount!!.environment(builder.environment())
                         }
                         builder.environment()["XDG_CACHE_HOME"] = privateDirectory.absolutePath
-                        NativeRoots.apply(app.rawline.mobile.ktx.app, builder.environment())
+                        if (app.rawline.mobile.SagerNet.hasApplication) NativeRoots.apply(app.rawline.mobile.ktx.app, builder.environment())
                         // The original CSQTT app caps the Rust client's worker pool the same way.
                         if (kind == CarrierKind.CSQTT) {
                             builder.environment()["RAYON_NUM_THREADS"] = "2"

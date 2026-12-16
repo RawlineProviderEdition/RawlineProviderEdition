@@ -15,7 +15,8 @@ object NativeRoots {
     private const val NAME = "native-roots.pem"
     @Volatile private var path: String? = null
 
-    fun needed() = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+    /** SDK_INT is 0 on the JVM of unit tests, which has no Android trust store to fix. */
+    fun needed() = Build.VERSION.SDK_INT in 1 until Build.VERSION_CODES.O
 
     /** Writes the bundled roots once and exports them for in-process Go code and every child process. */
     fun install(context: Context) {
