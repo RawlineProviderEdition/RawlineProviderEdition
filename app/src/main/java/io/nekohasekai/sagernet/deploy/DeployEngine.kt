@@ -18,7 +18,9 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
-data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null,
+data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,
+    /** MRTT 2.1+: installed, and there is no link (configs are made on the server). */
+    val installedWithoutLink: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null,
     /** What the operation stored in the server (ports it chose, pinned keys): the open editor takes them, so its Save keeps them. */
     val stored: Map<String,String> = emptyMap())
 

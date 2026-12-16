@@ -431,6 +431,7 @@ open class DeployEditorFragment : Fragment() {
                 panelShown=""; scroll.post { if(isAdded) build() }
             }
             if(state.configCleared) s.recordUninstall()
+            else if(state.installedWithoutLink) s.recordInstallation("")
             else if(state.config.isNotBlank()) s["config"]=state.config
         }
         // Seen while this server's install runs and after it, until the screen is left.

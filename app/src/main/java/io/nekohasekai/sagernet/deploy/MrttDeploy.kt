@@ -217,7 +217,7 @@ object MrttDeploy {
             // and configs are made on the server, each with a password the server generates.
             log(run.id,"Сервер установлен. Создайте конфиг в управлении сервером: пароль выдаёт сервер.")
             server.recordInstallation(""); DeployStore.save(server)
-            change(run.id) { it.copy(config="") }
+            change(run.id) { it.copy(config="",installedWithoutLink=true) }
             step(run.id,100,"Установка завершена")
         } finally {
             runCatching { exec(run,ssh,server,"rm -rf ${DeployProtocol.quote(dir)}",30_000L) }
