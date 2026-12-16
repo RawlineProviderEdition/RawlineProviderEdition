@@ -185,7 +185,6 @@ object MrttDeploy {
             if(!uninstall) {
                 upload["mrtt-server"] = bundle["mrtt-server-linux-$arch"]
                 upload["mrtt-admin.token"] = server["adminToken"].toByteArray()
-                upload["mrtt-main.password"] = server["password"].toByteArray()
                 if(server["mdttDomain"].isNotEmpty()) upload["mdtt-server"] = bundle["mdtt-server-linux-$arch"]
             }
             val sftp = ssh.openChannel("sftp") as ChannelSftp
@@ -206,9 +205,6 @@ object MrttDeploy {
                 step(run.id,100,"Удаление завершено")
                 return
             }
-            // Since MRTT 2.1 deploy.sh installs no owner password: it turns a key left in its config
-            // directory into an ordinary profile, so the password of the link is the one the server accepts.
-            require(exec(run,ssh,server,"install -d -m 0700 /etc/mrtt && install -m 0600 ${DeployProtocol.quote("$dir/mrtt-main.password")} /etc/mrtt/main.password",60_000L).first == 0) { "Не удалось передать пароль туннеля серверу MRTT" }
             step(run.id,15,"Установка сервера")
             val result = exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} install",30*60_000L)
             require(DeployProtocol.successful("mrtt",result.first,result.second)) { MrttBundle.failure(result.second) }
@@ -217,9 +213,11 @@ object MrttDeploy {
             val key = MrttBundle.dnsKey(result.second).takeIf { server["mdttDomain"].isNotEmpty() }.orEmpty()
             if(key.isEmpty()) MrttBundle.dnsError(result.second)?.let { log(run.id,"MDTT не установлен: $it") }
             server["adminPin"] = pin; server["mdttKey"] = key; server["installed"] = "true"
-            val link = MrttAdmin.link(server,server["password"],server["name"],pin,key,"")
-            server.recordInstallation(link); DeployStore.save(server)
-            change(run.id) { it.copy(config=link) }
+            // MRTT 2.1+ has no owner password: as in the original app the deploy gives the server's API,
+            // and configs are made on the server, each with a password the server generates.
+            log(run.id,"Сервер установлен. Создайте конфиг в управлении сервером: пароль выдаёт сервер.")
+            server.recordInstallation(""); DeployStore.save(server)
+            change(run.id) { it.copy(config="") }
             step(run.id,100,"Установка завершена")
         } finally {
             runCatching { exec(run,ssh,server,"rm -rf ${DeployProtocol.quote(dir)}",30_000L) }

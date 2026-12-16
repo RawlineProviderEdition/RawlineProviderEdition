@@ -351,7 +351,6 @@ open class DeployEditorFragment : Fragment() {
                 field(access,s,"mrttRawPort","UDP-порт RAW (необязательно)",number=true)
                 heading(access,"Приложение подключается к API сервера через SSH.")
             }
-            field(access,s,"password","Пароль владельца")
             // MRTT 1.3 gives TURN through MDTT when the direct address is blocked; empty: no MDTT.
             field(access,s,"mdttDomain","Домен MDTT (необязательно)")
             heading(access,"Домен MDTT нужен для выдачи TURN аккаунтов сервера: его NS-запись должна указывать на этот сервер.")

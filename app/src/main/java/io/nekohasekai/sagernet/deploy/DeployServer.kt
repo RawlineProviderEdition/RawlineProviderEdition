@@ -95,7 +95,6 @@ class DeployServer(val json: JSONObject) {
         }
         if(!install) return
         if(kind=="mrtt") {
-            require(Mrtt.validPassword(get("password"))) { "Пароль владельца: без пробелов и «|», не длиннее 128 байт" }
             require(get("adminToken").length>=32) { "Нет токена API: создайте сервер заново" }
             return
         }
@@ -155,7 +154,6 @@ class DeployServer(val json: JSONObject) {
             set("dns1","1.1.1.1");set("dns2","1.0.0.1");set("deviceId",java.util.UUID.randomUUID().toString())
             set("adminToken",java.util.UUID.randomUUID().toString()+java.util.UUID.randomUUID().toString())
             if(kind == "csqtt") set("secretPath",java.util.UUID.randomUUID().toString())
-            if(kind == "mrtt") set("password",Mrtt.generatePassword())
             if(kind == "freeturn") { set("wgPort","51820");set("ftMethod","docker");set("ftBackend","new");set("ftMode","udp");set("ftObf","rtpopus3") }
         }
     }
