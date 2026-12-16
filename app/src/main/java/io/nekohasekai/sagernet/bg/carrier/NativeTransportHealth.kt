@@ -1,6 +1,20 @@
 package app.rawline.mobile.bg.carrier
 
-enum class NativeConnectionStage { PREPARING, AUTHORIZING, AUTH_MAX, BIND_MAX, BIND_VK, AUTH_TEAMS, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING }
+enum class NativeConnectionStage { PREPARING, AUTHORIZING, AUTH_MAX, BIND_MAX, BIND_VK, AUTH_TEAMS, CAPTCHA, WAITING_VK, CONNECTING, CONNECTED, RECONNECTING,
+    // The steps of the original MRTT/CSQTT app (ConnectionStep): only those two clients are shown them.
+    TURN_CREDENTIALS, SMART_CAPTCHA, TURN, HANDSHAKE, WORKERS }
+
+/** Stage as the original app of [kind] names it: MRTT and CSQTT show their connection steps, the others keep qWDTT's. */
+internal fun originalStage(kind: CarrierKind, stage: NativeConnectionStage): NativeConnectionStage {
+    val steps = kind == CarrierKind.MRTT || kind == CarrierKind.CSQTT
+    return when {
+        steps && (stage == NativeConnectionStage.AUTHORIZING || stage == NativeConnectionStage.AUTH_TEAMS) -> NativeConnectionStage.TURN_CREDENTIALS
+        steps && stage == NativeConnectionStage.CAPTCHA -> NativeConnectionStage.SMART_CAPTCHA
+        steps && stage == NativeConnectionStage.CONNECTING -> NativeConnectionStage.TURN
+        !steps && (stage == NativeConnectionStage.HANDSHAKE || stage == NativeConnectionStage.WORKERS) -> NativeConnectionStage.CONNECTING
+        else -> stage
+    }
+}
 
 /** Only public lifecycle markers are kept; URLs, hashes and captcha tokens are never status text. */
 internal class NativeTransportHealth(
@@ -57,7 +71,10 @@ internal class NativeTransportHealth(
                 line.contains("решение капчи", true) -> NativeConnectionStage.CAPTCHA
             captchaSolved.containsMatchIn(line) -> NativeConnectionStage.AUTHORIZING
             line.contains("Запрос кредов", true) || line.contains("VK Auth", true) -> NativeConnectionStage.AUTHORIZING
-            line.contains("TURN TCP") || line.contains("TURN UDP") || line.contains("Креды OK") -> NativeConnectionStage.CONNECTING
+            line.contains("DTLS ОК") || line.contains("[DTLS] Соединение установлено") || line.contains("[ПРЯМОЙ]") -> NativeConnectionStage.WORKERS
+            line.contains("Relay:") || line.contains("[DTLS] Рукопожатие") -> NativeConnectionStage.HANDSHAKE
+            line.contains("TURN TCP") || line.contains("TURN UDP") || line.contains("Креды OK") || line.contains("Первые креды") ||
+                line.contains("[WRAP]") || line.contains("[TURN]") -> NativeConnectionStage.CONNECTING
             workers == 0 -> NativeConnectionStage.RECONNECTING
             else -> stage
         }

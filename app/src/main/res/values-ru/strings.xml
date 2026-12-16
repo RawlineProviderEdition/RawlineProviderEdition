@@ -1808,7 +1808,12 @@
     <string name="provider_routing_proxy_ips">IP через прокси</string>
     <string name="provider_routing_block_sites">Блокируемые домены</string>
     <string name="provider_routing_block_ips">Блокируемые IP</string>
-    <string name="mrtt_auth_max">Авторизация MAX…</string>
+    <string name="mrtt_auth_max">MAX: получение TURN…</string>
+    <string name="native_turn_credentials">Получение TURN-кредов</string>
+    <string name="native_smart_captcha">Решение Smart Captcha</string>
+    <string name="native_turn">Подключение через TURN</string>
+    <string name="native_handshake">Handshake с сервером</string>
+    <string name="native_workers">Активация воркеров</string>
     <string name="mrtt_bind_max">Привязка MAX через MDTT…</string>
     <string name="mrtt_bind_vk">Привязка VK через MDTT…</string>
     <string name="mrtt_auth_teams">Подключение к VK Teams…</string>
