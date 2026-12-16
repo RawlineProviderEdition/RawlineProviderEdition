@@ -54,7 +54,7 @@ object QwdttPing {
             config.writeText(json, Charsets.UTF_8)
             val process = ProcessBuilder(binary.absolutePath, "-config", config.absolutePath, "-ping-only")
                 .directory(binary.parentFile).redirectErrorStream(true)
-                .apply { environment()["XDG_CACHE_HOME"] = root.absolutePath }
+                .apply { environment()["XDG_CACHE_HOME"] = root.absolutePath; NativeRoots.apply(app, environment()) }
                 .start()
             // Automatic VK checks are solved as for a tunnel; one that needs the user fails the probe instead.
             val captcha = CarrierCaptchaBridge(process, allowUi = false)
