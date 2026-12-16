@@ -25,6 +25,9 @@ import moe.matsuri.nb4a.ui.SimpleMenuPreference
  */
 class AccountLabFragment : PreferenceFragmentCompat() {
     private class Row(val slot: String, val title: String, val summary: String)
+    /** The open tab, as MRTT shows its accounts: 0 VK, 1 MAX. */
+    private var tab = 0
+    private var rows: Pair<List<Row>, List<Row>> = emptyList<Row>() to emptyList()
 
     override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): android.animation.Animator? =
         MobileScreenMotion.create(this, nextAnim)
@@ -60,14 +63,13 @@ class AccountLabFragment : PreferenceFragmentCompat() {
                 Row(slot,label,store.loginStatus() + if (duplicate) " · Дубликат" else "")
             } to AccountLab.linkedMax().map { Row(it, "Аккаунт MAX", "Группа: " + MaxAccount.current(it)?.group.orEmpty()) }
         }
+        rows = vk to max
         if (isAdded) build(vk, max)
     }
 
     private fun build(vk: List<Row>, max: List<Row>) {
         val context = requireContext()
         preferenceScreen.removeAll()
-        fun category(title: String, summary: String? = null) = PreferenceCategory(context).apply { this.title = title; this.summary = summary }
-            .also(preferenceScreen::addPreference)
         fun account(group: PreferenceGroup, row: Row, icon: Int, edit: () -> Unit, unlink: () -> Unit) = group.addPreference(object : Preference(context) {
             override fun onBindViewHolder(holder: PreferenceViewHolder) {
                 super.onBindViewHolder(holder)
@@ -89,15 +91,42 @@ class AccountLabFragment : PreferenceFragmentCompat() {
             setOnPreferenceClickListener { click(); true }
         })
 
-        val vkGroup = category("Аккаунты VK", "Профили qWDTT, WDTT, TARVIS (WDTT Plus), CSQTT, FreeTurn и MRTT берут TURN у первого аккаунта, если в профиле не выбран другой")
-        vk.forEach { row -> account(vkGroup, row, R.drawable.ic_mobile_vk, { MobileAlertDialogBuilder(context).setTitle(row.title)
-            .setMessage(row.summary).setPositiveButton("Войти заново") { _, _ -> vkLogin(row.slot, true) }
-            .setNegativeButton(android.R.string.cancel, null).show() }) { unlinkVk(row.slot) } }
-        AccountLab.freeSlot("vk")?.let { slot -> add(vkGroup, if (vk.isEmpty()) "Привязать аккаунт VK" else "Добавить аккаунт VK", R.drawable.ic_mobile_vk) { vkLogin(slot, true) } }
+        fun note(text: String) = preferenceScreen.addPreference(Preference(context).apply {
+            summary = text; isSelectable = false; isPersistent = false; isIconSpaceReserved = false
+        })
+        preferenceScreen.addPreference(object : Preference(context) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                super.onBindViewHolder(holder)
+                val tabs = holder.findViewById(R.id.account_lab_tabs) as com.google.android.material.tabs.TabLayout
+                tabs.clearOnTabSelectedListeners()
+                tabs.removeAllTabs()
+                tabs.addTab(tabs.newTab().setText(if (vk.isEmpty()) "VK" else "VK · ${vk.size}"), tab == 0)
+                tabs.addTab(tabs.newTab().setText(if (max.isEmpty()) "MAX" else "MAX · ${max.size}"), tab == 1)
+                tabs.setTabTextColors(MobilePalette.muted, MobilePalette.accent(context))
+                tabs.setSelectedTabIndicatorColor(MobilePalette.accent(context))
+                tabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
+                    override fun onTabSelected(selected: com.google.android.material.tabs.TabLayout.Tab) {
+                        if (selected.position == tab) return
+                        tab = selected.position
+                        tabs.post { if (isAdded) build(rows.first, rows.second) }
+                    }
+                    override fun onTabUnselected(t: com.google.android.material.tabs.TabLayout.Tab) {}
+                    override fun onTabReselected(t: com.google.android.material.tabs.TabLayout.Tab) {}
+                })
+            }
+        }.apply { key = "lab_tabs"; layoutResource = R.layout.account_lab_tabs; isSelectable = false; isPersistent = false })
 
-        val maxGroup = category("Аккаунты MAX")
-        max.forEach { row -> account(maxGroup, row, R.drawable.ic_mobile_max, { maxLogin(row.slot, false) }) { unlinkMax(row.slot) } }
-        AccountLab.freeSlot("max")?.let { slot -> add(maxGroup, if (max.isEmpty()) "Привязать MAX" else "Добавить аккаунт MAX", R.drawable.ic_mobile_max) { maxLogin(slot, max.isNotEmpty()) } }
+        if (tab == 0) {
+            vk.forEach { row -> account(preferenceScreen, row, R.drawable.ic_mobile_vk, { MobileAlertDialogBuilder(context).setTitle(row.title)
+                .setMessage(row.summary).setPositiveButton("Войти заново") { _, _ -> vkLogin(row.slot, true) }
+                .setNegativeButton(android.R.string.cancel, null).show() }) { unlinkVk(row.slot) } }
+            AccountLab.freeSlot("vk")?.let { slot -> add(preferenceScreen, if (vk.isEmpty()) "Привязать аккаунт VK" else "Добавить аккаунт VK", R.drawable.ic_mobile_vk) { vkLogin(slot, true) } }
+            note("qWDTT, TARVIS, CSQTT, FreeTurn и MRTT берут TURN у первого аккаунта, если в профиле не выбран другой. VK Teams работает без аккаунта: выберите его в профиле.")
+        } else {
+            max.forEach { row -> account(preferenceScreen, row, R.drawable.ic_mobile_max, { maxLogin(row.slot, false) }) { unlinkMax(row.slot) } }
+            AccountLab.freeSlot("max")?.let { slot -> add(preferenceScreen, if (max.isEmpty()) "Привязать аккаунт MAX" else "Добавить аккаунт MAX", R.drawable.ic_mobile_max) { maxLogin(slot, max.isNotEmpty()) } }
+            note("Аккаунты MAX дают TURN профилям MRTT.")
+        }
 
         view?.let { MobileSettingsStyle.apply(this, it) }
     }
