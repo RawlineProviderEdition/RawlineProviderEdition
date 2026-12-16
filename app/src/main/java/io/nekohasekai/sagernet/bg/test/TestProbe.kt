@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** kTestBatchSize (TestRunner.cpp:21): profiles per test build. */
 internal const val TEST_BATCH_SIZE = 100
+/** The desktop's limit for test_concurrent (dialog_basic_settings.cpp: 0..499). */
+const val MAX_TEST_CONCURRENCY = 499
 
 /**
  * Probes per lane running at once. Every probe is a whole sing-box, plus Xray when
