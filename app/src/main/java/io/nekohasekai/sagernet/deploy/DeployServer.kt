@@ -197,3 +197,34 @@ object DeployStore {
         try { output.write(data);file().finishWrite(output);snapshot = text } catch(e: Exception) { file().failWrite(output);snapshot = null;throw e }
     }
 }
+
+/** Automatic ports: the installers' defaults, moved up in steps of 10 until no other service saved for the same
+ *  host holds one of them. qWDTT, MRTT and TARVIS all start at 56000, so a second one on a VPS used to clash. */
+object DeployPorts {
+    private val keys = listOf("peerPort","wgPort","rawPort","directPort","adminPort","webPort","localPort")
+    private fun defaults(kind: String) = mapOf("peerPort" to if(kind=="csqtt") 46000 else 56000,
+        "wgPort" to if(kind=="freeturn") 51820 else 56001,"rawPort" to 56003,"directPort" to 56002,
+        "adminPort" to 56002,"webPort" to 46002,"localPort" to 9000)
+    /** The ports a deployed service holds on its VPS, as the installers use them. */
+    fun held(s: DeployServer): Set<Int> {
+        val used = when(s.kind) {
+            "qwdtt" -> listOf("peerPort","wgPort","rawPort","adminPort","directPort")
+            "wdttplus" -> listOf("peerPort","wgPort","localPort")
+            "mrtt" -> listOf("peerPort","adminPort") + if(s["manualPorts"]=="true") listOf("mrttRawPort") else emptyList()
+            "olcrtc" -> emptyList()
+            else -> listOf("peerPort","wgPort","webPort")
+        }
+        return used.mapNotNull { s[it].toIntOrNull()?.takeIf { p -> p > 0 } }.toSet()
+    }
+    fun chooseAuto(server: DeployServer, saved: List<DeployServer>) {
+        val host = server["host"].trim().lowercase()
+        val taken = saved.filter { it.id != server.id && it["host"].trim().lowercase() == host }.flatMap { held(it) }.toSet()
+        val base = defaults(server.kind)
+        val step = (0 until 100).firstOrNull { step ->
+            for(key in keys) server[key] = (base.getValue(key) + step * 10).toString()
+            val ports = held(server)
+            ports.none { it in taken } && ports.all { it <= 65535 }
+        } ?: 0
+        for(key in keys) server[key] = (base.getValue(key) + step * 10).toString()
+    }
+}

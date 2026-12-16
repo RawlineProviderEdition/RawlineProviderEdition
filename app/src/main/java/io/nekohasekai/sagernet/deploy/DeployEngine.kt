@@ -49,10 +49,7 @@ object DeployEngine {
         if(state.value.running) return
         rolledBack = false
         val copy = DeployServer(JSONObject(server.json.toString()))
-        if(copy["manualPorts"] != "true") {
-            copy["peerPort"]=if(copy.kind=="csqtt") "46000" else "56000";copy["localPort"]="9000"
-            copy["wgPort"]=if(copy.kind=="freeturn") "51820" else "56001";copy["directPort"]="56002";copy["rawPort"]="56003";copy["adminPort"]="56002";copy["webPort"]="46002"
-        }
+        if(copy["manualPorts"] != "true") DeployPorts.chooseAuto(copy,DeployStore.all())
         // "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
         if(!uninstall && copy.kind in listOf("qwdtt","csqtt","wdttplus","freeturn") && copy["host"].isNotBlank()) runCatching {
             val host=copy["host"].trim(); val port=copy.port("peerPort")
