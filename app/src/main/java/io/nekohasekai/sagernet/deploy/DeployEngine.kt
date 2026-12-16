@@ -52,6 +52,10 @@ object DeployEngine {
         if(server.kind !in listOf("qwdtt","csqtt","wdttplus","freeturn") || server["host"].isBlank()) return
         runCatching {
             val host=server["host"].trim(); val port=server.port("peerPort")
+            // A port another saved server of this kind has on this VPS is that server's: a new server still on the
+            // default port (its install moves it) must not change that server's choice.
+            if(runCatching { DeployStore.all() }.getOrDefault(emptyList()).any { it.id != server.id && it.kind == server.kind &&
+                    it["host"].trim().equals(host, true) && runCatching { it.port("peerPort") }.getOrNull() == port }) return
             if(server["profileLogin"]=="teams") AccountLab.setProfileAccount(server.kind,host,port,"teams")
             else if(AccountLab.profileAccount(server.kind,host,port)=="teams") AccountLab.clearProfileAccount(server.kind,host,port)
         }

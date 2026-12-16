@@ -11,7 +11,7 @@ test "$(git -C "$SOURCE" rev-parse HEAD)" = "$REF"
 python3 scripts/prepare_qwdtt145.py "$SOURCE/qwdtt"
 python3 scripts/prepare_android_qwdtt.py "$SOURCE/qwdtt"
 python3 scripts/prepare_csqtt_compat_bridge.py "$SOURCE/qwdtt"
-(cd "$SOURCE/qwdtt"; gofmt -w .; CGO_ENABLED=0 go test -run 'TestMobileSOCKS|TestPrivateBridgeConfig|TestTurnAccountServer|TestTeamsTurnAccountNeedsNoAccount|TestCSQTTTeamsNeedsTheTeamsProvider|TestTeamsMemoryCacheWithoutFile' -count=1 .)
+(cd "$SOURCE/qwdtt"; gofmt -w .; CGO_ENABLED=0 go test -run 'TestMobileSOCKS|TestPrivateBridgeConfig|TestTurnAccountServer|TestTeamsTurnAccountNeedsNoAccount|TestCSQTTTeamsNeedsTheTeamsProvider|TestTeamsMemoryCacheWithoutFile|TestAccountGroupsGetTheirOwnCalls' -count=1 .)
 NDK="$ANDROID_HOME/ndk/28.2.13676358"
 if [ ! -d "$NDK" ]; then
   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' > /dev/null || test -d "$NDK"
