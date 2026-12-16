@@ -190,13 +190,13 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v2.5.2/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v2.6/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
         assertEquals("abc", files.getValue("deploy.sh").toString(Charsets.UTF_8))
         val next = header.clone()
-        "mrtt-server-v2.5.2/second.sh".toByteArray().copyInto(next)
+        "mrtt-server-v2.6/second.sh".toByteArray().copyInto(next)
         val data = header + ByteArray(512) + next + "xyz".toByteArray().copyOf(512)
         val chosen = MrttBundle.untar(data.inputStream(), setOf("second.sh"))
         assertEquals(setOf("second.sh"), chosen.keys)
