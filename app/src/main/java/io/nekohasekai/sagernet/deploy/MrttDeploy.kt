@@ -206,6 +206,9 @@ object MrttDeploy {
                 step(run.id,100,"Удаление завершено")
                 return
             }
+            // Since MRTT 2.1 deploy.sh installs no owner password: it turns a key left in its config
+            // directory into an ordinary profile, so the password of the link is the one the server accepts.
+            require(exec(run,ssh,server,"install -d -m 0700 /etc/mrtt && install -m 0600 ${DeployProtocol.quote("$dir/mrtt-main.password")} /etc/mrtt/main.password",60_000L).first == 0) { "Не удалось передать пароль туннеля серверу MRTT" }
             step(run.id,15,"Установка сервера")
             val result = exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} install",30*60_000L)
             require(DeployProtocol.successful("mrtt",result.first,result.second)) { MrttBundle.failure(result.second) }
