@@ -63,7 +63,12 @@ object MrttDeploy {
     fun start(server: DeployServer,uninstall: Boolean) {
         if(running(server.id)) return
         val copy = DeployServer(JSONObject(server.json.toString()))
-        if(copy["manualPorts"]!="true") { copy["peerPort"]="46000"; copy["adminPort"]="56002"; copy["sshPort"]="22" }
+        // Automatic ports: free of the other services saved for this VPS; removal works on the installed ones.
+        if(copy["manualPorts"]!="true") {
+            copy["sshPort"]="22"
+            if(!uninstall) DeployPorts.chooseAuto(copy,runCatching { DeployStore.all() }.getOrDefault(emptyList()))
+            else { if(copy["peerPort"].isBlank()) copy["peerPort"]="46000"; if(copy["adminPort"].isBlank()) copy["adminPort"]="56002" }
+        }
         val run = Run(server.id)
         runs[server.id] = run
         titles.update { it+(server.id to server["name"].ifBlank { server["host"] }) }
@@ -83,7 +88,8 @@ object MrttDeploy {
                 run.session?.disconnect(); runCatching { run.socket?.close() }
                 // A new run for this server may already be going: it owns the state now.
                 if(runs.remove(run.id,run)) {
-                    change(run.id) { it.copy(running=false,stopping=false) }
+                    val stored = DeployPorts.storedKeys.associateWith { copy[it] }
+                    change(run.id) { it.copy(running=false,stopping=false,stored=stored) }
                     titles.update { it-run.id }
                 }
             }
@@ -179,7 +185,6 @@ object MrttDeploy {
             if(!uninstall) {
                 upload["mrtt-server"] = bundle["mrtt-server-linux-$arch"]
                 upload["mrtt-admin.token"] = server["adminToken"].toByteArray()
-                upload["mrtt-main.password"] = server["password"].toByteArray()
                 if(server["mdttDomain"].isNotEmpty()) upload["mdtt-server"] = bundle["mdtt-server-linux-$arch"]
             }
             val sftp = ssh.openChannel("sftp") as ChannelSftp
@@ -208,9 +213,11 @@ object MrttDeploy {
             val key = MrttBundle.dnsKey(result.second).takeIf { server["mdttDomain"].isNotEmpty() }.orEmpty()
             if(key.isEmpty()) MrttBundle.dnsError(result.second)?.let { log(run.id,"MDTT не установлен: $it") }
             server["adminPin"] = pin; server["mdttKey"] = key; server["installed"] = "true"
-            val link = MrttAdmin.link(server,server["password"],server["name"],pin,key,"")
-            server.recordInstallation(link); DeployStore.save(server)
-            change(run.id) { it.copy(config=link) }
+            // MRTT 2.1+ has no owner password: as in the original app the deploy gives the server's API,
+            // and configs are made on the server, each with a password the server generates.
+            log(run.id,"Сервер установлен. Создайте конфиг в управлении сервером: пароль выдаёт сервер.")
+            server.recordInstallation(""); DeployStore.save(server)
+            change(run.id) { it.copy(config="",installedWithoutLink=true) }
             step(run.id,100,"Установка завершена")
         } finally {
             runCatching { exec(run,ssh,server,"rm -rf ${DeployProtocol.quote(dir)}",30_000L) }

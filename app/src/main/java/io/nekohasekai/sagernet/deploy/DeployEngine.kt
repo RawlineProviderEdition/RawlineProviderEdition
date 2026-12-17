@@ -1,5 +1,6 @@
 package app.rawline.mobile.deploy
 
+import app.rawline.mobile.bg.carrier.AccountLab
 import app.rawline.mobile.bg.carrier.NativeHashPolicy
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.group.DeviceDetails
@@ -17,7 +18,11 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
-data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null)
+data class DeployState(val serverId: String = "",val running: Boolean = false,val percent: Int = 0,val step: String = "",val logs: String = "",val config: String = "",val trust: String = "",val installerProgress: Boolean = false,val configCleared: Boolean = false,
+    /** MRTT 2.1+: installed, and there is no link (configs are made on the server). */
+    val installedWithoutLink: Boolean = false,val stopping: Boolean = false,val question: DeployQuestion? = null,
+    /** What the operation stored in the server (ports it chose, pinned keys): the open editor takes them, so its Save keeps them. */
+    val stored: Map<String,String> = emptyMap())
 
 /** A choice the running operation needs from the user; the answer is an option index or -1. */
 data class DeployQuestion(val title: String,val message: String,val options: List<String>)
@@ -43,18 +48,45 @@ object DeployEngine {
         job?.cancel();trustReply?.complete(false);questionReply?.complete(-1);download?.cancel()
         scope.launch { session?.disconnect();runCatching { socket?.close() } }
     }
+    /** "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
+     *  Applied when the server is saved and when it is installed (the tunnel port may have moved). */
+    fun applyProfileLogin(server: DeployServer) {
+        if(server.kind !in listOf("qwdtt","csqtt","wdttplus","freeturn") || server["host"].isBlank()) return
+        runCatching {
+            val host=server["host"].trim(); val port=server.port("peerPort")
+            // A port another saved server of this kind has on this VPS is that server's: a new server still on the
+            // default port (its install moves it) must not change that server's choice.
+            if(runCatching { DeployStore.all() }.getOrDefault(emptyList()).any { it.id != server.id && it.kind == server.kind &&
+                    it["host"].trim().equals(host, true) && runCatching { it.port("peerPort") }.getOrNull() == port }) return
+            if(server["profileLogin"]=="teams") AccountLab.setProfileAccount(server.kind,host,port,"teams")
+            else if(AccountLab.profileAccount(server.kind,host,port)=="teams") AccountLab.clearProfileAccount(server.kind,host,port)
+        }
+    }
     /** [removeData] chooses WDTT Plus's full removal over keeping /etc/wdtt; other protocols ignore it. */
     fun start(server: DeployServer, uninstall: Boolean, removeData: Boolean = false) {
         if(state.value.running) return
         rolledBack = false
         val copy = DeployServer(JSONObject(server.json.toString()))
-        if(copy["manualPorts"] != "true") {
-            copy["peerPort"]=if(copy.kind=="csqtt") "46000" else "56000";copy["localPort"]="9000"
-            copy["wgPort"]=if(copy.kind=="freeturn") "51820" else "56001";copy["directPort"]="56002";copy["rawPort"]="56003";copy["adminPort"]="56002";copy["webPort"]="46002"
-        }
+        val saved = runCatching { DeployStore.all() }.getOrDefault(emptyList())
+        val formerPeer = runCatching { copy.port("peerPort") }.getOrDefault(0)
+        // Removal works on the ports the service was installed with.
+        if(!uninstall && copy["manualPorts"] != "true" && copy.kind != "olcrtc") DeployPorts.chooseAuto(copy,saved)
         state.value = DeployState(server.id,true,0,"Подключение",config=server["config"])
         job = scope.launch {
-            try { run(copy,uninstall,removeData) }
+            try {
+                run(copy,uninstall,removeData)
+                // "Вход в профилях", once the service is on the VPS with its ports: VK Teams for every profile of
+                // this server, or each profile's own choice. A moved tunnel takes the server's VK Teams with it; the
+                // old port goes back to the server of this kind that has it on this VPS (Save wrote this one's there).
+                if(!uninstall) {
+                    val peer = runCatching { copy.port("peerPort") }.getOrDefault(0)
+                    val owner = saved.firstOrNull { it.id != copy.id && it.kind == copy.kind &&
+                            it["host"].trim().equals(copy["host"].trim(), true) && runCatching { it.port("peerPort") }.getOrNull() == formerPeer }
+                    if(peer != formerPeer && formerPeer > 0 && owner?.get("profileLogin") != "teams")
+                        runCatching { if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)=="teams") AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer) }
+                    applyProfileLogin(copy)
+                }
+            }
             catch(e: Exception) {
                 // Breaking off a blocking call surfaces as its own error; after Stop it is the stop, not a failure.
                 if(e is CancellationException || state.value.stopping) {
@@ -64,7 +96,11 @@ object DeployEngine {
                 } else { log("Ошибка: "+redact(copy,e.message ?: e.javaClass.simpleName));update(state.value.percent,"Ошибка установки или SSH") }
                 if(e is CancellationException) throw e
             }
-            finally { session?.disconnect();session = null;runCatching { socket?.close() };socket = null;download = null;state.update { it.copy(running=false,stopping=false,trust="",question=null) } }
+            finally {
+                session?.disconnect();session = null;runCatching { socket?.close() };socket = null;download = null
+                val stored = DeployPorts.storedKeys.associateWith { copy[it] }
+                state.update { it.copy(running=false,stopping=false,trust="",question=null,stored=stored) }
+            }
         }
     }
     // Stop writes from the UI thread while the job logs, so these changes are atomic.
@@ -480,8 +516,14 @@ object DeployEngine {
     private suspend fun runOlcRtc(ssh: Session, server: DeployServer, uninstall: Boolean) {
         val script = app.assets.open("olcrtc_install.sh").bufferedReader().use { it.readText() }.replace("\r\n", "\n")
         val action = if (uninstall) "remove" else "install"
-        val room = server["olcRoom"].trim()
-        val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}"
+        val room = server["olcRoom"].trim().let { if (server["olcService"] == "vkteams" && it.isNotEmpty()) DeployServer.teamsRoom(it) else it }
+        // Jitsi: a room the user gives. VK Teams: the server makes its own guest call; the provider is Rawline's
+        // olcRTC patch, which the installer builds in (carriers/olcrtc/patch, copied into the assets).
+        val teams = server["olcService"] == "vkteams"
+        fun asset(name: String) = android.util.Base64.encodeToString(app.assets.open("olcrtc/$name").use { it.readBytes() }
+            .toString(Charsets.UTF_8).replace("\r\n", "\n").toByteArray(), android.util.Base64.NO_WRAP)
+        val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}" +
+            if (teams) " vkteams ${asset("vkteams.go.txt")} ${asset("vkteams_engine.go.txt")}" else ""
         update(20, "olcRTC: подготовка сервиса на VPS")
         val (status, output) = exec(ssh, server, root(command), 20 * 60_000L, quiet = true)
         check(status == 0) { "Установка или удаление olcRTC завершилось с кодом $status" }
@@ -491,7 +533,9 @@ object DeployEngine {
         } else {
             val key = Regex("(?m)^OLCRTC_KEY=([a-f0-9]{64})\\r?$").find(output)?.groupValues?.get(1)
                 ?: error("Установщик olcRTC не вернул ключ подключения")
-            val link = "olcrtc://jitsi?datachannel@$room#$key$${android.net.Uri.encode(server["name"])}"
+            val joined = Regex("(?m)^OLCRTC_ROOM=(https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[a-zA-Z0-9._/-]+)\\r?$").find(output)?.groupValues?.get(1) ?: room
+            check(joined.isNotEmpty()) { "Установщик olcRTC не вернул звонок VK Teams" }
+            val link = (if (teams) "olcrtc://vkteams?vp8channel@" else "olcrtc://jitsi?datachannel@") + "$joined#$key$${android.net.Uri.encode(server["name"])}"
             server.recordInstallation(link)
             state.update { it.copy(config = link) }
         }

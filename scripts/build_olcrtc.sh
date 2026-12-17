@@ -11,6 +11,8 @@ git -C "$SOURCE" checkout -q --detach FETCH_HEAD
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$OLC"
 mkdir "$SOURCE/cmd/rawline-olcrtc"
 cp carriers/olcrtc/*.go "$SOURCE/cmd/rawline-olcrtc/"
+# VK Teams guest calls as the "vkteams" provider (carriers/olcrtc/patch/hook.py).
+python3 carriers/olcrtc/patch/hook.py "$SOURCE"
 (cd "$SOURCE"; OLCRTC_TEST_ALLOW_PRIVATE_TARGETS=1 go test -tags olcrtc_testhooks -count=1 ./cmd/rawline-olcrtc)
 
 TOOLS="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"

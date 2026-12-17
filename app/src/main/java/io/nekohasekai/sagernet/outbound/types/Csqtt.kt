@@ -14,7 +14,7 @@ class Csqtt:Qwdtt() {
     var clientIds = "8202606,6287487"
     /** The client the server speaks: "2.5.0" (2.5.0 and newer) or "2.1.9", the original device-bound protocol. */
     var version = "2.5.0"
-    init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified" }
+    init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified";preferTeams=defaultTeams("csqtt") }
     override fun displayType()=(if(version=="2.1.9") "CSQTT 2.1.9 (" else if(version=="2.5.3") "CSQTTR 2.5.3 (" else "CSQTT (")+turnTransport.uppercase()+")"
     override fun parseFromJson(source:JsonObject):Boolean {
         val obj=app.rawline.mobile.outbound.RelayImportDefaults.apply("csqtt",source)
@@ -101,8 +101,8 @@ class Csqtt:Qwdtt() {
     override fun privateConfig(port:Int,udpPort:Int,credentials:CarrierBridgeCredentials):JsonObject {
         require(server.isNotBlank() && serverPort in 1..65535)
         require(password.isNotEmpty() && (password+deviceId).none { it=='|' || it=='\n' || it=='\r' })
-        require(hashSource in listOf("auto","auto_js") || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
-        require(deviceId.isNotEmpty() && (hashSource in listOf("auto","auto_js") || hashes.size in 1..6) && hashes.distinct().size==hashes.size)
+        require(teams || hashSource in listOf("auto","auto_js") || hashes.isNotEmpty()) { "Добавьте хеши VK в профиль или выберите автоматический источник" }
+        require(deviceId.isNotEmpty() && (teams || hashSource in listOf("auto","auto_js") || hashes.size in 1..6) && hashes.distinct().size==hashes.size)
         require(hashes.all { h -> h.length>=16 && h.none { it==',' || it=='|' || it.isWhitespace() } })
         require(workers == normalizeWorkers(workers) && obfs in listOf("audio","video","unified"))
         // The editor validates before the linked account supplies its launch-only token.
@@ -114,9 +114,17 @@ class Csqtt:Qwdtt() {
             it["backend"]="csqtt";it["peer"]=Hosts.displayAddress(server,serverPort)
             it["listen"]=Hosts.displayAddress("127.0.0.1",udpPort);it["socks"]=Hosts.displayAddress("127.0.0.1",port)
             it["socks_user"]=credentials.username;it["socks_pass"]=credentials.password
+            if(teams) {
+                // As on the desktop: the transport takes TURN from the bridge (csqtt_turn_account.py); its one "hash"
+                // only names the call set.
+                it["hashes"]=JsonArray.of(TEAMS_HASH);it["hash_source"]="manual";it["vk_anon_path"]="vkcalls"
+                it.remove("vk_access_token");it.remove("prefer_teams")
+                it["turn_account"]=jsonObjectOf("provider" to "teams")
+            }
         }
     }
     companion object {
+        const val TEAMS_HASH = "rawlinevkteamsguest"
         private val generation=java.util.concurrent.atomic.AtomicLong()
         fun normalizeWorkers(requested: Int) = if(requested <= 5) 5 else maxOf(5, requested.coerceIn(5,100)/10*10)
     }

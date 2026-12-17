@@ -21,9 +21,9 @@ import java.util.zip.GZIPInputStream
 
 /** MRTT's own server release: deploy.sh, the server and MDTT for each architecture. */
 object MrttBundle {
-    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v2.5.2/mrtt_server-v2.5.2.tar.gz"
-    const val SHA256 = "053fa085a1db5c3f71461c20940600ce1d3296e8f39959330b7cd37126c4faca"
-    private const val DIR = "mrtt-server-v2.5.2/"
+    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v2.6/mrtt_server-v2.6.tar.gz"
+    const val SHA256 = "2dce5185a56729802e9f3c5051f8b8ed253921e79655ee97f28245e6a0d23599"
+    private const val DIR = "mrtt-server-v2.6/"
     @Synchronized fun load(vararg names: String): Map<String,ByteArray> {
         val cached = File(app.cacheDir,"mrtt-server-$SHA256.tar.gz")
         fun digest(file: File): String {
@@ -74,10 +74,18 @@ object MrttBundle {
         "armv7l","armv7","armhf" -> "armv7"
         else -> error("Архитектура VPS ${machine.trim()} пока не поддерживается. Поддерживаются: x86_64, aarch64, armv7l")
     }
-    /** The installer's die() prints "[✗] reason"; the last one is why it stopped. */
-    fun failure(output: String): String =
-        output.lineSequence().mapNotNull { it.substringAfter("[✗]","").trim().takeIf(String::isNotEmpty) }.lastOrNull()?.take(360)
+    /**
+     * Why the installer stopped: die() prints "MRTT_DEPLOY_ERROR|reason" (2.6) after "[✗] reason"; 2.6 then cleans a
+     * failed first install and logs its own "[✗]" when that fails, so the die line wins over the last "[✗]".
+     */
+    fun failure(output: String): String {
+        val lines = output.lineSequence().map(String::trim).toList()
+        val reason = (lines.lastOrNull { it.startsWith("MRTT_DEPLOY_ERROR|") }?.substringAfter('|')?.trim()?.takeIf(String::isNotEmpty)
+            ?: lines.mapNotNull { it.substringAfter("[✗]","").trim().takeIf(String::isNotEmpty) }.lastOrNull())?.take(360)
             ?: "Установщик не подтвердил запуск MRTT"
+        return if (lines.any { it == "MRTT_DEPLOY_CLEANUP_FAILED" })
+            "$reason. Частичную установку убрать не удалось: проверьте службы mrtt и mdtt на VPS" else reason
+    }
     private val PIN = Regex("(?m)^MRTT_ADMIN_PIN\\|(sha256/[A-Za-z0-9+/=]{44})\\s*$")
     private val KEY = Regex("(?m)^MRTT_DNS_KEY\\|([0-9a-f]{32})\\s*$")
     private val DNS_ERROR = Regex("(?m)^MRTT_DNS_ERROR\\|(.*)$")
@@ -89,7 +97,7 @@ object MrttBundle {
 class MrttApiException(message: String): IOException(message)
 
 /**
- * An MRTT 2.5.2 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
+ * An MRTT 2.6 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
  * accounts and their bindings to configs over SSH, as ProviderSharing.kt of the app and the desktop's mrttAdmin keep them.
  */
 class MrttAdmin(private val server: DeployServer) {

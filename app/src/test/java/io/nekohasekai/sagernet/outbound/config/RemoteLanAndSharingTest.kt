@@ -44,6 +44,8 @@ class RemoteLanAndSharingTest {
             // WireGuard follows the one Block QUIC switch like every other proxy.
             assertEquals(block, rules.any { it.string("action")=="reject" && it.int("port")==443 })
             assertEquals(1376,root.array("endpoints").filterIsInstance<JsonObject>().first { it.string("tag")=="proxy" }.int("mtu"))
+            // The TUN interface takes the WireGuard MTU (1500 by default), as the WireGuard apps set it.
+            assertEquals(1376,root.array("inbounds").filterIsInstance<JsonObject>().first { it.string("type")=="tun" }.int("mtu"))
         }
     }
 
@@ -302,8 +304,11 @@ class RemoteLanAndSharingTest {
         assertTrue(TransportIpPolicy.ipv4Only(Qwdtt(),ProfileProvider { null }))
         assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.Csqtt(),ProfileProvider { null }))
         assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { null }))
-        // Every native bridge dials IPv4, as on the desktop, and a group's front or landing bridge carries all traffic.
-        assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.OlcRtc(),ProfileProvider { null }))
+        // The VK relays are IPv4-only, and a group's front or landing relay carries all traffic. DNS tunnels and olcRTC
+        // let their server dial IPv6 (1.2.5 broke a DNSTT whose server reaches YouTube only over IPv6).
+        assertFalse(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.OlcRtc(),ProfileProvider { null }))
+        assertFalse(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.DnsTunnel(),ProfileProvider { null }))
+        assertTrue(TransportIpPolicy.ipv4Only(app.rawline.mobile.outbound.types.WdttPlus(),ProfileProvider { null }))
         assertTrue(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { if(it==7L) Qwdtt() else null },-1L,7L))
         assertFalse(TransportIpPolicy.ipv4Only(Socks(),ProfileProvider { Socks() },-1L,7L))
         val effective=TransportIpPolicy.settings(original)

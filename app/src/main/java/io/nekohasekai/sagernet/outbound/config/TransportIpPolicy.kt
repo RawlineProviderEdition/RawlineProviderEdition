@@ -4,15 +4,18 @@ import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.Outbound
 
 /**
- * Native transport bridges (qWDTT, CSQTT, olcRTC, DNS tunnels...) dial IPv4 only, as the desktop marks every native
- * transport (generate.cpp ipv4TransportTags). The group's front and landing proxies carry all of the traffic too.
- * Never change saved global settings.
+ * The VK relay bridges (qWDTT, WDTT Plus, CSQTT, MRTT, FreeTurn) carry an IPv4-only netstack, so their tunnel and DNS
+ * stay IPv4; the group's front and landing proxies carry all of the traffic too. DNS tunnels, olcRTC and the other
+ * SOCKS bridges let their server dial the target, IPv6 included: 1.2.5 made them IPv4-only as well, and a DNSTT whose
+ * server reaches YouTube only over IPv6 stopped loading it. Never change saved global settings.
  */
 object TransportIpPolicy {
+    private val RELAYS = setOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn")
+
     private fun native(outbound: Outbound?, profiles: ProfileProvider): Boolean = when {
         outbound == null -> false
-        outbound is app.rawline.mobile.bg.carrier.NativeCarrier -> true
-        outbound.type == "chain" -> TypeAccess.chainHops(outbound).any { profiles.get(it) is app.rawline.mobile.bg.carrier.NativeCarrier }
+        outbound.type in RELAYS -> true
+        outbound.type == "chain" -> TypeAccess.chainHops(outbound).any { profiles.get(it)?.type in RELAYS }
         else -> false
     }
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// runTurnAccountServer is the phone's stand-in for the desktop bridge that runs WDTT Plus: Android starts the
-// WDTT Plus client itself, so this helper serves it the bound account's TURN on loopback until STOP or stdin closes.
+// runTurnAccountServer serves a bound account's TURN, or VK Teams', on loopback until STOP or stdin closes:
+// to WDTT Plus and CSQTT on Android, which starts those clients itself, and to FreeTurn on both (freeturn/teams.go).
 func runTurnAccountServer(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

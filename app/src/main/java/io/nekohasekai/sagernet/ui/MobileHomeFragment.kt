@@ -1694,6 +1694,11 @@ class MobileHomeFragment : ToolbarFragment() {
             app.rawline.mobile.bg.carrier.NativeConnectionStage.CAPTCHA -> R.string.qmobile_vk_captcha
             app.rawline.mobile.bg.carrier.NativeConnectionStage.WAITING_VK -> R.string.qmobile_vk_waiting
             app.rawline.mobile.bg.carrier.NativeConnectionStage.RECONNECTING -> R.string.qmobile_reconnecting
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.TURN_CREDENTIALS -> R.string.native_turn_credentials
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.SMART_CAPTCHA -> R.string.native_smart_captcha
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.TURN -> R.string.native_turn
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.HANDSHAKE -> R.string.native_handshake
+            app.rawline.mobile.bg.carrier.NativeConnectionStage.WORKERS -> R.string.native_workers
             app.rawline.mobile.bg.carrier.NativeConnectionStage.PREPARING, app.rawline.mobile.bg.carrier.NativeConnectionStage.CONNECTING -> R.string.qmobile_connecting
             else -> if(testing || currentTestArmed) R.string.qmobile_ping_checking else if(state.connected) R.string.qmobile_connected else R.string.qmobile_connecting
         }) else ""

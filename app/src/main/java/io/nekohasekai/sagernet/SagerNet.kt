@@ -58,6 +58,8 @@ class SagerNet : Application(),
         super.onCreate()
 
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler)
+        // Android 7.0 lacks ISRG Root X1: Go code (core and helpers) gets it before its first TLS handshake.
+        app.rawline.mobile.bg.carrier.NativeRoots.install(this)
 
         if (isMainProcess || isBgProcess) {
             runOnDefaultDispatcher {

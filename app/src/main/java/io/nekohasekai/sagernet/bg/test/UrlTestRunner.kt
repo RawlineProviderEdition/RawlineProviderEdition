@@ -34,11 +34,11 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         // qWDTT and CSQTT both ask VK for credentials: one budget for the two, so a sweep stays below VK's limits.
         val (vk,native)=all.partition { it.type in listOf("qwdtt","csqtt","mrtt","wdttplus","freeturn") }
         launch {
-            // Plain outbounds share the wide lane; a heavy probe among them still takes one of the three regular lanes.
-            val lanes = lightParallelProbes()
-            runIndependentProbes(regular, session.options.concurrency.takeIf { it > 0 }?.coerceAtMost(lanes) ?: lanes, { session.cancelled }) { profile ->
-                super.run(listOf(profile))
-            }
+            // As in Throne and on the desktop: plain outbounds go to the core in batches of one box each, and the core
+            // runs test_concurrent of them at once. One box per profile, at most 16 at a time, ignored the setting and
+            // made a subscription of a few thousand servers take many minutes. A box that cannot start is split in
+            // halves down to the profile at fault (LatencySweep.runBuild).
+            super.run(regular)
         }
         launch {
             runIndependentProbes(vk,MAX_PARALLEL_PROBES,{ session.cancelled },{ (it.outbound as? Qwdtt)?.probeSessionKey() },{ (it.outbound as? Qwdtt)?.vkCallKey() }) { profile ->
@@ -53,6 +53,9 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     }
 
     private val relayTimeoutMs = DataStore.relayTestTimeoutMs.toLong()
+
+    /** A batch is at least as wide as the user's concurrency, so a setting of 300 runs 300 profiles at once. */
+    override val batchSize: Int get() = session.options.concurrency.coerceIn(TEST_BATCH_SIZE, MAX_TEST_CONCURRENCY)
 
     private suspend fun runRelay(profile: ProxyEntity) {
         // Every carrier has its own startup deadline (CarrierPool's, with account and VK negotiation), and measure()

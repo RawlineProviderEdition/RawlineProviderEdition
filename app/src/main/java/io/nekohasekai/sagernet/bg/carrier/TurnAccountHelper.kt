@@ -47,7 +47,8 @@ class TurnAccountHelper private constructor(
             val executable = File(nativeDirectory, "libqwdtt.so")
             check(executable.canExecute()) { "Transport client is not installed" }
             val process = ProcessBuilder(executable.absolutePath, "-turn-account-config", config.absolutePath)
-                .directory(nativeDirectory).redirectErrorStream(true).start()
+                .directory(nativeDirectory).redirectErrorStream(true)
+                .apply { if (app.rawline.mobile.SagerNet.hasApplication) NativeRoots.apply(app.rawline.mobile.SagerNet.application, environment()) }.start()
             // The address, or why there will be none: the helper exited, failed or asks for a check nobody here can show.
             val outcome = LinkedBlockingQueue<Result<Pair<String, String>>>()
             // Once announced, the helper is still read to its end: a later failure is kept for the watchdog.

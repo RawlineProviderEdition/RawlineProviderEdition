@@ -90,4 +90,13 @@ class NativeTransportHealthTest {
         health.accept("[STREAM 2] [КАПЧА] AUTO: автоцепочка не прошла, открыт ручной WebView")
         assertTrue(health.transientFailure)
     }
+    @Test fun mrttStepsFollowTheOriginalPipeline() {
+        val health=NativeTransportHealth { 0L }
+        assertEquals(NativeConnectionStage.TURN,originalStage(CarrierKind.MRTT,health.accept("[VK] Креды OK")))
+        assertEquals(NativeConnectionStage.HANDSHAKE,originalStage(CarrierKind.MRTT,health.accept("Relay: 1.2.3.4:3478")))
+        assertEquals(NativeConnectionStage.WORKERS,originalStage(CarrierKind.CSQTT,health.accept("[DTLS] Соединение установлено")))
+        assertEquals(NativeConnectionStage.SMART_CAPTCHA,originalStage(CarrierKind.CSQTT,NativeConnectionStage.CAPTCHA))
+        assertEquals(NativeConnectionStage.CONNECTING,originalStage(CarrierKind.QWDTT,NativeConnectionStage.HANDSHAKE))
+        assertEquals(NativeConnectionStage.CAPTCHA,originalStage(CarrierKind.QWDTT,NativeConnectionStage.CAPTCHA))
+    }
 }

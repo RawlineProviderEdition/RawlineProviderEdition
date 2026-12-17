@@ -39,6 +39,10 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     @JvmField var manualCaptcha = false
     /** The lab account's VK token: set on a launch-only copy, never stored, exported or shared. */
     @JvmField var vkToken = ""
+    /** VK Teams instead of the account: the bundled qwdtt helper's guest calls (carriers/freeturn/teams.go). */
+    @JvmField var preferTeams = false
+    /** Set on a launch-only copy when VK Teams is the profile's TURN source. */
+    @JvmField var teams = false
     @JvmField var turnHost = ""
     @JvmField var wgConfig = ""
     @JvmField var kcp: JsonObject? = null
@@ -96,6 +100,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         // "1.1.1.1, 8.8.8.8" is the same list as the PC writes it: spaces around commas are dropped, not refused.
         dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
+        preferTeams = obj.bool("prefer_teams")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()
         kcp = if (obj.contains("kcp")) obj.obj("kcp") else null
@@ -126,9 +131,10 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         "tunnel_mode" to tunnelMode, "bond" to bond, "obf_profile" to obfProfile, "obf_key" to obfKey, "obf_timing" to obfTiming, "client_id" to clientId,
         "dns_mode" to dnsMode, "dns_servers" to dnsServers, "manual_captcha" to manualCaptcha, "turn_host" to turnHost, "wg_config" to wgConfig).also { obj ->
         kcp?.let { obj["kcp"] = it }
+        if (preferTeams) obj["prefer_teams"] = true
     }
 
-    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id") }
+    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams") }
 
     override fun exportToLink(): String {
         val obj = jsonObjectOf("v" to 1, "provider" to provider, "peer" to Hosts.displayAddress(server, serverPort), "transport" to relayTransport, "mode" to tunnelMode)
@@ -152,16 +158,17 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** config.ClientJSON of the core: its decoder refuses unknown fields, so only these reach it. */
     override fun privateConfig(port: Int, udpPort: Int, credentials: CarrierBridgeCredentials): JsonObject {
         require(isValid()) { "Проверьте параметры профиля FreeTurn" }
-        require(provider == "direct" || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
+        require(provider == "direct" || teams || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
         // FreeTurn 5 joins calls only from a signed-in account: the profile's lab account, by default the first VK.
-        require(provider == "direct" || vkToken.isNotEmpty()) { "FreeTurn: привяжите аккаунт VK в лаборатории аккаунтов" }
+        // VK Teams needs none: the helper's guest calls give the TURN.
+        require(provider == "direct" || teams || vkToken.isNotEmpty()) { "FreeTurn: привяжите аккаунт VK в лаборатории аккаунтов" }
         require(wgConfig.isEmpty() || wgConfig.contains("[Interface]", true)) { "Проверьте конфигурацию WireGuard или AmneziaWG" }
         val tcp = tunnelMode == "tcp"
         val tunnel = !tcp && wgConfig.isNotEmpty()
         val core = jsonObjectOf("peer" to Hosts.displayAddress(server, serverPort), "clientId" to clientId, "subUrl" to "", "provider" to provider, "routes" to false,
             "turn" to jsonObjectOf("n" to if (provider == "direct") 1 else threads.takeIf { it > 0 } ?: DEFAULT_THREADS, "transport" to relayTransport, "host" to turnHost, "port" to ""),
             "proxy" to jsonObjectOf("mode" to tunnelMode, "listen" to Hosts.displayAddress("127.0.0.1", udpPort)).also { if (tcp && bond) it["bond"] = true },
-            "vk" to jsonObjectOf("links" to JsonArray.of(*linkList().ifEmpty { listOf("") }.toTypedArray()), "streamsPerCred" to (streamsPerCred.takeIf { it > 0 } ?: DEFAULT_THREADS),
+            "vk" to jsonObjectOf("links" to JsonArray.of(*linkList().ifEmpty { listOf(if (teams) CALL_LINK + "vkteams" else "") }.toTypedArray()), "streamsPerCred" to (streamsPerCred.takeIf { it > 0 } ?: DEFAULT_THREADS),
                 "platform" to "mobile"),
             "obf" to jsonObjectOf("profile" to obfProfile, "key" to if (obfProfile == "none") "" else obfKey, "timingMs" to if (obfProfile == "none") 0 else obfTiming),
             "dns" to jsonObjectOf("mode" to dnsMode, "servers" to JsonArray.of(*dnsServers.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray())),
@@ -170,7 +177,9 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         if (tcp) kcp?.let { core["kcp"] = it }
         val state = java.io.File(app.rawline.mobile.ktx.app.noBackupFilesDir, "freeturn")
         return jsonObjectOf("core" to core, "state_dir" to state.absolutePath, "socks" to Hosts.displayAddress("127.0.0.1", port),
-            "socks_user" to credentials.username, "socks_pass" to credentials.password, "vk_token" to if (provider == "direct") "" else vkToken)
+            "socks_user" to credentials.username, "socks_pass" to credentials.password, "vk_token" to if (provider == "direct" || teams) "" else vkToken).also {
+                if (teams && provider != "direct") it["teams"] = true
+            }
     }
 
     companion object {

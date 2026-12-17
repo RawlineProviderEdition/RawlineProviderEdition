@@ -25,6 +25,9 @@ private val MASTERDNS_FIELDS=listOf("RESOLVER_BALANCING_STRATEGY","PACKET_DUPLIC
     "UPLOAD_COMPRESSION_TYPE","DOWNLOAD_COMPRESSION_TYPE","BASE_ENCODE_DATA","MIN_UPLOAD_MTU","MAX_UPLOAD_MTU","MIN_DOWNLOAD_MTU","MAX_DOWNLOAD_MTU")
 
 /** Typed controls edit the exported document, preserving unrecognized members. */
+/** The protocols whose TURN can come from guest VK Teams calls instead of an account (MRTT picks it as its provider). */
+private val TEAMS_TYPES = listOf("qwdtt","wdttplus","csqtt","freeturn")
+
 class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
     override fun createEntity(): Outbound = OutboundFactory.newByType(intent.getStringExtra("qmobileProfileType") ?: proxyEntity?.type ?: "qwdtt")
     private fun cache(path: String) = "native.$path"
@@ -297,7 +300,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> { result.remove("doc_urls");result.remove("max_token");result.remove("max_uid") }
             }
         }
-        if (type in listOf("qwdtt","wdttplus") && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
+        if (type in TEAMS_TYPES && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
         val candidate = OutboundFactory.newByType(type)
         // A profile may be saved without hashes and get them later; the launch asks for them.
         val checked = if(type in listOf("qwdtt","csqtt","mrtt","wdttplus") && result.array("hashes").isEmpty()) result.copy().also { it["hashes"]=JsonArray.of("0".repeat(16)) } else result
@@ -372,7 +375,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "use_server" to "Аккаунт сервера", "mtu" to "MTU")
         val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
-            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","mtslink","dion","salutejazz","max","ktalk"),
+            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","vkteams","mtslink","dion","salutejazz","max","ktalk"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
             "turn_tcp" to listOf("false","true"), "video-codec" to listOf("qrcode","tile"),
             "video-qr-recovery" to listOf("low","medium","high","highest"),
@@ -387,7 +390,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val captions=mutableMapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.rawline.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf("Вручную","Созданные в клиенте"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","MTS Link","DION","SaluteJazz","MAX","Kontur Talk"),"obfs" to listOf("Аудио","Видео"),
+            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","VK Teams","MTS Link","DION","SaluteJazz","MAX","Kontur Talk"),"obfs" to listOf("Аудио","Видео"),
             "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTT 2.1.9"),
             "tunnel_mode" to listOf("UDP: встроенный WireGuard","TCP: первое звено цепочки"),"relay_transport" to listOf("TCP/TLS","UDP"),
             "dns_mode" to listOf("Автоматически","UDP/53","DNS-over-HTTPS"))
@@ -442,8 +445,16 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         fun cachedPort()=DataStore.profileCacheStore.getString(cache("server_port"))?.toIntOrNull() ?: 0
         // An unsaved choice in the draft (the screen was recreated) wins over the stored one.
         val draftChoice=DataStore.profileCacheStore.getString(cache("account_choice"))?.takeIf { it.startsWith("slot:") }?.removePrefix("slot:")
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
-            if(accountType in listOf("qwdtt","wdttplus") && (editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true) "teams" else "")
+        // A CSQTT profile with its own VK token or call hashes uses them unless a choice was made for this very
+        // profile, as CarrierPlan and the desktop editor read it: a server-wide or import default does not show here
+        // (a Save would otherwise store it for the profile and drop its own access).
+        val csqttOwn=accountType=="csqtt" && DataStore.profileCacheStore.getString(cache("hash_source")).orEmpty().let { source ->
+            (source=="auto_js" && DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty().isNotBlank()) ||
+                (source=="manual" && DataStore.profileCacheStore.getString(cache("hashes")).orEmpty().isNotBlank()) }
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: if(csqttOwn)
+            lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
+            if(accountType in TEAMS_TYPES && ((editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true ||
+                    (editingOutbound as? app.rawline.mobile.outbound.types.Freeturn)?.preferTeams==true)) "teams" else "")
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
         fun accountProvider()=if(accountType=="mrtt" && DataStore.profileCacheStore.getString(cache("provider"))=="max") "max" else "vk"
         /** The picker's choices: the first bound account, each bound one, and the hashes where the type has them. */
@@ -466,7 +477,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val provider=accountProvider()
             val first="" to (csqttOwnAccess()?.let { "$it (по умолчанию)" } ?: "Первый аккаунт ${provider.uppercase()} (по умолчанию)")
             val bound=lab.accounts().filter { it.provider==provider }.map { it.id to it.name }
-            return listOf(first)+bound+if(accountType in listOf("qwdtt","wdttplus")) listOf("teams" to "VK Teams (без аккаунта)") else emptyList()
+            return listOf(first)+bound+if(accountType in TEAMS_TYPES) listOf("teams" to "VK Teams (без аккаунта)") else emptyList()
         }
         fun refreshAccountPick() {
             if(accountChoice==null) return
@@ -678,7 +689,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))
                     val transport = when {
                         text in listOf("salutejazz","max","ktalk") -> "datachannel"
-                        text in listOf("vkcalls","mtslink","dion") || (text=="telemost" && current in listOf("datachannel","seichannel")) ||
+                        text in listOf("vkcalls","vkteams","mtslink","dion") || (text=="telemost" && current in listOf("datachannel","seichannel")) ||
                             (text=="wbstream" && current=="datachannel") -> "vp8channel"
                         else -> null
                     }

@@ -83,9 +83,9 @@ func makeClient(c config) (client.Config, error) {
 		return client.Config{}, errors.New("invalid local session configuration")
 	}
 	switch c.Provider {
-	case "vkcalls", "mtslink", "dion":
+	case "vkcalls", "vkteams", "mtslink", "dion":
 		if c.Transport != "vp8channel" {
-			return client.Config{}, errors.New("VK Calls, MTS Link and DION require vp8channel")
+			return client.Config{}, errors.New("VK Calls, VK Teams, MTS Link and DION require vp8channel")
 		}
 	case "salutejazz", "max", "ktalk":
 		if c.Transport != "datachannel" {

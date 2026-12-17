@@ -1930,7 +1930,12 @@
     <string name="provider_routing_proxy_ips">Proxied IPs</string>
     <string name="provider_routing_block_sites">Blocked domains</string>
     <string name="provider_routing_block_ips">Blocked IPs</string>
-    <string name="mrtt_auth_max">MAX authorization…</string>
+    <string name="mrtt_auth_max">MAX: getting TURN…</string>
+    <string name="native_turn_credentials">Getting TURN credentials</string>
+    <string name="native_smart_captcha">Solving Smart Captcha</string>
+    <string name="native_turn">Connecting via TURN</string>
+    <string name="native_handshake">Handshake with the server</string>
+    <string name="native_workers">Activating workers</string>
     <string name="mrtt_bind_max">Requesting MAX binding via MDTT…</string>
     <string name="mrtt_bind_vk">Requesting VK binding via MDTT…</string>
     <string name="mrtt_auth_teams">Connecting to VK Teams…</string>

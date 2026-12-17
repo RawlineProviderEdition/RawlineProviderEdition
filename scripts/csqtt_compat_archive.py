@@ -13,7 +13,8 @@ BINARIES = {"libcsqtt_compat.so"}
 
 def input_hashes(root):
     names = ["scripts/build_csqtt_compat.sh", "scripts/prepare_csqtt_compat.py",
-             "scripts/prepare_private_csqtt.py", "scripts/csqtt_compat_archive.py"]
+             "scripts/prepare_private_csqtt.py", "scripts/csqtt_compat_archive.py",
+             "scripts/csqtt_turn_account.py"]
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
 
 

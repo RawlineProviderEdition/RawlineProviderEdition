@@ -38,7 +38,7 @@ class CarrierHashCheck : AutoCloseable {
         val child = ProcessBuilder(binary.absolutePath, "--validate-vk-hashes", "--vk", hashes.joinToString(",") { it.second },
             "--fingerprint", "firefox", "--client-ids", "8202606,6287487")
             .directory(context.cacheDir).redirectErrorStream(true)
-            .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir }
+            .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir; NativeRoots.apply(context, environment()) }
             .start()
         process = child
         if (stopped.get()) { close(); return }
@@ -84,7 +84,7 @@ class CarrierHashCheck : AutoCloseable {
             "-captcha-mode", captchaMode.takeIf { it in listOf("auto", "wv", "rjs") } ?: "auto",
             "-fingerprint", "firefox", "-client-ids", "6287487,8202606", "-vkcalls-preflight=true")
             .directory(state).redirectErrorStream(true)
-            .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir }
+            .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir; NativeRoots.apply(context, environment()) }
             .start()
         process = child
         if (stopped.get()) { close(); return }
@@ -140,6 +140,7 @@ class CarrierHashCheck : AutoCloseable {
             .apply {
                 environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
                 environment()["XDG_CACHE_HOME"] = File(context.cacheDir,"carriers").absolutePath
+                NativeRoots.apply(context, environment())
             }.start()
         process = child
         if (stopped.get()) { close(); return }

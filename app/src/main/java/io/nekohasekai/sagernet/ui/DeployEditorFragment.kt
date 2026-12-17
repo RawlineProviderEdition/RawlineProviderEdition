@@ -203,12 +203,13 @@ open class DeployEditorFragment : Fragment() {
         },LinearLayout.LayoutParams(-1,-2))
     }
     /** One setting of a few values, in the look of the sign-in choice above it. */
-    private fun choice(parent: LinearLayout,s: DeployServer,key: String,title: String,options: List<Pair<String,String>>) {
+    private fun choice(parent: LinearLayout,s: DeployServer,key: String,title: String,options: List<Pair<String,String>>,default: String?=null) {
         heading(parent,title)
         row(parent) { r ->
             for((value,label) in options) button(r,label,pair=true) { s[key]=value;refreshSaveAction();build() }.apply {
-                if(MobileStyle.new) glassButton(this,s[key]==value)
-                else { strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(if(s[key]==value) MobilePalette.accent(requireContext()) else MobilePalette.muted) }
+                val chosen=s[key]==value || (s[key].isEmpty() && value==default)
+                if(MobileStyle.new) glassButton(this,chosen)
+                else { strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(if(chosen) MobilePalette.accent(requireContext()) else MobilePalette.muted) }
             }
         }
     }
@@ -279,7 +280,7 @@ open class DeployEditorFragment : Fragment() {
                 val signature=snapshot.editSignature()
                 isEnabled=false
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val result=withContext(Dispatchers.IO) { runCatching { snapshot.validateAddress();DeployStore.save(snapshot) } }
+                    val result=withContext(Dispatchers.IO) { runCatching { snapshot.validateAddress();DeployStore.save(snapshot);DeployEngine.applyProfileLogin(snapshot) } }
                     if(host.server !== s) return@launch
                     saveAction?.isEnabled=true
                     result.onSuccess { Toast.makeText(context,"Сервер сохранён",Toast.LENGTH_SHORT).show();host.saved(signature) }
@@ -326,6 +327,9 @@ open class DeployEditorFragment : Fragment() {
             setOnCheckedChangeListener { _,checked -> s["auth"]=if(checked) "key" else "password";build() }
         })
         if(s.kind=="qwdtt") { field(access,s,"dns1","DNS 1");field(access,s,"dns2","DNS 2") }
+        // As on the desktop: where the profiles of this server take TURN.
+        if(s.kind in listOf("qwdtt","csqtt","wdttplus","freeturn"))
+            choice(access,s,"profileLogin","Вход в профилях",listOf("vk" to "Аккаунт VK","teams" to "VK Teams"),default="vk")
         if(s.kind=="freeturn") {
             choice(access,s,"ftBackend","VPN на сервере",listOf("new" to "Новый WireGuard","external" to "Уже установлен"))
             if(s["ftBackend"]=="external") {
@@ -337,7 +341,8 @@ open class DeployEditorFragment : Fragment() {
         }
         if (s.kind == "olcrtc") {
             field(access,s,"sshPort","Порт SSH",number=true)
-            field(access,s,"olcRoom","Ссылка на комнату Jitsi")
+            choice(access,s,"olcService","Сервис звонков",listOf("jitsi" to "Jitsi","vkteams" to "VK Teams"),default="jitsi")
+            field(access,s,"olcRoom",if(s["olcService"]=="vkteams") "Приглашение VK Teams (пусто: сервер создаст звонок)" else "Ссылка на комнату Jitsi")
         } else switch(access,s,"manualPorts","Ручное управление портами",true)
         if(s.kind=="mrtt") {
             if(s["manualPorts"]=="true") {
@@ -346,7 +351,6 @@ open class DeployEditorFragment : Fragment() {
                 field(access,s,"mrttRawPort","UDP-порт RAW (необязательно)",number=true)
                 heading(access,"Приложение подключается к API сервера через SSH.")
             }
-            field(access,s,"password","Пароль владельца")
             // MRTT 1.3 gives TURN through MDTT when the direct address is blocked; empty: no MDTT.
             field(access,s,"mdttDomain","Домен MDTT (необязательно)")
             heading(access,"Домен MDTT нужен для выдачи TURN аккаунтов сервера: его NS-запись должна указывать на этот сервер.")
@@ -369,7 +373,8 @@ open class DeployEditorFragment : Fragment() {
                     .setPositiveButton(android.R.string.ok,null).show()
             }
             heading(access,"Секретный путь и ссылка панели")
-            access.addView(ServerUi(requireContext()).linkRow("Адрес HTTPS-панели",s.panelUrl(),lines=3))
+            panelShown=s.panelUrl()
+            access.addView(ServerUi(requireContext()).linkRow("Адрес HTTPS-панели",panelShown,lines=3))
             button(access,"Открыть панель",R.drawable.baseline_public_24) {
                 startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(s.panelUrl())))
             }
@@ -411,6 +416,7 @@ open class DeployEditorFragment : Fragment() {
         }
     }
     private var shownLog=""
+    private var panelShown=""
     fun revealConsole() {
         (requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(scroll.windowToken,0)
         scroll.post { consoleCard?.let { scroll.smoothScrollTo(0,it.top) } }
@@ -419,7 +425,13 @@ open class DeployEditorFragment : Fragment() {
         val relevant=state.serverId==host.server?.id
         val s=host.server
         if(relevant && s!=null) {
+            if(!state.running) for((key,value) in state.stored) if(value.isNotEmpty()) s[key]=value
+            // The panel's address follows a port the install moved (the card was built with the old one).
+            if(s.kind=="csqtt" && panelShown.isNotEmpty() && runCatching { s.panelUrl() }.getOrDefault(panelShown)!=panelShown) {
+                panelShown=""; scroll.post { if(isAdded) build() }
+            }
             if(state.configCleared) s.recordUninstall()
+            else if(state.installedWithoutLink) s.recordInstallation("")
             else if(state.config.isNotBlank()) s["config"]=state.config
         }
         // Seen while this server's install runs and after it, until the screen is left.
