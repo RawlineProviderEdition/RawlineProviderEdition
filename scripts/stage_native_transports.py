@@ -5,8 +5,42 @@ import json
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
+
+# Verified signed provider-v1.2.6-ceae008 per-ABI APKs built from the exact pinned lockfile below.
+# Used only when upstream's v1.0.0 transport release returns HTTP 404 and the lockfile is unchanged.
+VERIFIED_FALLBACK_LOCK_SHA256 = '1b409b2aeb7ffd2ad5b74a907a8c263872557146fadb63f5d4b2b5dbb49bb086'
+VERIFIED_FALLBACK_APKS = {
+    'arm64-v8a': (
+        'https://github.com/RawlineProviderEdition/RawlineProviderEdition/releases/download/provider-v1.2.6-ceae008/RawlineProvider-1.2.6-arm64-v8a.apk',
+        'e72d373ea154e83a453545e69c322842d3431eb29ed4f8e867eeb23d64e036e4',
+    ),
+    'armeabi-v7a': (
+        'https://github.com/RawlineProviderEdition/RawlineProviderEdition/releases/download/provider-v1.2.6-ceae008/RawlineProvider-1.2.6-armeabi-v7a.apk',
+        '63a0dfdcb2e317a076267ea3b71c956b70dcb37b93dac76ee87ecebca8942d5f',
+    ),
+    'x86_64': (
+        'https://github.com/RawlineProviderEdition/RawlineProviderEdition/releases/download/provider-v1.2.6-ceae008/RawlineProvider-1.2.6-x86_64.apk',
+        '9dce0af8a2396c2e629e6b15e837cb63db0cb1aa82d605fd493733c3403a1e2a',
+    ),
+}
+EXPECTED_CARRIER_BINS = {
+    'libaivpn.so', 'libcottendns.so', 'libcsqtt_compat.so', 'libcsqtt_transport.so',
+    'libcsqttr.so', 'libdnstun.so', 'libmasterdns.so', 'libmdtt.so', 'libmrtt.so',
+    'libopenflux.so', 'libopenfluxkey.so', 'libqwdtt.so', 'libs3bypass.so',
+    'libslipstream.so', 'libsoar.so', 'libsstp.so', 'libwdttplus.so',
+}
+EXPECTED_LICENSE_FILES = {
+    'AIVPN-LICENSE', 'AIVPN-SOURCES.txt', 'CSQTT-Compat-LICENSE', 'CSQTT-Compat-SOURCES.txt',
+    'CSQTT-LICENSE', 'CSQTTR-LICENSE', 'CSQTTR-SOURCES.txt', 'CottenDNS-LICENSE',
+    'DNS-SOURCES.txt', 'MRTT-LICENSE', 'MRTT-SOURCES.txt', 'MasterDnsVPN-LICENSE',
+    'OpenFlux-LICENSE', 'OpenFluxKey-LICENSE', 'SOCKS-SOURCES.txt', 'SOURCES.txt',
+    'SSTP-LICENSE', 'SSTP-SOURCES.txt', 'Slipstream-LICENSE', 'Soar-LICENSE',
+    'VayDNS-LICENSE', 'WDTT-Plus-LICENSE', 'Xray-fedarisha-LICENSE', 'qWDTT-LICENSE',
+}
 from csqtt_compat_archive import input_hashes, inspect_archive
 
 root = Path(__file__).resolve().parent.parent
@@ -30,6 +64,128 @@ core_ref = properties['THRONE_CORE_REF'].strip()
 assert same_transport_sources(core_ref, lock['core_commit']), 'Update the transport lock for the new core pin'
 for name, expected in lock['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild transports after changing ' + name
+def _upstream_archive_missing(url):
+    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'RawlineProviderBuild/1.0'})
+    try:
+        with urllib.request.urlopen(req, timeout=30):
+            return False
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return True
+        raise
+
+
+def _stage_from_verified_provider_apks():
+    lock_sha = hashlib.sha256((root / 'native-transports.lock.json').read_bytes()).hexdigest()
+    assert lock_sha == VERIFIED_FALLBACK_LOCK_SHA256, (
+        'Upstream transport archives returned 404 and native-transports.lock.json changed; '
+        'update pinned archives or verified fallback.'
+    )
+    # Re-verify every section input pin before trusting the mirrored signed APKs.
+    secure = lock.get('secure_socks')
+    if secure:
+        assert same_transport_sources(core_ref, secure['core_commit']), 'Secure SOCKS core pin mismatch'
+        for name, expected in secure['inputs'].items():
+            assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild secure SOCKS clients after changing ' + name
+    compat = lock.get('csqtt_compat')
+    if compat:
+        assert compat['core_commit'] == properties['THRONE_CORE_REF'], 'CSQTT compatibility core pin mismatch'
+        assert compat['inputs'] == input_hashes(root), 'Rebuild CSQTT compatibility after changing its inputs'
+    sstp = lock['sstp']
+    sstp_paths = {p.relative_to(root).as_posix() for p in (root / 'carriers/sstp').rglob('*')
+                  if p.is_file() and (p.suffix in {'.go', '.mod', '.sum'} or p.name == 'LICENSE')}
+    sstp_paths.add('scripts/build_sstp.sh')
+    assert sstp_paths == set(sstp['inputs']), 'Rebuild SSTP after adding or removing source files'
+    for name, expected in sstp['inputs'].items():
+        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild SSTP after changing ' + name
+    mrtt = lock['mrtt']
+    assert {'scripts/build_mrtt.sh'} == set(mrtt['inputs']), 'Rebuild MRTT after adding or removing source files'
+    for name, expected in mrtt['inputs'].items():
+        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild MRTT after changing ' + name
+    csqttr = lock['csqttr']
+    assert set(csqttr['inputs']) == {'scripts/build_csqttr.sh', 'scripts/prepare_private_csqtt.py'}
+    for name, expected in csqttr['inputs'].items():
+        assert hashlib.sha256((root / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() == expected, name
+    aivpn = lock['aivpn']
+    aivpn_paths = {p.relative_to(root).as_posix() for p in [*(root / 'carriers/aivpn').glob('*'), *(root / 'carriers/s3bypass').glob('*.go')]}
+    aivpn_paths.add('scripts/build_aivpn.sh')
+    assert aivpn_paths == set(aivpn['inputs']), 'Rebuild AIVPN after adding or removing source files'
+    for name, expected in aivpn['inputs'].items():
+        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild AIVPN after changing ' + name
+    dns = lock['dns_engines']
+    engine_folders = ('carriers/cottendns', 'carriers/soar', 'carriers/openflux', 'carriers/openfluxkey')
+    dns_paths = {p.relative_to(root).as_posix() for folder in engine_folders for p in (root / folder).rglob('*.go')}
+    dns_paths.add('scripts/build_dns_engines.sh')
+    assert dns_paths == set(dns['inputs']), 'Rebuild the DNS engines after adding or removing source files'
+    for name, expected in dns['inputs'].items():
+        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild the DNS engines after changing ' + name
+
+    def _sources_by_abi(section):
+        return {item['abi']: item['sources'] for item in section['archives']}
+
+    base_sources = {
+        abi: ''.join(line for line in text.splitlines(keepends=True) if not line.startswith('olcRTC '))
+        for abi, text in _sources_by_abi(lock).items()
+    }
+    expected_sources = {
+        'SOURCES.txt': base_sources,
+        'SOCKS-SOURCES.txt': _sources_by_abi(secure),
+        'CSQTT-Compat-SOURCES.txt': _sources_by_abi(compat),
+        'SSTP-SOURCES.txt': _sources_by_abi(sstp),
+        'MRTT-SOURCES.txt': _sources_by_abi(mrtt),
+        'CSQTTR-SOURCES.txt': _sources_by_abi(csqttr),
+        'AIVPN-SOURCES.txt': _sources_by_abi(aivpn),
+        'DNS-SOURCES.txt': _sources_by_abi(dns),
+    }
+
+    for abi, (url, expected_sha256) in VERIFIED_FALLBACK_APKS.items():
+        print(f'Upstream v1.0.0 returned 404; staging verified {abi} transports from signed Provider release...')
+        with tempfile.NamedTemporaryFile(suffix='.apk') as tmp:
+            req = urllib.request.Request(url, headers={'User-Agent': 'RawlineProviderBuild/1.0'})
+            digest = hashlib.sha256()
+            with urllib.request.urlopen(req, timeout=180) as response:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    tmp.write(chunk)
+            tmp.flush()
+            assert digest.hexdigest() == expected_sha256, f'Signed Provider APK checksum mismatch for {abi}'
+            out_bin_dir = root / 'deployment/carriers' / abi
+            out_lic_dir = root / 'app/src/main/assets/carrier-licenses' / abi
+            out_bin_dir.mkdir(parents=True, exist_ok=True)
+            out_lic_dir.mkdir(parents=True, exist_ok=True)
+            found_bins = set()
+            found_lics = set()
+            bin_prefix = f'lib/{abi}/'
+            lic_prefix = f'assets/carrier-licenses/{abi}/'
+            with zipfile.ZipFile(tmp.name, 'r') as apk:
+                for info in apk.infolist():
+                    if info.is_dir():
+                        continue
+                    if info.filename.startswith(bin_prefix):
+                        name = info.filename[len(bin_prefix):]
+                        if name in EXPECTED_CARRIER_BINS:
+                            (out_bin_dir / name).write_bytes(apk.read(info))
+                            found_bins.add(name)
+                    elif info.filename.startswith(lic_prefix):
+                        name = info.filename[len(lic_prefix):]
+                        if name in EXPECTED_LICENSE_FILES:
+                            data = apk.read(info)
+                            if name in expected_sources:
+                                assert data.decode() == expected_sources[name][abi], f'{name} pin mismatch for {abi}'
+                            (out_lic_dir / name).write_bytes(data)
+                            found_lics.add(name)
+            assert found_bins == EXPECTED_CARRIER_BINS, f'Missing carrier binaries for {abi}: {EXPECTED_CARRIER_BINS - found_bins}'
+            assert found_lics == EXPECTED_LICENSE_FILES, f'Missing carrier licenses for {abi}: {EXPECTED_LICENSE_FILES - found_lics}'
+            print(f'Verified mirrored native transports from signed APK: {abi}')
+
+
+if _upstream_archive_missing(lock['archives'][0]['url']):
+    _stage_from_verified_provider_apks()
+    raise SystemExit(0)
+
 # OpenFlux comes from the engines archive. olcRTC is built separately in the Android build action.
 for item in lock['archives']:
     with urllib.request.urlopen(item['url'], timeout=60) as response:
