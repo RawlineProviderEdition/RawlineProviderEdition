@@ -107,6 +107,8 @@ class NativeSessionPolicyTest {
         assertNotNull(NativeSessionPolicy.startupFailure("FATAL_PROTOCOL: other version"))
         assertNull(NativeSessionPolicy.startupFailure("[READY] worker is up"))
         assertEquals("Ошибка Soar: soar: no usable resolvers", NativeSessionPolicy.startupFailure("Soar: soar: no usable resolvers"))
+        assertEquals("Ошибка olcRTC: client: ktalk: service unreachable", NativeSessionPolicy.startupFailure("olcRTC: session failed: client: ktalk: service unreachable"))
+        assertEquals("Ошибка olcRTC: неверная конфигурация профиля", NativeSessionPolicy.startupFailure("olcRTC: configuration rejected"))
         // A password bound to another device is named as such, not as a generic rejection.
         assertTrue(NativeSessionPolicy.startupFailure("[ВОРКЕР #1] Фатальная ошибка: FATAL_AUTH: secret привязан к другому устройству")!!.contains("другому устройству"))
     }

@@ -115,6 +115,8 @@ internal object NativeSessionPolicy {
     private fun boundElsewhere(line:String)=line.contains("привязан к другому устройству") || line.contains("уже привязан")
     fun startupFailure(line:String):String? = when {
         line.startsWith("Soar:") -> "Ошибка Soar: " + line.substringAfter("Soar:").trim()
+        line.startsWith("olcRTC: session failed:") -> "Ошибка olcRTC: " + line.substringAfter("olcRTC: session failed:").trim()
+        line.trim() == "olcRTC: configuration rejected" -> "Ошибка olcRTC: неверная конфигурация профиля"
         // Said apart from a wrong password: the same server account is in use by another device or client.
         // The bundled CSQTT bridge rewrites the refusal into its own sentence before it ends the session.
         (line.contains("FATAL_AUTH:") && boundElsewhere(line)) || line.contains("Пароль CSQTT привязан к другому устройству") -> DEVICE_BOUND

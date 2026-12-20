@@ -5,6 +5,8 @@
         <trust-anchors>
             <certificates src="system"/>
             <certificates src="@raw/isrg_root_x1"/>
+            <!-- GlobalSign Root R46 (used by *.ktalk.ru without R1 cross-sign) is absent before Android 14. -->
+            <certificates src="@raw/globalsign_root_r46"/>
         </trust-anchors>
     </base-config>
     <!-- GitHub raw/download redirects use Let's Encrypt; Android before 7.1.1 lacks ISRG Root X1.
