@@ -39,6 +39,8 @@ object SubscriptionFetch {
         @JvmField val appsResult: ProviderApps.ParseResult = ProviderApps.ParseResult.Absent,
         /** Trimmed `autorouting` HTTP response header (e.g. `incy://autorouting/onadd/https://...`), "" when absent. */
         @JvmField val autorouting: String = "",
+        /** INCY / Happ pre-tunnel bootstrap DNS resolution config (`server-address-resolve-*` headers). */
+        @JvmField val serverAddressResolve: ServerAddressResolve.Config = ServerAddressResolve.Config(),
     )
 
     fun fetch(url: String, rawName: String, identity: RequestIdentity, managed: Boolean = false): Result {
@@ -136,6 +138,7 @@ object SubscriptionFetch {
         }
         val appsJson = (appsResult as? ProviderApps.ParseResult.Valid)?.apps?.toJson().orEmpty()
         val autorouting = IncyAutoroutingFetcher.readAutoroutingHeader(response::header)
+        val serverAddressResolve = ServerAddressResolve.read(response::header, body)
         return Result(
             body = body,
             subInfo = SubscriptionMetadata.read(response::header, body),
@@ -145,6 +148,7 @@ object SubscriptionFetch {
             hideUrl = hideUrl,
             appsResult = appsResult,
             autorouting = autorouting,
+            serverAddressResolve = serverAddressResolve,
         )
     }
 
@@ -163,7 +167,17 @@ object SubscriptionFetch {
         val body = out.toString(Charsets.UTF_8.name())
         val appsResult = ProviderApps.readResult({ "" }, body)
         val appsJson = (appsResult as? ProviderApps.ParseResult.Valid)?.apps?.toJson().orEmpty()
-        Result(body, SubscriptionMetadata.read({ "" }, body), null, "", appsJson, false, appsResult)
+        Result(
+            body = body,
+            subInfo = SubscriptionMetadata.read({ "" }, body),
+            error = null,
+            routing = "",
+            apps = appsJson,
+            hideUrl = false,
+            appsResult = appsResult,
+            autorouting = "",
+            serverAddressResolve = ServerAddressResolve.read({ "" }, body),
+        )
     } catch (e: Exception) {
         Result("", SubUserInfo(), e.readableMessage)
     }

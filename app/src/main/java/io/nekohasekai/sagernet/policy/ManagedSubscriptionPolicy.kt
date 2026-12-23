@@ -90,6 +90,9 @@ object ManagedSubscriptionPolicy {
         target.policyState = source.policyState
         target.appPolicyRequired = source.appPolicyRequired
         target.appPolicyState = source.appPolicyState
+        target.serverAddressResolveEnabled = source.serverAddressResolveEnabled
+        target.serverAddressResolveDnsDomain = source.serverAddressResolveDnsDomain
+        target.serverAddressResolveDnsIp = source.serverAddressResolveDnsIp
         if (target.managedByProvider) enforceManagedInvariants(target)
     }
 

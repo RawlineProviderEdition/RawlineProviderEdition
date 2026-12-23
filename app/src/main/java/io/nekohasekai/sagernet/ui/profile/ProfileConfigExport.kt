@@ -34,7 +34,7 @@ object ProfileConfigExport {
             val refProfile = app.rawline.mobile.database.SagerDatabase.proxyDao.getById(refId) ?: continue
             SubscriptionAccessPolicy.requireExportAllowed(GroupRepo.get(refProfile.groupId), "export referenced managed server")
         }
-        val result = CoreConfigs.buildMain(entity)
+        val result = CoreConfigs.buildMain(entity, resolveServerAddresses = false)
 
         val xrayConfigs = ArrayList<String>()
         result.xrayConfig?.takeIf { it.isNotBlank() }?.let(xrayConfigs::add)

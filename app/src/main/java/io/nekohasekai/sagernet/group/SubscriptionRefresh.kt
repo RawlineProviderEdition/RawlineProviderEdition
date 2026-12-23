@@ -90,7 +90,7 @@ internal object SubscriptionRefresh {
         val options = group.subOptions
         val url = group.url.trim()
 
-        val (info, result, routing, commands, appsResult, hideUrl, hasRoutingFailure) = fetchAndParse(group, url, surface, notifyErrors) ?: return
+        val (info, result, routing, commands, appsResult, hideUrl, hasRoutingFailure, serverAddressResolve) = fetchAndParse(group, url, surface, notifyErrors) ?: return
         val isManaged = group.isManaged || hideUrl
         if (isManaged) {
             val latched = runCatching { ProviderRouteStore.applyManagedHeader(gid, hideUrl) }
@@ -114,6 +114,7 @@ internal object SubscriptionRefresh {
         // Happ / Incy: the routing the subscription ships, kept for the group until the provider changes it.
         ProviderRouteStore.apply(gid, commands, servers.all { it.isXrayFullConfig() }, hasRoutingFailure = hasRoutingFailure)
         ProviderRouteStore.applyAppsResult(gid, appsResult)
+        ProviderRouteStore.applyServerAddressResolve(gid, serverAddressResolve)
         val fullConfigs = servers.filterIsInstance<Custom>().filter { it.isXrayFullConfig() }.map { it.config }
         if (fullConfigs.isNotEmpty()) {
             val provider = GroupRepo.get(gid)?.subOptions
@@ -308,6 +309,7 @@ internal object SubscriptionRefresh {
         val appsResult: ProviderApps.ParseResult,
         val hideUrl: Boolean,
         val hasRoutingFailure: Boolean,
+        val serverAddressResolve: ServerAddressResolve.Config,
     )
 
     private suspend fun fetchAndParse(
@@ -397,7 +399,7 @@ internal object SubscriptionRefresh {
             return null
         }
         val routing = if (!isManaged && current.importSubRoute) SubscriptionRoute.valueOf(fetched.routing, fetched.body) else ""
-        return Fetched(info, result, routing, allCommands, fetched.appsResult, fetched.hideUrl, hasRoutingFailure = routingFailed)
+        return Fetched(info, result, routing, allCommands, fetched.appsResult, fetched.hideUrl, hasRoutingFailure = routingFailed, serverAddressResolve = fetched.serverAddressResolve)
     }
 
     /**

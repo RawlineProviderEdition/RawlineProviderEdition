@@ -154,6 +154,12 @@ data class SubscriptionOptions(
     var appPolicyRequired: Boolean = false,
     /** Managed app policy state ("", "valid", "invalid"). */
     var appPolicyState: String = "",
+    /** INCY / Happ `server-address-resolve-enable`: pre-tunnel DoH bootstrap resolution for server hostnames. */
+    var serverAddressResolveEnabled: Boolean = false,
+    /** INCY / Happ `server-address-resolve-dns-domain`: DoH endpoint URL for pre-tunnel server resolution. */
+    var serverAddressResolveDnsDomain: String = "",
+    /** INCY / Happ `server-address-resolve-dns-ip`: pinned IP address for the bootstrap DoH endpoint. */
+    var serverAddressResolveDnsIp: String = "",
     /** Transient marker set only when stored `sub_options_json` failed JSON object parsing (never serialized). */
     var parseCorrupted: Boolean = false,
 ) : Parcelable {
@@ -210,11 +216,21 @@ data class SubscriptionOptions(
         if (policyState.isNotEmpty()) json["policy_state"] = policyState
         if (appPolicyRequired) json["app_policy_required"] = true
         if (appPolicyState.isNotEmpty()) json["app_policy_state"] = appPolicyState
+        if (serverAddressResolveEnabled) json["server_address_resolve_enable"] = true
+        if (serverAddressResolveDnsDomain.isNotEmpty()) json["server_address_resolve_dns_domain"] = serverAddressResolveDnsDomain
+        if (serverAddressResolveDnsIp.isNotEmpty()) json["server_address_resolve_dns_ip"] = serverAddressResolveDnsIp
         return json
     }
 
     /** The column text: compact, keys sorted (QJsonDocument::toJson(Compact)). */
     fun toJsonString(): String = toJson().toCompact()
+
+    fun serverAddressResolveConfig(): app.rawline.mobile.group.ServerAddressResolve.Config =
+        app.rawline.mobile.group.ServerAddressResolve.Config(
+            enabled = serverAddressResolveEnabled,
+            dnsDomain = serverAddressResolveDnsDomain,
+            dnsIp = serverAddressResolveDnsIp,
+        )
 
     companion object {
 
@@ -267,6 +283,9 @@ data class SubscriptionOptions(
                 policyState = json.string("policy_state"),
                 appPolicyRequired = json.bool("app_policy_required"),
                 appPolicyState = json.string("app_policy_state"),
+                serverAddressResolveEnabled = json.bool("server_address_resolve_enable"),
+                serverAddressResolveDnsDomain = json.string("server_address_resolve_dns_domain"),
+                serverAddressResolveDnsIp = json.string("server_address_resolve_dns_ip"),
             )
         }
 

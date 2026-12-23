@@ -27,13 +27,25 @@ import app.rawline.mobile.route.RouteProfile
 object CoreConfigs {
 
     /** Stored profiles by id, each row parsed once per generation; group pairs resolved once per profile id too. */
-    private class DatabaseProfiles(private val geoFallback: app.rawline.mobile.outbound.json.JsonObject = app.rawline.mobile.outbound.json.JsonObject(),
-                                   private val forTest: Boolean = false, private val diagnostic: Boolean = false) : ProfileProvider {
+    private class DatabaseProfiles(
+        private val geoFallback: app.rawline.mobile.outbound.json.JsonObject = app.rawline.mobile.outbound.json.JsonObject(),
+        private val forTest: Boolean = false,
+        private val diagnostic: Boolean = false,
+        private val resolveServerAddresses: Boolean = !diagnostic,
+        private val directDomainStrategy: String = "",
+    ) : ProfileProvider {
         private val cache = HashMap<Long, Outbound?>()
         private val groupCache = HashMap<Long, Pair<Long, Long>>()
         override fun get(id: Long): Outbound? = cache.getOrPut(id) {
             SagerDatabase.proxyDao.getById(id)?.let {
-                if (diagnostic) it.outbound else prepareOutbound(it, geoFallback, forTest)
+                if (diagnostic) it.outbound
+                else prepareOutbound(
+                    profile = it,
+                    fallback = geoFallback,
+                    forTest = forTest,
+                    resolveServerAddresses = resolveServerAddresses,
+                    directDomainStrategy = directDomainStrategy,
+                )
             }
         }
         override fun groupProxies(profileId: Long): Pair<Long, Long> = groupCache.getOrPut(profileId) {
@@ -42,19 +54,36 @@ object CoreConfigs {
         }
     }
 
-    /** Geo sources belong to the subscription even when its routing switch is off. */
-    fun prepareOutbound(profile: ProxyEntity, fallback: app.rawline.mobile.outbound.json.JsonObject = app.rawline.mobile.outbound.json.JsonObject(),
-                        forTest: Boolean = false): Outbound {
-        val outbound = profile.outbound
-        if (outbound !is app.rawline.mobile.outbound.types.Custom || !outbound.isXrayFullConfig()) return outbound
-        val options = SagerDatabase.groupDao.getById(profile.groupId)?.subOptions
-        val document = options?.takeIf { it.routingProvider.isNotBlank() }?.let {
-            app.rawline.mobile.route.ProviderRouteProfiles.sourceDocument(it.providerRouting, it.providerRoutingProfiles)
-        }?.takeIf { it.isNotEmpty() } ?: fallback
-        return app.rawline.mobile.outbound.types.Custom().apply {
-            parseFromJson(outbound.exportToJson())
-            config = app.rawline.mobile.route.ProviderGeoAssets.xrayConfig(document, config, forTest)
+    /** Geo sources and pre-tunnel bootstrap DNS resolution belong to the subscription even when routing is off. */
+    fun prepareOutbound(
+        profile: ProxyEntity,
+        fallback: app.rawline.mobile.outbound.json.JsonObject = app.rawline.mobile.outbound.json.JsonObject(),
+        forTest: Boolean = false,
+        resolveServerAddresses: Boolean = true,
+        directDomainStrategy: String = "",
+    ): Outbound {
+        val group = SagerDatabase.groupDao.getById(profile.groupId)
+        val options = group?.subOptions
+        var prepared = profile.outbound
+        if (prepared is app.rawline.mobile.outbound.types.Custom && prepared.isXrayFullConfig()) {
+            val document = options?.takeIf { it.routingProvider.isNotBlank() }?.let {
+                app.rawline.mobile.route.ProviderRouteProfiles.sourceDocument(it.providerRouting, it.providerRoutingProfiles)
+            }?.takeIf { it.isNotEmpty() } ?: fallback
+            prepared = app.rawline.mobile.outbound.types.Custom().apply {
+                parseFromJson(prepared.exportToJson())
+                config = app.rawline.mobile.route.ProviderGeoAssets.xrayConfig(document, config, forTest)
+            }
         }
+        if (resolveServerAddresses && options != null) {
+            val resolveConfig = options.serverAddressResolveConfig()
+            if (resolveConfig.active) {
+                val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+                prepared = ServerAddressPatcher.apply(prepared) { domain ->
+                    BootstrapDohResolver.resolve(resolveConfig, domain, directDomainStrategy, managed = managed)
+                }
+            }
+        }
+        return prepared
     }
 
     /** [dns]: the routing profile's own DNS, null for the global one; [settings] must be mapped with the same. */
@@ -74,24 +103,25 @@ object CoreConfigs {
         deferRuleSets: Boolean = false,
         ports: PortLease? = null,
         route: RouteProfile = RouteManager.routeFor(profile.groupId),
+        resolveServerAddresses: Boolean = true,
     ): GeneratedConfig {
         val group = SagerDatabase.groupDao.getById(profile.groupId)
         val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
         if (managed) {
             // Managed subscriptions are strictly fail-closed: never disable provider routing or fall back to client routing.
-            return buildMainWith(profile, deferRuleSets, ports, route)
+            return buildMainWith(profile, deferRuleSets, ports, route, resolveServerAddresses = resolveServerAddresses)
         }
         val options = group?.subOptions
         if (options != null && options.routingProvider.isNotBlank() && options.providerRoutingEnabled && route.id == RouteManager.current().id) {
             try {
-                return buildMainWith(profile, deferRuleSets, ports, route)
+                return buildMainWith(profile, deferRuleSets, ports, route, resolveServerAddresses = resolveServerAddresses)
             } catch (e: Exception) {
                 // A provider profile that cannot be used must not cost the connection: the subscription's own
                 // routing goes off and the client's takes over, as when it was never enabled. Kept on when the
                 // profile fails anyway, as the provider's routing was not the cause then.
                 group.subOptions = options.copy(providerRoutingEnabled = false)
                 SagerDatabase.groupDao.update(group)
-                val fallback = runCatching { buildMainWith(profile, deferRuleSets, ports, route) }
+                val fallback = runCatching { buildMainWith(profile, deferRuleSets, ports, route, resolveServerAddresses = resolveServerAddresses) }
                 if (fallback.isFailure) {
                     group.subOptions = options
                     SagerDatabase.groupDao.update(group)
@@ -101,7 +131,7 @@ object CoreConfigs {
                 return fallback.getOrThrow()
             }
         }
-        return buildMainWith(profile, deferRuleSets, ports, route)
+        return buildMainWith(profile, deferRuleSets, ports, route, resolveServerAddresses = resolveServerAddresses)
     }
 
     fun buildRuleTest(profile: ProxyEntity, route: RouteProfile, inbound: String): GeneratedConfig =
@@ -114,6 +144,7 @@ object CoreConfigs {
         groupRoute: RouteProfile,
         diagnostic: Boolean = false,
         diagnosticInbound: String = "",
+        resolveServerAddresses: Boolean = true,
     ): GeneratedConfig = DataStore.configurationStore.withReadSnapshot {
         val group = SagerDatabase.groupDao.getById(profile.groupId)
         val managed = app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
@@ -196,7 +227,8 @@ object CoreConfigs {
         val fullJson = profile.outbound.isXrayFullConfig()
         val providerRouting = resolvedProvider ?: app.rawline.mobile.route.ProviderRouting.stored(route)
         if (!diagnostic) app.rawline.mobile.route.ProviderGeoAssets.dropInstalledCopies()
-        val profiles = DatabaseProfiles(providerRouting?.second ?: app.rawline.mobile.outbound.json.JsonObject(), diagnostic = diagnostic)
+        val geoFallback = providerRouting?.second ?: app.rawline.mobile.outbound.json.JsonObject()
+        val inspectProfiles = DatabaseProfiles(geoFallback, diagnostic = true)
         providerRouting?.let { (_, document) ->
             if (fullJson) {
                 val tunnel = app.rawline.mobile.route.ProviderRouting.settings(document,settings)
@@ -210,7 +242,7 @@ object CoreConfigs {
         }
         val tGeo = android.os.SystemClock.elapsedRealtime()
         var context = SettingsMapper.buildContext(dns)
-        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, profiles, landing, front)) {
+        if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, inspectProfiles, landing, front)) {
             settings = app.rawline.mobile.outbound.config.TransportIpPolicy.settings(settings)
             context = app.rawline.mobile.outbound.config.TransportIpPolicy.context(context)
             moe.matsuri.nb4a.utils.CoreLog.write("[Info] ${profile.outbound.displayType()} uses IPv4-only tunnel and DNS; saved IPv6 preference is unchanged")
@@ -219,6 +251,12 @@ object CoreConfigs {
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceProviderSettings(settings)
         settings = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceSettings(settings, managed, android.os.Build.VERSION.SDK_INT)
         context = app.rawline.mobile.policy.ManagedRuntimePolicy.enforceBuildContext(context)
+        val profiles = DatabaseProfiles(
+            geoFallback = geoFallback,
+            diagnostic = diagnostic,
+            resolveServerAddresses = !diagnostic && resolveServerAddresses,
+            directDomainStrategy = context.directDomainStrategy(),
+        )
         val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
         val tGen = android.os.SystemClock.elapsedRealtime()
         moe.matsuri.nb4a.utils.CoreLog.write(
@@ -240,7 +278,12 @@ object CoreConfigs {
         val dns = RouteManager.customDns(DataStore.currentRouteId)
         val fallback = app.rawline.mobile.route.ProviderRouting.stored(RouteManager.current())?.second
             ?: app.rawline.mobile.outbound.json.JsonObject()
-        return ConfigGenerator(DatabaseProfiles(fallback, forTest = true), SettingsMapper.generatorSettings(dns), SettingsMapper.buildContext(dns)).buildTest(candidates, ports)
+        val ctx = SettingsMapper.buildContext(dns)
+        return ConfigGenerator(
+            DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
+            SettingsMapper.generatorSettings(dns),
+            ctx,
+        ).buildTest(candidates, ports)
     }
 
     fun buildChainStepTest(hops: List<Long>, groupId: Long, ports: PortLease): ChainStepBuild {
@@ -248,10 +291,11 @@ object CoreConfigs {
         val dns = RouteManager.customDns(DataStore.currentRouteId)
         val fallback = app.rawline.mobile.route.ProviderRouting.stored(RouteManager.current())?.second
             ?: app.rawline.mobile.outbound.json.JsonObject()
+        val ctx = SettingsMapper.buildContext(dns)
         return ConfigGenerator(
-            DatabaseProfiles(fallback, forTest = true),
+            DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
             SettingsMapper.generatorSettings(dns),
-            SettingsMapper.buildContext(dns),
+            ctx,
         ).buildChainStepTest(hops, landing, front, ports)
     }
 

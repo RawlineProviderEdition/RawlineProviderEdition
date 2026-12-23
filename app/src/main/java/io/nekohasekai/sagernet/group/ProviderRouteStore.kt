@@ -70,6 +70,29 @@ object ProviderRouteStore {
         applyAppsResult(gid, parsed)
     }
 
+    /** Persists INCY / Happ pre-tunnel bootstrap DNS resolution headers (`server-address-resolve-*`). */
+    fun applyServerAddressResolve(gid: Long, config: ServerAddressResolve.Config) =
+        SagerDatabase.instance.runInTransaction {
+            val group = GroupRepo.get(gid) ?: return@runInTransaction
+            val changed = mergeServerAddressResolve(group.subOptions, config)
+            if (!changed) return@runInTransaction
+            if (group.isManaged) group.providerManaged = true
+            SagerDatabase.groupDao.update(group)
+        }
+
+    /** Pure, testable transition for `server-address-resolve-*` subscription headers. */
+    internal fun mergeServerAddressResolve(options: SubscriptionOptions, config: ServerAddressResolve.Config): Boolean {
+        val normalized = config.normalized()
+        val changed = options.serverAddressResolveEnabled != normalized.enabled ||
+            options.serverAddressResolveDnsDomain != normalized.dnsDomain ||
+            options.serverAddressResolveDnsIp != normalized.dnsIp
+        if (!changed) return false
+        options.serverAddressResolveEnabled = normalized.enabled
+        options.serverAddressResolveDnsDomain = normalized.dnsDomain
+        options.serverAddressResolveDnsIp = normalized.dnsIp
+        return true
+    }
+
     fun applyAppsResult(gid: Long, result: ProviderApps.ParseResult, nowSeconds: Long = System.currentTimeMillis() / 1000) =
         SagerDatabase.instance.runInTransaction {
             val group = GroupRepo.get(gid) ?: return@runInTransaction
