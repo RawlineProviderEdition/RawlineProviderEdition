@@ -279,10 +279,11 @@ object BootstrapDohResolver {
         if (ipText.isEmpty()) return null
         val ipBytes = parseIpBytes(ipText) ?: return null
         val pinnedAddress = InetAddress.getByAddress(targetHost, ipBytes)
-        return Dns { hostname ->
-            if (hostname.equals(targetHost, ignoreCase = true)) {
-                listOf(pinnedAddress)
-            } else {
+        return object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                if (hostname.equals(targetHost, ignoreCase = true)) {
+                    return listOf(pinnedAddress)
+                }
                 throw UnknownHostException("Bootstrap DoH refused unpinned hostname lookup: $hostname")
             }
         }
@@ -495,9 +496,10 @@ object BootstrapDohResolver {
         if (pinnedDns != null) {
             builder.dns(pinnedDns)
         } else if (network != null) {
-            builder.dns { hostname ->
-                network.getAllByName(hostname).toList()
-            }
+            builder.dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    network.getAllByName(hostname).toList()
+            })
         }
         val created = builder.build()
         return clientCache.putIfAbsent(key, created) ?: created
