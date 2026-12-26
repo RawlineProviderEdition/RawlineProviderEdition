@@ -676,6 +676,18 @@ class UiTourTest {
             check(frameOf(R.string.qmobile_layout_tiles).top >= frameOf(R.string.qmobile_layout_control).bottom - 2) {
                 "the title returned above the connection block"
             }
+            check("tiles" in MobileHomeLayout.scrollParts) { "the header between the control and the list does not scroll with them" }
+            val lowered = frameOf(R.string.qmobile_layout_tiles).exactCenterY()
+            val backAt = android.os.SystemClock.uptimeMillis()
+            touch(android.view.MotionEvent.ACTION_DOWN, x, lowered, backAt)
+            Thread.sleep(850)
+            for (step in 1..10) {
+                touch(android.view.MotionEvent.ACTION_MOVE, x, lowered + (startY - lowered) * step / 10, backAt)
+                Thread.sleep(30)
+            }
+            touch(android.view.MotionEvent.ACTION_UP, x, startY, backAt)
+            Thread.sleep(650)
+            check(!MobileHomeLayout.tilesNearList && "tiles" !in MobileHomeLayout.scrollParts) { "the header back at the top still scrolls" }
         },
         "home-reuse-connection-control" to {
             layout()

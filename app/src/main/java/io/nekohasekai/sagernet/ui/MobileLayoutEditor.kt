@@ -600,7 +600,8 @@ class MobileLayoutEditorActivity : ServerScreenActivity() {
                 MobileHomeLayout.tilesNearList = near
                 if (!landscape && !bottom) {
                     val joined = MobileHomeLayout.scrollParts
-                    MobileHomeLayout.scrollParts = if ("control" in joined) joined + "tiles" else joined - "tiles"
+                    // Back at the top edge the header stays on the screen again.
+                    MobileHomeLayout.scrollParts = if (near && "control" in joined) joined + "tiles" else joined - "tiles"
                 }
                 rearrange()
             }
