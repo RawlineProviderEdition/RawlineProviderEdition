@@ -274,7 +274,7 @@ func (a *udpAssoc) readLoop() {
 			continue
 		}
 		if _, err := f.conn.Write(buf[hdrLen:n]); err != nil {
-			a.dropFlow(key)
+			a.dropFlow(key, f)
 		}
 	}
 }
@@ -331,26 +331,22 @@ func (a *udpAssoc) getFlow(key string, ip net.IP, port int) (*udpFlow, error) {
 		_ = stale.conn.Close()
 	}
 
-	go a.flowReader(key, conn, ip, port)
+	go a.flowReader(key, f, ip, port)
 	return f, nil
 }
 
-func (a *udpAssoc) dropFlow(key string) {
+// dropFlow closes f; the key may already belong to a newer flow, which stays.
+func (a *udpAssoc) dropFlow(key string, f *udpFlow) {
 	a.mu.Lock()
-	if f, ok := a.flow[key]; ok {
+	if a.flow[key] == f {
 		delete(a.flow, key)
-		a.mu.Unlock()
-		_ = f.conn.Close()
-		return
 	}
 	a.mu.Unlock()
+	_ = f.conn.Close()
 }
 
-func (a *udpAssoc) flowReader(key string, conn interface {
-	Read([]byte) (int, error)
-	Close() error
-}, ip net.IP, port int) {
-	defer a.dropFlow(key)
+func (a *udpAssoc) flowReader(key string, f *udpFlow, ip net.IP, port int) {
+	defer a.dropFlow(key, f)
 	buf := make([]byte, 65535)
 	for {
 		select {
@@ -358,7 +354,7 @@ func (a *udpAssoc) flowReader(key string, conn interface {
 			return
 		default:
 		}
-		n, err := conn.Read(buf)
+		n, err := f.conn.Read(buf)
 		if err != nil {
 			return
 		}

@@ -192,9 +192,10 @@ object DeployEngine {
             "armv7l","armv7" -> "assets/csqtt-linux-armv7"
             else -> error("Архитектура VPS не поддерживается: $machine")
         }
+        var uploaded = false
         val sftp = ssh.openChannel("sftp") as ChannelSftp
-        sftp.connect(30_000)
         try {
+            sftp.connect(30_000)
             fun upload(path: String,bytes: ByteArray) { sftp.putPrivate(bytes.inputStream(),path) }
             ZipFile(apk).use { zip ->
                 fun entry(name: String): ByteArray {
@@ -225,7 +226,13 @@ object DeployEngine {
                     }
                 }
             }
-        } finally { sftp.disconnect() }
+            currentCoroutineContext().ensureActive()
+            uploaded = true
+        } finally {
+            sftp.disconnect()
+            // Once deploy.sh runs, it takes these files itself.
+            if(!uploaded) removeUpload(ssh,server,root("rm -f /tmp/wdtt-main.password /tmp/wdtt-admin.token /tmp/wdtt-bot.token /tmp/.csqtt-upload-web.env /tmp/.csqtt-upload-overrides.json"))
+        }
         val env = if(server.kind == "qwdtt") "WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_RAW_PORT=${server.port("rawPort")} WDTT_DIRECT_PORT=${server.port("directPort")} WDTT_ADMIN_PORT=${server.port("adminPort")} WDTT_SSH_PORT=${server.port("sshPort")} WDTT_ADMIN_ID=${quote(server["adminId"])} WDTT_DNS_SERVERS=${quote(server["dns1"]+","+server["dns2"])}"
             else "CSQTT_PEER_PORT=${server.port("peerPort")} CSQTT_WEB_PORT=${server.port("webPort")} CSQTT_SSH_PORT=${server.port("sshPort")} CSQTT_DEPLOY_MODE=${if(server["docker"] == "true") "docker" else "systemd"} CSQTT_PUBLIC_IP=${quote(server["host"])} CSQTT_WEB_SECRET_PATH=${quote(server["secretPath"])}"
         update(45,if(uninstall) "Удаление" else "Установка и запуск сервиса")
@@ -411,9 +418,16 @@ object DeployEngine {
             if(preparationStarted && !installationVerified) withContext(NonCancellable) { recoverWdttPlus(ssh,server,attemptId) }
             throw e
         } finally {
-            staging?.let { dir -> withContext(NonCancellable) { if(ssh.isConnected) runCatching {
-                exec(ssh,server,rootCommand("rm -f -- ${quote("$dir/deploy.sh")} ${quote("$dir/server")} ${quote("$dir/passwords.json")}; rmdir -- ${quote(dir)}"),10_000,quiet=true)
-            } } }
+            staging?.let { dir -> removeUpload(ssh,server,rootCommand("rm -f -- ${quote("$dir/deploy.sh")} ${quote("$dir/server")} ${quote("$dir/passwords.json")}; rmdir -- ${quote(dir)}")) }
+        }
+    }
+    /** Removes an installation's files with its secrets. Stop closes the connection, so then a new one does it. */
+    private suspend fun removeUpload(ssh: Session,server: DeployServer,command: String) = withContext(NonCancellable) {
+        if(ssh.isConnected && runCatching { exec(ssh,server,command,10_000,quiet=true).first }.getOrNull() == 0) return@withContext
+        // Never asks about an unknown server key: without a remembered one nothing was uploaded.
+        if(server["hostKey"].isNotBlank()) runCatching {
+            val cleanup = connect(server,stoppable=false)
+            try { exec(cleanup,server,command,10_000,quiet=true) } finally { cleanup.disconnect() }
         }
     }
     /** One recovery connection after a failed or stopped update, as WDTT Plus's recoverServerUpdateAfterFailure. */

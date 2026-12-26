@@ -49,7 +49,9 @@ class ConfigGenerator @JvmOverloads constructor(
         val warp = settings.warpProfile
         if (chosenWarp == null) return false
         val hops = profiles.get(profileId)?.takeIf { it.type == "chain" }?.let { TypeAccess.chainHops(it) }.orEmpty()
-        return warp == profileId || warp == landingProxyId || warp == frontProxyId || warp in hops
+        // A copy of it under another id holds the same identity.
+        val chosen = profiles.get(warp)
+        return (hops + listOf(profileId, landingProxyId, frontProxyId)).any { it == warp || (it > 0 && WarpHop.sameIdentity(profiles.get(it), chosen)) }
     }
 
     /** The WireGuard or MASQUE server the main path already leaves through, -1 when it is another kind. */
@@ -405,10 +407,10 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     /** The tag of the routing rules' path that leaves through the profile [exit], "" when no rule runs it. */
-    private fun routeTagEndingIn(state: BuildState, exit: Long): String {
+    private fun routeTagEndingIn(state: BuildState, reads: ProfileProvider, exit: Long): String {
         var suffix = 0
         for (hops in state.prerequisites.routeOutboundGroups) {
-            if (hops.first() == exit) return hopTag(Tags.ROUTE_CHAIN_PREFIX, suffix)
+            if (hops.first() == exit || WarpHop.sameIdentity(reads.get(hops.first()), reads.get(exit))) return hopTag(Tags.ROUTE_CHAIN_PREFIX, suffix)
             suffix += hops.size
         }
         return ""
@@ -1164,9 +1166,10 @@ class ConfigGenerator @JvmOverloads constructor(
             // The WARP that carries everything cannot also be a member behind itself.
             if (chosenWarp != null && hopIds.any { it == settings.warpProfile || WarpHop.sameIdentity(reads.get(it), reads.get(settings.warpProfile)) }) continue
             // A rule already runs this WireGuard or MASQUE server, and one identity cannot run twice: the group takes that path.
-            val runningTag = if (reads.get(hopIds.first())?.type in listOf("wireguard", "masque")) routeTagEndingIn(state, hopIds.first()) else ""
+            val runningTag = if (reads.get(hopIds.first())?.type in listOf("wireguard", "masque")) routeTagEndingIn(state, reads, hopIds.first()) else ""
             if (runningTag.isNotEmpty()) {
-                if (!viaUpstream) plannedMembers.add(PlannedMember(member, hopIds, MemberBridges(false, false, false), HopOrigin(selector, emptyList()), runningTag))
+                // Members with one WARP key share that path, and a group lists a path once.
+                if (!viaUpstream && plannedMembers.none { it.runningTag == runningTag }) plannedMembers.add(PlannedMember(member, hopIds, MemberBridges(false, false, false), HopOrigin(selector, emptyList()), runningTag))
                 continue
             }
             if (viaUpstream && (!chains.fitsBeforeUpstream(hopIds) ||

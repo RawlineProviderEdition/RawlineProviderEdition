@@ -114,6 +114,17 @@ class NativeWarpChainTest {
         assertNull(shared.error)
         assertEquals(1,JsonInput.parseObject(shared.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
         assertEquals(setOf(1L,5L),requireNotNull(shared.autoSelector).members.values.toSet())
+        // The same key under another id is the same tunnel: one endpoint, and the shared path is listed once.
+        val twin=WarpHop.outbound(settings.copy(warpMode="masque")).apply { name="WARP 2" }
+        val withTwin=profiles+(7L to twin)
+        val twins=SelectorStore { if(it==5L) SelectorGroup(5,"Tests",-1,-1,null,null,listOf(SelectorMember(1,socks,0,0,""),SelectorMember(5,own,0,0,""),SelectorMember(7,twin,0,0,""))) else null }
+        val pair=ConfigGenerator(ProfileProvider(withTwin::get),off,routing=RoutingInput(route,RoutingInput.DEFAULT.catalog,twins)).build(9L)
+        assertNull(pair.error)
+        assertEquals(1,JsonInput.parseObject(pair.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
+        assertEquals(2,requireNotNull(pair.autoSelector).members.size)
+        val behind=ConfigGenerator(ProfileProvider(withTwin::get),settings.copy(warpProfile=5L)).build(7L)
+        assertNull(behind.error)
+        assertEquals(1,JsonInput.parseObject(behind.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
         // A rule to a chain that ends in the running WARP takes its path too.
         val chained=RouteProfile().apply {
             default_outbound_id=OutboundIds.PROXY

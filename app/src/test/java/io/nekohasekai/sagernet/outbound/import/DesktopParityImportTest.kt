@@ -107,6 +107,15 @@ class DesktopParityImportTest {
         assertEquals(listOf("192.0.2.5", "192.0.2.5"), addresses(box.outbounds[2]))
     }
 
+    /** A plain list keeps its chains, and nested wrappers end at one depth limit. */
+    @Test fun aSingBoxListKeepsItsChains() {
+        val list = ProfileImport.parse("""[{"type":"socks","tag":"exit","server":"192.0.2.8","server_port":1080,"detour":"entry"},{"type":"socks","tag":"entry","server":"192.0.2.6","server_port":1080}]""")
+        assertEquals(listOf("192.0.2.6", "192.0.2.8"), addresses(list.outbounds.single { it is Chain }))
+        fun nested(times: Int) = (1..times).fold("""{"type":"socks","server":"192.0.2.8","server_port":1080}""") { inner, _ -> """{"profiles":[$inner]}""" }
+        assertEquals(1, ProfileImport.parse(nested(3)).outbounds.size)
+        assertEquals(0, ProfileImport.parse(nested(40)).outbounds.size)
+    }
+
     @Test fun aChainStoresItsHopsAndDialsThroughThem() {
         val chain = ProfileImport.parse("""
             proxies:

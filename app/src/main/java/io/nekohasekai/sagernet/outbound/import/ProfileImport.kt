@@ -520,7 +520,7 @@ object ProfileImport {
                 if (Scan.matchingClose(text, 0) == text.length - 1) {
                     val value = JsonInput.parseValue(text)
                     if (value is JsonObject || value is JsonArray) {
-                        json(value, text)
+                        json(value, text, depth)
                         return
                     }
                 }
@@ -558,7 +558,7 @@ object ProfileImport {
             if ((text[0] == '{' || text[0] == '[') && Scan.matchingClose(text, 0) == text.length - 1) {
                 val value = JsonInput.parseValue(text)
                 if (value is JsonObject || value is JsonArray) {
-                    json(value, text)
+                    json(value, text, depth)
                     return
                 }
             }
@@ -623,7 +623,17 @@ object ProfileImport {
                     xray(doc, XraySubType.OutboundJsonArray)
                     return
                 }
+                // Outbounds that dial through each other are read together, or their chains would be lost.
+                fun singBoxEntry(item: Any) = item is JsonObject &&
+                    (OutboundFactory.typeForSingBox(item.string("type")) != null || isSingBoxInfraType(item.string("type")))
+                val chained = doc.any { it is JsonObject && singBoxEntry(it) && singBoxDetour(it).isNotEmpty() }
+                if (chained) {
+                    val together = JsonArray()
+                    doc.filter(::singBoxEntry).forEach(together::add)
+                    singBox(together, SingBoxSubType.OutboundJsonArray, jsonDepth)
+                }
                 for (item in doc) {
+                    if (chained && singBoxEntry(item)) continue
                     // As on the desktop, each Xray config in an array is self-contained and runs verbatim.
                     if (item is JsonObject && xraySubType(item) == XraySubType.OutboundInJson) { if (!balancerServers(item)) Custom.fromXrayFullConfig(item)?.let(::produce) }
                     else if (item is JsonObject) json(item, item.toCompact(),jsonDepth+1) else log("Invalid profile JSON item")
@@ -722,7 +732,7 @@ object ProfileImport {
                 return
             }
             if (subType != SingBoxSubType.Invalid) {
-                singBox(doc, subType)
+                singBox(doc, subType, jsonDepth)
                 return
             }
 
@@ -764,7 +774,7 @@ object ProfileImport {
             outbounds.any { it is JsonObject && it.contains("protocol") && !it.contains("type") }
 
         /** Parser::singBox (SubscriptionParser.cpp). */
-        private fun singBox(doc: Any, type: SingBoxSubType) {
+        private fun singBox(doc: Any, type: SingBoxSubType, jsonDepth: Int) {
             val outbounds: JsonArray
             val endpoints: JsonArray
             when (type) {
@@ -816,7 +826,7 @@ object ProfileImport {
                 if (profileType == null) {
                     if (isSingBoxInfraType(type)) return
                     val before = produced.size + reports.size
-                    json(out, out.toCompact(), 1)
+                    json(out, out.toCompact(), jsonDepth + 1)
                     if (produced.size + reports.size != before) return
                     val message = if (type.isEmpty()) vtr(R.string.validation_import_missing_type)
                     else vtr(R.string.validation_import_singbox_unsupported, type)
