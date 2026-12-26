@@ -105,7 +105,7 @@
     ]
   },
   "sstp": {
-    "build_commit": "8a472e404a6f6cf4f24721c961d7ca11f30b7a84",
+    "build_commit": "79529a42d3dd087d42f52e56f09d571f9380358a",
     "inputs": {
       "carriers/sstp/LICENSE": "3baa1b9ee594939e30c64a5c353b37cacac35cd693982370951f68f6d55156db",
       "carriers/sstp/bridge.go": "dc0cd6e2457f5ce94c2adccdb4a48b5e1ce3e905adcb98342943cebf2d9b4e3d",
@@ -150,7 +150,7 @@
       "carriers/sstp/main.go": "8ab1c73bf984d2f13ee597896363ce3e3b0b5d2e2824cfc4f6a66ce1a24c1991",
       "carriers/sstp/server_dns.go": "bec85a51c516582ea8892e931505c1d76d9caa907dc12502b23afb18114fe2bf",
       "carriers/sstp/server_dns_test.go": "fb477e48aa1ed8bb047009f6ad4bb3c788e77be78df1c5ab3d4e49241749d5a7",
-      "carriers/sstp/socks5.go": "23ffac27ace595c60d549fddd2b4e9ad1b928b66ac742763dcaf93e5ef375843",
+      "carriers/sstp/socks5.go": "4eb3b2b967131900ffce90e742ab21d67f75bf889d91b6d411dc22926eb730c9",
       "carriers/sstp/socks5_test.go": "6b2d97b4c1f8638d2a78cc542705901d318ab1f5aa12ba5407ad4d79ac33a578",
       "carriers/sstp/stack.go": "a199bdb851987e2d79aa0bd142276a81f7089c7b19a09e2845bfab753b7f349b",
       "carriers/sstp/tunnel/dialconn_test.go": "8d163590fc324797c098250af3e6a38dab4d333f3885aa3e464b04ee7be7e14f",
@@ -161,35 +161,35 @@
     "archives": [
       {
         "abi": "armeabi-v7a",
-        "name": "rawline-sstp-8a472e40-armeabi-v7a.tar.gz",
-        "sha256": "fba810817651c3e58d4e53352d9e2a320191c372cda2e842160171063677cc4c",
-        "sources": "RawlineMobile SSTP 8a472e404a6f6cf4f24721c961d7ca11f30b7a84\nAndroid ABI armeabi-v7a\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-8a472e40-armeabi-v7a.tar.gz",
+        "name": "rawline-sstp-79529a42-armeabi-v7a.tar.gz",
+        "sha256": "4fc73ad41331ab754581d62cf4c88cb48ff894159535408bdd28d140c2a1ae7e",
+        "sources": "RawlineMobile SSTP 79529a42d3dd087d42f52e56f09d571f9380358a\nAndroid ABI armeabi-v7a\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-79529a42-armeabi-v7a.tar.gz",
         "artifact": {
-          "id": 13519285347,
-          "sha256": "f4cf4c1bec21b2a9d6039380737a7592281a1475014c7f6bbc990885a1593850"
+          "id": 17922720327,
+          "sha256": "1d2fde6cb765f480e836f76d79c8d6325e0ec1855bef8c9b94f2f81a3a6b32e0"
         }
       },
       {
         "abi": "arm64-v8a",
-        "name": "rawline-sstp-8a472e40-arm64-v8a.tar.gz",
-        "sha256": "e12f2584cc98d9fc04420fe242b983046cdd94b5c552041302c86a428ed50784",
-        "sources": "RawlineMobile SSTP 8a472e404a6f6cf4f24721c961d7ca11f30b7a84\nAndroid ABI arm64-v8a\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-8a472e40-arm64-v8a.tar.gz",
+        "name": "rawline-sstp-79529a42-arm64-v8a.tar.gz",
+        "sha256": "f95af6f6bc0e6f032663486d20d1b76a1a605c83dd0592d12c017b8a8e7bc2a0",
+        "sources": "RawlineMobile SSTP 79529a42d3dd087d42f52e56f09d571f9380358a\nAndroid ABI arm64-v8a\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-79529a42-arm64-v8a.tar.gz",
         "artifact": {
-          "id": 13518395752,
-          "sha256": "040a43c0d8ee94fa2ccbb502e845f795f2dadafcaa09b98f9a9346edfc6201a8"
+          "id": 17921473362,
+          "sha256": "31432cb368d95c445a32a05debfb9cd92dd893992c6c14291a049309cff6c31c"
         }
       },
       {
         "abi": "x86_64",
-        "name": "rawline-sstp-8a472e40-x86_64.tar.gz",
-        "sha256": "13ed19e38a0c78d3fd6351c1251d31018837323d39aa93bd1fd177d8fef2fa5c",
-        "sources": "RawlineMobile SSTP 8a472e404a6f6cf4f24721c961d7ca11f30b7a84\nAndroid ABI x86_64\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-8a472e40-x86_64.tar.gz",
+        "name": "rawline-sstp-79529a42-x86_64.tar.gz",
+        "sha256": "9cc2f45cb4985c18d0c403f5bae84ac4700940d26c7882f21c4808e08040d895",
+        "sources": "RawlineMobile SSTP 79529a42d3dd087d42f52e56f09d571f9380358a\nAndroid ABI x86_64\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-sstp-79529a42-x86_64.tar.gz",
         "artifact": {
-          "id": 13517753555,
-          "sha256": "2561c34dcf0976e37d4349c0f37b94d9e100cdbe32bbebe1b27be549349f52bf"
+          "id": 17922286445,
+          "sha256": "624b75dfbaa5f0d7d5c5e5c84d19bcdc1384d5f3516bca4357992ad55d2e4431"
         }
       }
     ]
