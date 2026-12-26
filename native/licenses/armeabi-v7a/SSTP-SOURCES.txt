@@ -1,2 +1,2 @@
-RawlineMobile SSTP 79529a42d3dd087d42f52e56f09d571f9380358a
+RawlineMobile SSTP ec4ae4b4db405bf5dd3584f83d95030cb4cd618f
 Android ABI armeabi-v7a
