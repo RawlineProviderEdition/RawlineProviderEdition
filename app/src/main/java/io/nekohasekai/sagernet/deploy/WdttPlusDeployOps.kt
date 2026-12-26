@@ -180,10 +180,10 @@ private const val READ_PASSWORDS_JSON = "path=/etc/wdtt/passwords.json; " +
 
 internal fun unmarkedRawlineDataProbe(pathPrefix: String = ""): String {
     val root = DeployProtocol.quote(pathPrefix.trimEnd('/'))
-    return "r=$root; c=\"\$r/etc/wdtt\"; " +
+    return "r=$root; c=\"\$r/etc/wdtt\"; o=\"\$r/var/lib/wdtt-server-installer\"; " +
         "if [ ! -e \"\$r/etc/systemd/system/wdtt.service\" ] && [ ! -L \"\$r/etc/systemd/system/wdtt.service\" ] && " +
         "[ ! -e \"\$r/usr/local/bin/wdtt-server\" ] && [ ! -L \"\$r/usr/local/bin/wdtt-server\" ] && " +
-        "o=\"\$r/var/lib/wdtt-server-installer\"; [ ! -e \"\$o/ownership\" ] && [ ! -L \"\$o/ownership\" ] && [ ! -e \"\$o/transaction\" ] && [ ! -L \"\$o/transaction\" ] && " +
+        "[ ! -e \"\$o/ownership\" ] && [ ! -L \"\$o/ownership\" ] && [ ! -e \"\$o/transaction\" ] && [ ! -L \"\$o/transaction\" ] && " +
         "[ ! -e \"\$c/.android-deploy-preserved\" ] && [ ! -L \"\$c/.android-deploy-preserved\" ] && " +
         "[ -d \"\$c\" ] && [ ! -L \"\$c\" ] && [ -f \"\$c/passwords.json\" ] && [ ! -L \"\$c/passwords.json\" ] && [ -s \"\$c/passwords.json\" ] && " +
         "[ -f \"\$c/wg-keys.dat\" ] && [ ! -L \"\$c/wg-keys.dat\" ] && [ -s \"\$c/wg-keys.dat\" ]; " +
