@@ -272,7 +272,11 @@ open class VkAccountStore(val slot: String) {
             if(header.isNotBlank()) request.header("Cookie",header)
             val next = http.newCall(request.build()).execute().use { response ->
                 for(cookie in response.headers("Set-Cookie")) cookie.substringBefore(';').let { pair ->
-                    if(pair.contains('=')) fresh[pair.substringBefore('=').trim()] = pair.substringAfter('=')
+                    val name = pair.substringBefore('=').trim()
+                    val value = pair.substringAfter('=',"")
+                    // A redirect may clear the session cookie for its own step only; the saved one still signs in.
+                    val cleared = name == "remixsid" && (value.isBlank() || value.equals("DELETED",true) || cookie.contains("max-age=0;",true) || cookie.endsWith("max-age=0",true))
+                    if(pair.contains('=') && !cleared) fresh[name] = value
                 }
                 renewCookies(session,response)
                 val location = response.header("Location")

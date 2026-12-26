@@ -292,7 +292,7 @@ internal object SubscriptionRefresh {
         if (disturbed.isNotEmpty() || ProfileManager.memberIds(gid) != snapshot.membersBefore) GroupSort.resortLater(gid)
         if (options.effectiveSortRule == ServerSortRule.NAME) GroupSort.sortProfiles(gid, GroupSortAction(GroupSortMethod.BY_NAME))
         // Stamped only once the update went through, so an interrupted one is retried instead of counting as fresh.
-        if (!sink.failed && !urlChanged(gid, url)) {
+        if (!sink.failed && !dbFailed && !urlChanged(gid, url)) {
             SagerDatabase.groupDao.setSubscriptionInfo(gid, System.currentTimeMillis() / 1000, metadata)
             GroupRepo.postUpdate(gid)
         }

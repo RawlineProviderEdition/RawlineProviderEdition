@@ -42,13 +42,17 @@ class RootTunOptions private constructor(
     fun json(network: Network?, tetherInterfaces: List<String>): String {
         val tether = DataStore.rootTether
         val hotspotOnly = tether && DataStore.rootHotspotOnly
+        val included = uidsOf(includePackages, users)
+        // None of the chosen apps is installed: every app but Rawline goes through the tunnel, as in VpnService.
+        val noneInstalled = includePackages.isNotEmpty() && included.isEmpty()
         val capture = when {
             hotspotOnly -> emptyList()
-            includePackages.isNotEmpty() -> ranges(uidsOf(includePackages, users))
+            included.isNotEmpty() -> ranges(included)
             else -> users.map { base(it) + FIRST_APP_UID..base(it) + LAST_APP_UID }
         }
         val exclude = when {
-            hotspotOnly || includePackages.isNotEmpty() -> emptyList()
+            hotspotOnly || included.isNotEmpty() -> emptyList()
+            noneInstalled -> selfRanges(users)
             else -> ranges(uidsOf(excludePackages, users))
         }
         val json = JSONObject()

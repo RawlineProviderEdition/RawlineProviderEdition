@@ -19,8 +19,8 @@ object DeployConfig {
             config.getString("server"),config.getInt("server_port"),config.getString("password"),name=config.optString("name"),version="2.5.0")
         val url=LinkBuilder(kind).apply { host=if(kind=="qwdtt") "config" else "connect";plusAsEscape=true }
         if(kind=="qwdtt") {
-            // qwdtt://config?name&peer&hashes&workers=18&port=9000&pass, as the original admin tab builds it.
-            url.addQueryItem("name",config.optString("name").ifBlank { config.getString("password") })
+            // qwdtt://config?name&peer&hashes&workers=18&port=9000&pass, as the original admin tab builds it; the name is on the screen, so never the password.
+            url.addQueryItem("name",config.optString("name").ifBlank { "qWDTT "+config.getString("server") })
             url.addQueryItem("peer",Hosts.displayAddress(config.getString("server"),config.getInt("server_port")))
             url.addQueryItem("hashes",config.optJSONArray("hashes")?.let { a -> (0 until a.length()).joinToString(",") { a.getString(it) } }.orEmpty())
             url.addQueryItem("workers","18");url.addQueryItem("port","9000")

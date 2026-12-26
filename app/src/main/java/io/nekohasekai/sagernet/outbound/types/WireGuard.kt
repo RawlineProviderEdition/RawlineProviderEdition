@@ -1026,10 +1026,10 @@ class WireGuard : Outbound("wireguard") {
         if (obj.contains("s2")) s2 = obj.int("s2")
         if (obj.contains("s3")) s3 = obj.int("s3")
         if (obj.contains("s4")) s4 = obj.int("s4")
-        if (obj.contains("h1")) h1 = obj.string("h1").trim()
-        if (obj.contains("h2")) h2 = obj.string("h2").trim()
-        if (obj.contains("h3")) h3 = obj.string("h3").trim()
-        if (obj.contains("h4")) h4 = obj.string("h4").trim()
+        if (obj.contains("h1")) h1 = amneziaRange(obj["h1"]).trim()
+        if (obj.contains("h2")) h2 = amneziaRange(obj["h2"]).trim()
+        if (obj.contains("h3")) h3 = amneziaRange(obj["h3"]).trim()
+        if (obj.contains("h4")) h4 = amneziaRange(obj["h4"]).trim()
         if (obj.contains("i1")) i1 = obj.string("i1")
         if (obj.contains("i2")) i2 = obj.string("i2")
         if (obj.contains("i3")) i3 = obj.string("i3")
@@ -1047,7 +1047,7 @@ class WireGuard : Outbound("wireguard") {
     }
 
     /** wireguard::AmneziaRangeFromJson: ranges are written as strings, but sing-box also accepts a bare number. */
-    private fun amneziaRange(value: Any?): String = value as? String ?: JsonValues.toInt(value).toString()
+    private fun amneziaRange(value: Any?): String = value as? String ?: (value as? Number)?.toLong()?.toString().orEmpty()
 
     /** wireguard::FixAddress: bare IPs get /32 or /128 (the core needs a prefix); empty items are dropped. */
     fun fixAddress() {

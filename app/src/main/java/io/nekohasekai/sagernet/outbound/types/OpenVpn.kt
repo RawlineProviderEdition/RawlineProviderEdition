@@ -967,7 +967,7 @@ class OpenVpn : Outbound("openvpn") {
         if (mode == "static_key") return SecurityInfo("Static Key", "", SecurityLevel.Weak)
         val pinned = tls.certificate.isNotEmpty() || tls.certificate_path.isNotEmpty() || tls.peer_fingerprint.isNotEmpty()
         if (!pinned) return SecurityInfo("Unverified TLS", "", SecurityLevel.Weak)
-        return SecurityInfo("TLS", "", SecurityLevel.Secure)
+        return SecurityInfo("TLS", "", if (tls.certificate_profile == "insecure") SecurityLevel.Weak else SecurityLevel.Secure)
     }
 
     /** openvpn::IsEndpoint (openvpn.cpp). */

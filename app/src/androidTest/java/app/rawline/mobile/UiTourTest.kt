@@ -371,8 +371,7 @@ class UiTourTest {
             val downAt = android.os.SystemClock.uptimeMillis()
             touch(android.view.MotionEvent.ACTION_DOWN, x, y, downAt)
             Thread.sleep(900)
-            val end = centerOf(java.util.Locale("", "fi").displayCountry)?.get(1)?.toFloat()
-                ?: context.resources.displayMetrics.heightPixels * .9f
+            val end = context.resources.displayMetrics.heightPixels * .9f
             for (step in 1..12) { touch(android.view.MotionEvent.ACTION_MOVE, x, y + (end - y) * step / 12, downAt); Thread.sleep(30) }
             touch(android.view.MotionEvent.ACTION_UP, x, end, downAt)
             Thread.sleep(600)

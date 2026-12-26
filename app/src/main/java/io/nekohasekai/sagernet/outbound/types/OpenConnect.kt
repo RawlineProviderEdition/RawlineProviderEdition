@@ -874,7 +874,7 @@ class OpenConnect : Outbound("openconnect") {
     /** openconnect::GetSecurity: the core still checks a pinned fingerprint when insecure is set. */
     override fun security(): SecurityInfo {
         if (tls.insecure && tls.peer_fingerprint.isEmpty()) return SecurityInfo("Insecure TLS", "", SecurityLevel.Weak)
-        return SecurityInfo("TLS", "", SecurityLevel.Secure)
+        return SecurityInfo("TLS", "", if (allow_insecure_crypto) SecurityLevel.Weak else SecurityLevel.Secure)
     }
 
     /** openconnect::IsEndpoint. */

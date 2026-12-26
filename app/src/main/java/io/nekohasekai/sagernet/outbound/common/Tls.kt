@@ -149,6 +149,12 @@ private fun pcsFromCertificateSha256(hashes: List<String>): String {
     return pcs.joinToString(",")
 }
 
+private val PEM_MARKER = Regex("-----(BEGIN|END)[+ A-Z0-9]+-----")
+
+/** A link's PEM blocks. Other apps write the markers' spaces as '+', which stays a '+' in the base64 itself. */
+internal fun tlsPemsFromLink(text: String): MutableList<String> =
+    QtStrings.splitSkipEmpty(PEM_MARKER.replace(text) { it.value.replace('+', ' ') }, ",")
+
 /** CertificatePinsFromHex (TLS.cpp): pins pasted as hex SHA-256 (as openssl prints them, colons allowed) in the base64 form sing-box takes; others unchanged. */
 fun certificatePinsFromHex(pins: List<String>): MutableList<String> {
     val out = ArrayList<String>()
@@ -760,7 +766,7 @@ class Tls {
         if (q.has("tls_curve_preferences")) {
             curve_preferences = tlsKnownCurves(QtStrings.split(q.value("tls_curve_preferences"), ","), "tls_curve_preferences")
         }
-        if (q.has("tls_certificate")) certificate = QtStrings.split(q.valueFully("tls_certificate"), ",")
+        if (q.has("tls_certificate")) certificate = tlsPemsFromLink(q.valueFully("tls_certificate"))
         if (q.has("tls_certificate_path")) certificate_path = q.value("tls_certificate_path")
         if (q.has("pcs")) certificate_sha256 = certificateSha256FromPcs(q.valueFully("pcs"), "pcs")
         else if (q.has("pinSHA256") && url.scheme.lowercase() !in listOf("hysteria", "hysteria2", "hy2")) {
@@ -768,9 +774,9 @@ class Tls {
             certificate_sha256 = certificateSha256FromPcs(q.valueFully("pinSHA256"), "pinSHA256")
         }
         if (q.has("tls_certificate_public_key_sha256")) certificate_public_key_sha256 = certificatePinsFromHex(tlsLinkList(q.valueFully("tls_certificate_public_key_sha256")))
-        if (q.has("tls_client_certificate")) client_certificate = QtStrings.split(q.valueFully("tls_client_certificate"), ",")
+        if (q.has("tls_client_certificate")) client_certificate = tlsPemsFromLink(q.valueFully("tls_client_certificate"))
         if (q.has("tls_client_certificate_path")) client_certificate_path = q.value("tls_client_certificate_path")
-        if (q.has("tls_client_key")) client_key = QtStrings.split(q.valueFully("tls_client_key"), ",")
+        if (q.has("tls_client_key")) client_key = tlsPemsFromLink(q.valueFully("tls_client_key"))
         if (q.has("tls_client_key_path")) client_key_path = q.value("tls_client_key_path")
         if (q.has("tls_fragment")) {
             // sing-box 1.15 names the method instead: segment, disorder (its variant) or record.
@@ -1024,7 +1030,8 @@ class Tls {
         val utlsObj = utls.build(ctx)
         if (utlsObj.isNotEmpty()) {
             obj["utls"] = utlsObj
-        } else if (reality.enabled) {
+        } else if (reality.enabled || reality.public_key.isNotEmpty()) {
+            // A key alone turns REALITY on, and the core refuses it without uTLS.
             obj["utls"] = jsonObjectOf("enabled" to true, "fingerprint" to "random")
         }
         reality.build(ctx).let { if (it.isNotEmpty()) obj["reality"] = it }

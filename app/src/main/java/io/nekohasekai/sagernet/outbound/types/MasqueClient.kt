@@ -236,6 +236,12 @@ class MasqueClient : Outbound("masque-client") {
         }
         if (q.has("path")) path = q.valueFully("path")
 
+        // Pins, certificates, ECH and the rest; alpn picks the HTTP version here, and MASQUE does not run over REALITY.
+        tls.parseFromLink(url)
+        tls.alpn.clear()
+        tls.reality.enabled = false
+        tls.reality.public_key = ""
+        tls.reality.short_id = ""
         tls.enabled = true
         if (q.has("sni")) tls.server_name = QtStrings.trimmed(q.valueFully("sni"))
         for (key in listOf("allowInsecure", "insecure")) {

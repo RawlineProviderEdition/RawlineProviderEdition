@@ -56,7 +56,7 @@ rollback() {
         fi
         if [[ -f $stage/old.json ]]; then
             install -m 0600 "$stage/old.json" "$dir/config.json"
-            install -m 0755 "$stage/old.bin" "$dir/olcrtc"
+            if [[ -f $stage/old.bin ]]; then install -m 0755 "$stage/old.bin" "$dir/olcrtc"; else rm -f -- "$dir/olcrtc"; fi
         else
             rm -f -- "$dir/olcrtc" "$dir/config.json"
         fi
@@ -87,7 +87,7 @@ fi
 key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 if [[ -f $dir/config.json ]]; then
     cp "$dir/config.json" "$stage/old.json"
-    cp "$dir/olcrtc" "$stage/old.bin"
+    if [[ -f $dir/olcrtc ]]; then cp "$dir/olcrtc" "$stage/old.bin"; fi
     previous=$(sed -n 's/.*"key":"\([0-9a-f]\{64\}\)".*/\1/p' "$stage/old.json")
     if [[ ${#previous} == 64 ]]; then key=$previous; fi
     # A reinstall keeps the server's VK Teams call, so the profiles' link stays valid.

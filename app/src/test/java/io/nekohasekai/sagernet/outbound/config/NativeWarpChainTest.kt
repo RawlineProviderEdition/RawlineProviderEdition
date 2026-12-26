@@ -109,6 +109,21 @@ class NativeWarpChainTest {
         assertNull(result.error)
         assertEquals(1,JsonInput.parseObject(result.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
         assertEquals(listOf(1L),requireNotNull(result.autoSelector).members.values.toList())
+        // Without the common WARP it stays a member, on the path the rule already runs.
+        val shared=ConfigGenerator(ProfileProvider(profiles::get),off,routing=RoutingInput(route,RoutingInput.DEFAULT.catalog,store)).build(9L)
+        assertNull(shared.error)
+        assertEquals(1,JsonInput.parseObject(shared.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
+        assertEquals(setOf(1L,5L),requireNotNull(shared.autoSelector).members.values.toSet())
+        // A rule to a chain that ends in the running WARP takes its path too.
+        val chained=RouteProfile().apply {
+            default_outbound_id=OutboundIds.PROXY
+            rules.add(app.rawline.mobile.route.RouteRule().apply { domain.add("example.com");action="route";outbound_id=6L })
+        }
+        for(config in listOf(off,settings.copy(warpProfile=5L))) {
+            val ruled=ConfigGenerator(ProfileProvider(profiles::get),config,routing=RoutingInput(chained,RoutingInput.DEFAULT.catalog)).build(5L)
+            assertNull(ruled.error)
+            assertEquals(1,JsonInput.parseObject(ruled.coreConfig).array("endpoints").filterIsInstance<JsonObject>().size)
+        }
     }
 
     /** Lists that are already on the phone, a provider's included, are not taken for ones still loading; Block stays Block. */

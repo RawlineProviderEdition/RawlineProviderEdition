@@ -183,7 +183,8 @@ internal fun unmarkedRawlineDataProbe(pathPrefix: String = ""): String {
     return "r=$root; c=\"\$r/etc/wdtt\"; " +
         "if [ ! -e \"\$r/etc/systemd/system/wdtt.service\" ] && [ ! -L \"\$r/etc/systemd/system/wdtt.service\" ] && " +
         "[ ! -e \"\$r/usr/local/bin/wdtt-server\" ] && [ ! -L \"\$r/usr/local/bin/wdtt-server\" ] && " +
-        "[ ! -e \"\$r/var/lib/wdtt-server-installer/ownership\" ] && [ ! -e \"\$c/.android-deploy-preserved\" ] && " +
+        "o=\"\$r/var/lib/wdtt-server-installer\"; [ ! -e \"\$o/ownership\" ] && [ ! -L \"\$o/ownership\" ] && [ ! -e \"\$o/transaction\" ] && [ ! -L \"\$o/transaction\" ] && " +
+        "[ ! -e \"\$c/.android-deploy-preserved\" ] && [ ! -L \"\$c/.android-deploy-preserved\" ] && " +
         "[ -d \"\$c\" ] && [ ! -L \"\$c\" ] && [ -f \"\$c/passwords.json\" ] && [ ! -L \"\$c/passwords.json\" ] && [ -s \"\$c/passwords.json\" ] && " +
         "[ -f \"\$c/wg-keys.dat\" ] && [ ! -L \"\$c/wg-keys.dat\" ] && [ -s \"\$c/wg-keys.dat\" ]; " +
         "then echo WDTT_UNMARKED_RAWLINE_DATA=1; else echo WDTT_UNMARKED_RAWLINE_DATA=0; fi"
@@ -270,7 +271,7 @@ internal fun wdttPlusUninstallSteps(mode: ServerUninstallMode, sshPort: Int, dtl
     (if (mode == ServerUninstallMode.PreserveData) "Сохраняю данные..." else "Удаляю данные...") to (
         "ip link show wdtt0 >/dev/null 2>&1 && ip link del wdtt0 2>/dev/null || true; " +
             if (mode == ServerUninstallMode.PreserveData) {
-                "[ -d /etc/wdtt ] && [ ! -L /etc/wdtt ]; " +
+                "[ -d /etc/wdtt ] && [ ! -L /etc/wdtt ] || exit 1; " +
                     "chmod 700 /etc/wdtt; " +
                     "[ -f /etc/wdtt/passwords.json ] && chmod 600 /etc/wdtt/passwords.json; " +
                     "[ -f /etc/wdtt/wg-keys.dat ] && chmod 600 /etc/wdtt/wg-keys.dat"

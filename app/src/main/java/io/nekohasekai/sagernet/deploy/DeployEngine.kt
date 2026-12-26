@@ -374,7 +374,10 @@ object DeployEngine {
                     "rm -f /etc/systemd/system/wdtt.service /usr/local/bin/wdtt-server; systemctl daemon-reload",attemptId),30_000L)
             }
             update(45,when(mode) { DeployMode.PreserveData -> "Обновление с сохранением данных"; DeployMode.ResetAll -> "Сброс и установка"; else -> "Установка и запуск сервиса" })
-            val installCommand = "env WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_SSH_PORT=${server.port("sshPort")} " +
+            // Left by an interrupted removal, it stops the original's next update; a live install does not need it.
+            val clearStale = if(mode == DeployMode.PreserveData && (ownership == DeploymentOwnership.AndroidDeploy || ownership == DeploymentOwnership.LegacyAndroidDeploy))
+                "rm -f /etc/wdtt/.android-deploy-preserved\n" else ""
+            val installCommand = clearStale + "env WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_SSH_PORT=${server.port("sshPort")} " +
                 "WDTT_INSTALL_MODE=${when(mode) { DeployMode.FreshInstall -> "fresh"; DeployMode.PreserveData -> "preserve"; DeployMode.ResetAll -> "reset" }} " +
                 "WDTT_PRESERVE_DATA=${if(mode == DeployMode.PreserveData) 1 else 0} " +
                 "WDTT_STAGED_SERVER=${quote("$dir/server")} WDTT_STAGED_DB=${quote("$dir/passwords.json")} " +

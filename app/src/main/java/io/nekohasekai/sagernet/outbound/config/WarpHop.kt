@@ -32,6 +32,12 @@ object WarpHop {
         else -> false
     }
 
+    /** Two WARP profiles with one key: Cloudflare keeps a single session for it, whatever profile holds it. */
+    fun sameIdentity(first: Outbound?, second: Outbound?): Boolean {
+        fun key(outbound: Outbound?) = outbound?.takeIf(::isWarp)?.let { (it as? Masque)?.private_key ?: (it as? WireGuard)?.private_key }.orEmpty()
+        return key(first).isNotEmpty() && key(first) == key(second)
+    }
+
     /** The warp_mode a WARP profile stands for. */
     fun modeOf(outbound: Outbound): String =
         if (outbound is WireGuard) (if (outbound.enable_amnezia) "amnezia" else "wireguard") else "masque"

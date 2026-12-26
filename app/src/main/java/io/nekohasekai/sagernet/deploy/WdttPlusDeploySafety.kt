@@ -448,6 +448,7 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
     if [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
        [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
        ! grep -q '^# WDTT deploy compatibility:' "${'$'}unit" 2>/dev/null &&
+       ! grep -Fqx '# Managed by WDTT Plus standalone server installer' "${'$'}unit" 2>/dev/null &&
        [ -f "${'$'}unit" ] && [ ! -L "${'$'}unit" ] &&
        [ -f "${'$'}binary" ] && [ ! -L "${'$'}binary" ] && [ -x "${'$'}binary" ] &&
        [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ] &&

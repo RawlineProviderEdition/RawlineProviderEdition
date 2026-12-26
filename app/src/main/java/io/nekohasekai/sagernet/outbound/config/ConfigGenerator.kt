@@ -249,7 +249,10 @@ class ConfigGenerator @JvmOverloads constructor(
         for (id in route.usedOutboundIds()) {
             if (id < 0) continue
             // One identity cannot run twice: a rule to the WARP that already carries everything takes that path.
-            if (id == tunnelExit || chosenWarp != null && id == settings.warpProfile) {
+            // So does a rule to a chain that ends in it.
+            val running = if (chosenWarp != null) settings.warpProfile else tunnelExit
+            val exit = if (running > 0) tunnelExitOf(reads, id, routeChainWrap(reads, id).first ?: -1L) else -1L
+            if (running > 0 && (id == running || exit == running || WarpHop.sameIdentity(reads.get(exit), reads.get(running)))) {
                 pre.outboundMap[id] = Tags.PROXY
                 continue
             }
@@ -399,6 +402,16 @@ class ConfigGenerator @JvmOverloads constructor(
         val l = if (landing > 0 && reads.get(landing) != null) landing else null
         val f = if (front > 0 && reads.get(front) != null) front else null
         return l to f
+    }
+
+    /** The tag of the routing rules' path that leaves through the profile [exit], "" when no rule runs it. */
+    private fun routeTagEndingIn(state: BuildState, exit: Long): String {
+        var suffix = 0
+        for (hops in state.prerequisites.routeOutboundGroups) {
+            if (hops.first() == exit) return hopTag(Tags.ROUTE_CHAIN_PREFIX, suffix)
+            suffix += hops.size
+        }
+        return ""
     }
 
     /**
@@ -1130,7 +1143,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val groupTag = request.groupTag
         val viaUpstream = request.upstreamTag.isNotEmpty()
 
-        class PlannedMember(val member: SelectorMember, val hopIds: List<Long>, val bridges: MemberBridges, val origin: HopOrigin)
+        class PlannedMember(val member: SelectorMember, val hopIds: List<Long>, val bridges: MemberBridges, val origin: HopOrigin, val runningTag: String = "")
 
         // One member the core rejects fails the whole group's start, so drop it instead.
         val existingCarrierIds = state.carrierPlans.keys.toSet()
@@ -1149,7 +1162,13 @@ class ConfigGenerator @JvmOverloads constructor(
             hopIds.add(id)
             if (memberGroup.frontProxyId > 0) hopIds.add(memberGroup.frontProxyId)
             // The WARP that carries everything cannot also be a member behind itself.
-            if (chosenWarp != null && settings.warpProfile in hopIds) continue
+            if (chosenWarp != null && hopIds.any { it == settings.warpProfile || WarpHop.sameIdentity(reads.get(it), reads.get(settings.warpProfile)) }) continue
+            // A rule already runs this WireGuard or MASQUE server, and one identity cannot run twice: the group takes that path.
+            val runningTag = if (reads.get(hopIds.first())?.type in listOf("wireguard", "masque")) routeTagEndingIn(state, hopIds.first()) else ""
+            if (runningTag.isNotEmpty()) {
+                if (!viaUpstream) plannedMembers.add(PlannedMember(member, hopIds, MemberBridges(false, false, false), HopOrigin(selector, emptyList()), runningTag))
+                continue
+            }
             if (viaUpstream && (!chains.fitsBeforeUpstream(hopIds) ||
                     hopIds.any { reads.get(it) is app.rawline.mobile.bg.carrier.NativeCarrier })) continue
             if (reads.get(hopIds.first())?.let(chains::resolvesHostnamesViaDnsRules) == true) request.headsResolveViaDns = true
@@ -1181,7 +1200,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val members = LinkedHashMap<String, Long>()
         for ((idx, planned) in plannedMembers.withIndex()) {
             val bridges = planned.bridges
-            val tag = chains.buildOutboundChain(
+            val tag = if (planned.runningTag.isNotEmpty()) planned.runningTag else chains.buildOutboundChain(
                 ChainRequest(
                     planned.hopIds,
                     hopTag(Tags.POOL_CHAIN_PREFIX, idx),

@@ -170,7 +170,11 @@ type udpAssoc struct {
 	once  sync.Once
 }
 
+// udpFlowLimit bounds the open flows of one association: each takes a goroutine and a 64 KB buffer.
+const udpFlowLimit = 256
+
 type udpFlow struct {
+	used time.Time
 	conn interface {
 		Read([]byte) (int, error)
 		Write([]byte) (int, error)
@@ -282,6 +286,7 @@ func (a *udpAssoc) getFlow(key string, ip net.IP, port int) (*udpFlow, error) {
 		return nil, fmt.Errorf("assoc closed")
 	}
 	if f, ok := a.flow[key]; ok {
+		f.used = time.Now()
 		a.mu.Unlock()
 		return f, nil
 	}
@@ -309,8 +314,22 @@ func (a *udpAssoc) getFlow(key string, ip net.IP, port int) (*udpFlow, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("assoc closed")
 	}
+	var stale *udpFlow
+	if len(a.flow) >= udpFlowLimit {
+		var oldest string
+		for other, flow := range a.flow {
+			if stale == nil || flow.used.Before(stale.used) {
+				oldest, stale = other, flow
+			}
+		}
+		delete(a.flow, oldest)
+	}
+	f.used = time.Now()
 	a.flow[key] = f
 	a.mu.Unlock()
+	if stale != nil {
+		_ = stale.conn.Close()
+	}
 
 	go a.flowReader(key, conn, ip, port)
 	return f, nil

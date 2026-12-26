@@ -2222,7 +2222,8 @@ class XrayStreamSetting {
         if (obj.isEmpty()) return false
         if (obj.contains("finalmask") && obj.isObject("finalmask")) finalmask = obj.obj("finalmask").copy()
         if (ParseDiag.active()) upgradeXrayFinalmask(finalmask)
-        if (obj.contains("method")) network = obj.string("method")
+        // An empty or null "method" is no choice, as in Xray itself.
+        if (obj.string("method").isNotEmpty()) network = obj.string("method")
         else if (obj.contains("network")) network = obj.string("network")
         network = normalizeXrayNetwork(network)
         if (network !in xrayNetworks) return false
@@ -2280,7 +2281,7 @@ class XrayStreamSetting {
      */
     fun parseFromClash(proxy: ClashProxy): Boolean {
         val clashNetwork = proxy.string("network")
-        if (clashNetwork.isNotEmpty()) network = if (clashNetwork == "tcp") "raw" else clashNetwork
+        if (clashNetwork.isNotEmpty()) network = normalizeXrayNetwork(clashNetwork)
         if (network != "raw" && network != "ws" && network != "grpc" && network != "xhttp") return false
         if (proxy.bool("tls")) {
             if (proxy.obj("reality-opts").string("public-key").isEmpty()) {
