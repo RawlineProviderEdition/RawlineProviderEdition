@@ -462,6 +462,15 @@ class UiTourTest {
         "home-compact-idle" to { layout(compact = true); home("groups") },
         "home-tile-removed" to { layout(hiddenTiles = setOf("groups")); home("groups", tiles = "on") },
         "layout-editor-selected" to {
+            // A layout from before the update joins once; what is separated after it stays.
+            layout()
+            MobileHomeLayout.scrollParts = emptySet(); MobileHomeLayout.setGroupHeaderJoined(false)
+            DataStore.configurationStore.remove("home_parts_joined_migrated")
+            MobileHomeLayout.migrateJoined()
+            check(MobileHomeLayout.scrollParts == setOf("chip", "control") && MobileHomeLayout.groupHeaderJoined(false)) { "the update did not join the blocks" }
+            MobileHomeLayout.scrollParts = emptySet()
+            MobileHomeLayout.migrateJoined()
+            check(MobileHomeLayout.scrollParts.isEmpty() && MobileHomeLayout.groupHeaderJoined(false)) { "the user's choice was reset" }
             layout(); editor()
             Thread.sleep(1200)
             // Every part's buttons are shown and opaque from the start, without a tap.
@@ -813,8 +822,8 @@ class UiTourTest {
         MobileHomeLayout.hiddenTiles = hiddenTiles
         MobileHomeLayout.compactControl = compact
         MobileHomeLayout.compactTiles = false
-        MobileHomeLayout.scrollParts = emptySet()
         MobileHomeLayout.chipNearList = false
+        MobileHomeLayout.joinAll()
     }
 
     @Test fun photographOneScreen() {
