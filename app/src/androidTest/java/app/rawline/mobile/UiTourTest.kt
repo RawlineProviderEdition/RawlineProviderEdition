@@ -835,6 +835,9 @@ class UiTourTest {
         MobileHomeLayout.compactControl = compact
         MobileHomeLayout.compactTiles = false
         MobileHomeLayout.chipNearList = false
+        MobileHomeLayout.chipHidden = false
+        MobileHomeLayout.tilesNearList = false
+        MobileHomeLayout.tilesBottom = false
         MobileHomeLayout.joinAll()
     }
 
