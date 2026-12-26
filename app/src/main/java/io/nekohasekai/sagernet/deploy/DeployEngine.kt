@@ -316,8 +316,8 @@ object DeployEngine {
             else { update(5,"Создаю постоянную копию перед деплоем...");createPersistentSafetyBackup(server) }
         }
         update(6,"Загрузка официального установщика")
-        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v23/TARVIS-v23-arm64-v8a-release.apk",
-            "04f88d6e6f742e4adb909329e4c3254261a82e6c49a6ee26ba870a56492ce8fd")
+        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v24/TARVIS-v24-arm64-v8a-release.apk",
+            "24b9da1b25d7f39592a51bafd459605ca7e6e6dbfdf78dbed7186cfe42245261")
         val (script,binary) = ZipFile(apk).use { zip ->
             fun entry(name: String): ByteArray {
                 val item = zip.getEntry(name) ?: error("Нет файла установщика $name")
