@@ -110,6 +110,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
         groupListView.adapter = groupAdapter
         ItemTouchHelper(DragCallback()).attachToRecyclerView(groupListView)
 
+        FirstFrame.hold(view) { groupAdapter.loaded }
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -233,6 +234,8 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
     private inner class GroupAdapter : RecyclerView.Adapter<GroupHolder>() {
 
         val rows = ArrayList<Row>()
+        var loaded = false
+            private set
         var states: Map<Long, Int> = emptyMap()
         var dragging = false
         private var moved = false
@@ -248,6 +251,13 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             }
             if (dragging) {
                 reloadAfterDrag = true
+                return
+            }
+            if (!loaded) {
+                // The first list is simply there; only later changes move.
+                loaded = true
+                rows.addAll(fresh)
+                @Suppress("NotifyDataSetChanged") notifyDataSetChanged()
                 return
             }
             val old = ArrayList(rows)

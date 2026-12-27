@@ -74,7 +74,7 @@ class DeployActivity : ServerScreenActivity() {
             content.removeView(loading)
             if(savedInstanceState==null) supportFragmentManager.beginTransaction().replace(content.id,Screen()).commitNow()
             else screen()?.build()
-        }
+        }.holdFirstFrame(window.decorView)
         // MRTT installs run side by side, each with its own state; the toolbar button shows them while any goes.
         if(kind=="mrtt") {
             if(!intent.getBooleanExtra("directEditor",false)) MrttDeployJobs.attach(this,toolbar,this)

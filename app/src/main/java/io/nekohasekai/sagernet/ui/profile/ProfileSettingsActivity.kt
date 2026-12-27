@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.profile
 
+import app.rawline.mobile.ui.holdFirstFrame
 import app.rawline.mobile.utils.ru
 
 import android.annotation.SuppressLint
@@ -178,11 +179,11 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 EndpointSourceSection.load(if (editingId == 0L) null else proxyEntity, DataStore.editingGroup, editingOutbound)
 
                 onMainDispatcher {
-                    supportFragmentManager.beginTransaction()
+                    if (!isDestroyed) supportFragmentManager.beginTransaction()
                         .replace(R.id.settings, MyPreferenceFragmentCompat())
-                        .commit()
+                        .commitNowAllowingStateLoss()
                 }
-            }
+            }.holdFirstFrame(window.decorView)
         } else {
             isSubscription = intent.getBooleanExtra(EXTRA_IS_SUBSCRIPTION, false)
         }

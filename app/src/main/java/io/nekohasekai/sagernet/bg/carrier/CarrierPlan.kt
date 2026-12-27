@@ -57,7 +57,7 @@ class CarrierPlan private constructor(
                 profile.provider=="teams" || (profile.useServer && profile.hasServerBinding()) -> profile
                 // Nothing bound and nothing chosen: guest calls, as in the other relay profiles.
                 !AccountLab.profileAccount("mrtt", profile.server, profile.serverPort, profile.password).startsWith(if(profile.provider=="max") "max" else "account") &&
-                    (if(profile.provider=="max") AccountLab.linkedMax() else AccountLab.linkedVk()).isEmpty() ->
+                    (if(profile.provider=="max") AccountLab.linkedMax() else AccountLab.linkedVk()).isEmpty() && !AccountLab.signedOut(profile.provider) ->
                     (copyOf(profile) as Mrtt).also { it.provider = "teams" }
                 else -> (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password) }
             }
@@ -99,7 +99,7 @@ class CarrierPlan private constructor(
 
         /** The profile's TURN source: a lab slot or [AccountLab.TEAMS]. */
         private fun source(profile: Outbound, preferTeams: Boolean) = AccountLab.sourceSlot(AccountLab.profileAccount(profile.type, profile.server,
-            profile.serverPort, (profile as? Qwdtt)?.password.orEmpty(), if(preferTeams) AccountLab.TEAMS else ""), AccountLab.linkedVk(), AccountLab.linkedMax())
+            profile.serverPort, (profile as? Qwdtt)?.password.orEmpty(), if(preferTeams) AccountLab.TEAMS else ""), AccountLab.linkedVk(), AccountLab.linkedMax(), AccountLab.signedOut("vk"))
 
         /** The profile can reach VK by itself: its own Auto JS token, or manual call hashes. */
         internal fun ownsCsqttAccess(profile: Csqtt): Boolean =

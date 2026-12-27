@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.scan
 
+import app.rawline.mobile.ui.FirstFrame
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -588,6 +589,7 @@ class ResolverScanActivity : ThemedActivity() {
         })
 
         model.attach(scanId)
+        FirstFrame.hold(window.decorView) { model.row.value != null && model.lists.value != null }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.started()

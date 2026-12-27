@@ -99,6 +99,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         binding.scroolview.applyListInsets()
 
         lastLog = null
+        FirstFrame.hold(view) { viewBinding?.textview?.text?.isNotEmpty() != false }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {

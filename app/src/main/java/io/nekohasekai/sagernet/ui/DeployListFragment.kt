@@ -32,7 +32,8 @@ import kotlinx.coroutines.withContext
 class DeployListFragment : Fragment() {
     private lateinit var body: LinearLayout
     private var load: Job? = null
-    private var cachedItems: List<DeployServer> = emptyList()
+    /** What is drawn, null before the first list. */
+    private var shown: String? = null
     private var openSwipe: MobileSwipeTile? = null
     private val kind get() = arguments?.getString("kind").takeIf { it in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "olcrtc") } ?: "mrtt"
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -44,7 +45,9 @@ class DeployListFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(24))
         }
-        render(cachedItems)
+        // The list in memory is there at once; the stored one then redraws it only when it differs.
+        shown = null
+        DeployStore.cached()?.let { all -> render(all.filter { it.kind == kind && !it.isEmptyDraft() }) }
         return ScrollView(requireContext()).apply {
             setBackgroundColor(MobilePalette.screen); isVerticalScrollBarEnabled = false
             addView(body); applyListInsets()
@@ -63,16 +66,21 @@ class DeployListFragment : Fragment() {
 
     private fun refresh() {
         load?.cancel()
-        load = viewLifecycleOwner.lifecycleScope.launch {
+        val loading = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
                 DeployStore.savedServers().filter { it.kind == kind }
             } }
-            result.onSuccess { items -> cachedItems = items; render(items) }
+            result.onSuccess { items -> render(items) }
                 .onFailure { Toast.makeText(requireContext(), ru("Не удалось загрузить список VPS"), Toast.LENGTH_LONG).show() }
         }
+        load = loading
+        if (shown == null) view?.let(loading::holdFirstFrame)
     }
 
     private fun render(items: List<DeployServer>) {
+        val now = items.joinToString("\n") { it.json.toString() }
+        if (now == shown && openSwipe == null) return
+        shown = now
         body.removeAllViews(); openSwipe = null
         items.forEach { server ->
             val named = server["name"].isNotBlank()

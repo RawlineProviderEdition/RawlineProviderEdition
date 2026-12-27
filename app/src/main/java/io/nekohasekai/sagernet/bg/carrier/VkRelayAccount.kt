@@ -76,6 +76,8 @@ open class VkAccountStore(val slot: String) {
         check(stored.has("cookies")==session.has("cookies") && stored.optString("bindingId")==session.optString("bindingId")) { "Привязка VK была изменена" }
         write(session)
     }
+    /** An account is here, even one whose session can no longer be read. */
+    fun stored() = storage().baseFile.exists()
     fun linked() = read().optJSONObject("cookies")?.toString()?.contains("remixsid=") == true
     /** The device of this account's own calls (auth.anonymLogin with the call token), kept so VK sees one device. */
     fun deviceId(): String = locked {
@@ -179,6 +181,7 @@ open class VkAccountStore(val slot: String) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             // Other bound VK accounts keep serving the profiles; only the last one switches them to manual hashes.
             if(AccountLab.vkSlots().any { it!=slot && AccountLab.vk(it).linked() }) { unlink(); return@withContext }
+            val keys = AccountLab.profilesOnFirst("vk")
             val groups = mutableSetOf<Long>()
             val db = SagerDatabase.instance
             db.runInTransaction {
@@ -201,6 +204,7 @@ open class VkAccountStore(val slot: String) {
             }
             DataStore.configurationStore.putString(VkRelayAccount.DEFAULT_SOURCE,"manual")
             unlink()
+            AccountLab.keep(keys,"vk")
             for(group in groups) GroupRepo.postReload(group)
         }
     }

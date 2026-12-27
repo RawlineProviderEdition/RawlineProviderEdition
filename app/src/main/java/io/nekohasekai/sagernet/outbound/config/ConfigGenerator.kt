@@ -1397,7 +1397,9 @@ class ConfigGenerator @JvmOverloads constructor(
                     state.tunnelDnsLabel = when {
                         state.sstpDnsTag.isNotEmpty() -> "tcp/sstp"
                         state.wireGuardDns.isNotEmpty() && !state.proxyUsesXray -> "udp/wireguard"
-                        else -> null
+                        // The log names what runs: a udp server the transport carries over TCP is not "udp" there.
+                        else -> app.rawline.mobile.bg.proto.DnsDiagnostics.describe("${remoteDnsObj.string("type")}://${remoteDnsObj.string("server")}")
+                            .takeIf { remoteDnsObj.string("type") != DnsServers.buildDnsObj(address).string("type") }
                     }
                 }
                 remoteDnsObj["tag"] = tags[index]

@@ -144,6 +144,11 @@ class EndpointSourceSection(private val fragment: PreferenceFragmentCompat) {
             hintFor = null
             refresh()
         }
+        if (mode.value == MODE_LIST) {
+            // The hint is read a moment later: its line is kept so that the rows below do not move.
+            hint.summary = "\u00A0"
+            hint.isVisible = true
+        }
         refresh()
     }
 

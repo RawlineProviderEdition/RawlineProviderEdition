@@ -53,7 +53,7 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
         toolbar.menu.add(ru("Новый клиент")).setIcon(R.drawable.ic_mobile_add).setShowAsActionFlags(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             .setOnMenuItemClickListener { createForm(); true }
         body = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24)) }
-        progress = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
+        progress = ui.toolbarSpinner(toolbar)
         status = ui.text("", 14f, MobilePalette.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(12), 0, 0) }
         search = ui.input(ru("Поиск клиента")).apply {
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)); background = ui.card().background
@@ -74,29 +74,39 @@ class WdttPlusClientsActivity : ServerScreenActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
-            admin = WdttPlusAdmin(loaded); toolbar.subtitle = loaded["host"]; refresh()
-        }
+            admin = WdttPlusAdmin(loaded); toolbar.subtitle = loaded["host"]
+            state = ServerSeen.get("wdttplus", id)
+            if (state == null) status.text = ru("Загрузка…")
+            refresh()
+        }.holdFirstFrame(window.decorView)
     }
 
     private fun <T> request(key: String? = null, call: () -> T, done: (T) -> Unit) {
         busy = key; progress.visibility = View.VISIBLE; render()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching(call) }
-            busy = null; progress.visibility = View.GONE
+            busy = null; progress.visibility = View.INVISIBLE
             result.onSuccess(done).onFailure { status.text = it.message?.let(::ru) ?: it.javaClass.simpleName; render() }
         }
     }
 
     private fun refresh() {
         if (!this::admin.isInitialized) return
-        request(null, { admin.list() }) { state = it; status.text = ""; render() }
+        request(null, { admin.list() }) {
+            val first = state == null
+            state = it; ServerSeen.put("wdttplus", intent.getStringExtra("server").orEmpty(), it)
+            status.text = ""; render()
+            if (first) ui.appear(body)
+        }
     }
 
     private fun render() {
         if (!this::body.isInitialized) return
         body.removeAllViews()
         state?.let { body.addView(serverCard(it.server)) }
-        body.addView(progress); body.addView(status)
+        body.addView(status)
+        // The server's card and its clients come together, not the search first and the card above it later.
+        if (state == null) return
         body.addView(ui.section(ru("Клиенты")))
         body.addView(search); body.addView(list)
         renderClients()

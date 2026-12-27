@@ -67,10 +67,10 @@ class QwdttAccessActivity : ServerScreenActivity() {
                 override fun afterTextChanged(s: Editable?) { render() }
             })
         }
-        progress = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
+        progress = ui.toolbarSpinner(toolbar)
         status = ui.text("", 14f, MobilePalette.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) }
         list = ui.column()
-        content.addView(search); content.addView(progress); content.addView(status); content.addView(list)
+        content.addView(search); content.addView(status); content.addView(list)
         root.addView(toolbar)
         root.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -88,8 +88,10 @@ class QwdttAccessActivity : ServerScreenActivity() {
                 content.addView(ui.button(ru("Управление трафиком · SOCKS5")) { localProxy() }, 0)
                 content.addView(ui.button(ru("Подписки MRTT")) { subscriptions() }, 0)
             }
+            items = ServerSeen.get("access", loaded.id) ?: emptyList()
+            if (items.isEmpty()) status.text = ru("Загрузка…")
             refresh()
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     /** Runs a server call off the UI thread; failures land in the status line, as in the original. */
@@ -97,7 +99,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
         busy = key; progress.visibility = View.VISIBLE; render()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching(call) }
-            busy = null; progress.visibility = View.GONE
+            busy = null; progress.visibility = View.INVISIBLE
             result.onSuccess(done).onFailure { status.text = it.message?.let(::ru) ?: it.javaClass.simpleName; render() }
         }
     }
@@ -105,9 +107,11 @@ class QwdttAccessActivity : ServerScreenActivity() {
     private fun refresh() {
         if (!this::admin.isInitialized) return
         request(null, { if (mrtt) serverAccounts = runCatching { mrttAdmin.accounts() }.getOrDefault(serverAccounts); admin.list() }) {
-            items = it
+            val first = items.isEmpty()
+            items = it; ServerSeen.put("access", server.id, it)
             status.text = if (it.isNotEmpty()) "" else if (mrtt) ru("Конфигов пока нет. Создайте первый кнопкой «+».") else ru("Доступов пока нет. Создайте первый кнопкой «+».")
             render()
+            if (first) ui.appear(list)
         }
     }
 

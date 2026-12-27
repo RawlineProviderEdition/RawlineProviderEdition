@@ -464,7 +464,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             if(accountType in TEAMS_TYPES && ((editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true ||
                     (editingOutbound as? app.rawline.mobile.outbound.types.Freeturn)?.preferTeams==true)) "teams" else "")
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
-        val addAccount=Preference(requireContext()).apply { isPersistent=false;title=ru("Добавить TURN аккаунт");setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
+        val addAccounts=listOf(Triple("vk",ru("Добавить аккаунт VK"),R.drawable.ic_mobile_vk),Triple("max",ru("Добавить аккаунт MAX"),R.drawable.ic_mobile_max)).associate { (provider,text,icon) ->
+            provider to Preference(requireContext()).apply { isPersistent=false;title=text;setIcon(icon);isVisible=accountChoice!=null }
+        }
         val mrtt=editingOutbound as? app.rawline.mobile.outbound.types.Mrtt
         /** The services this MRTT profile has the server's own account for (MDTT or pinned HTTPS). */
         val serverServices=if(mrtt?.hasServerBinding()==true) listOf("vk","max").filter { runCatching { mrtt.serverBinding(it) }.isSuccess } else emptyList()
@@ -507,13 +509,13 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             accountPick.title=ru("Источник TURN")
             val choice=currentAccount()
             accountPick.summary=accountOptions().firstOrNull { it.first==choice }?.second ?: ru("Аккаунт отвязан. Выберите другой в профиле")
-            addAccount.isVisible=accountPick.isVisible
+            addAccounts.values.forEach { it.isVisible=accountPick.isVisible }
         }
         fun refreshEditors() {
             val source=DataStore.profileCacheStore.getString(cache("hash_source"))
             val automatic = editingOutbound.type in listOf("qwdtt","csqtt","wdttplus") || (editingOutbound.type=="freeturn" && DataStore.profileCacheStore.getString(cache("provider"))=="direct")
             editors["vk_access_token"]?.isVisible=source=="auto_js"
-            (editors["vk_access_token"] as? EditTextPreference)?.dialogMessage=ru("Необязательно: если поле пустое, токен берётся из общей привязки VK в разделе «Деплой протоколов».")
+            (editors["vk_access_token"] as? EditTextPreference)?.dialogMessage=ru("Необязательно: если поле пустое, токен берётся из общей привязки VK в разделе «Лаборатория аккаунтов».")
             editors["rt_masque_server_bootstrap"]?.isEnabled=DataStore.profileCacheStore.getString(cache("rt_masque")) == "true"
             editors.filterKeys { it.startsWith("hash_") && it != "hash_source" }.values.forEach { it.isVisible = !automatic }
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
@@ -725,7 +727,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             }
             editors[path]=preference
             preferenceScreen.addPreference(preference)
-            if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) { preferenceScreen.addPreference(accountPick);preferenceScreen.addPreference(addAccount) }
+            if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) { preferenceScreen.addPreference(accountPick);addAccounts.values.forEach(preferenceScreen::addPreference) }
         }
         fun chooseAccount(picked:String) {
             if(accountType=="mrtt") {
@@ -752,10 +754,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(slot in lab.linkedVk() || slot in lab.linkedMax()) chooseAccount(slot)
             }
         }
-        addAccount.setOnPreferenceClickListener {
-            app.rawline.mobile.ui.TurnAccountPicker.show(requireContext()) { slot,login ->
-                if(login==null) chooseAccount(slot)
-                else { DataStore.profileCacheStore.putString(cache("account_adding"),slot);startActivity(login) }
+        for((provider,row) in addAccounts) row.setOnPreferenceClickListener {
+            app.rawline.mobile.ui.AccountLogin.start(requireContext(),provider) { slot,login ->
+                DataStore.profileCacheStore.putString(cache("account_adding"),slot);startActivity(login)
             }
             true
         }

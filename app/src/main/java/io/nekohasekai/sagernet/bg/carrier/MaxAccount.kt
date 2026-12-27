@@ -72,6 +72,8 @@ object MaxAccount {
         if(binding!=stored) write(binding,slot)
         binding to file
     }
+    /** A binding is here, even one that can no longer be read. */
+    fun stored(slot: String) = storage(slot).baseFile.exists()
     @Synchronized fun current(slot: String = "max"): Binding? = runCatching {
         val bytes = storage(slot).readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

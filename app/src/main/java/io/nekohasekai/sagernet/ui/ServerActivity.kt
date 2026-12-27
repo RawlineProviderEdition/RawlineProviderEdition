@@ -56,12 +56,13 @@ class ServerActivity : ServerScreenActivity() {
         val id = intent.getStringExtra("server") ?: return finish()
         // Drawn at once from the list in memory; the stored copy then redraws it only when it differs.
         if (server == null) DeployStore.cached()?.firstOrNull { it.id == id }?.let { server = it; render(it) }
-        lifecycleScope.launch {
+        val loading = lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { Toast.makeText(this@ServerActivity, ru("Не удалось открыть VPS"), Toast.LENGTH_LONG).show(); finish(); return@launch }
             if (server?.json?.toString() == loaded.json.toString()) return@launch
             server = loaded; render(loaded)
         }
+        if (server == null) loading.holdFirstFrame(window.decorView)
     }
 
     private fun ownerConfig(server: DeployServer) {

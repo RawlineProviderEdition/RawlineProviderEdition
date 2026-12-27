@@ -128,6 +128,8 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         binding.automatic.setOnClickListener { withService { it.autoSelectorSelect(-1) } }
         connection.connect(this, this)
 
+        var shown = false
+        FirstFrame.hold(window.decorView) { shown }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Nothing watched the database while the screen was stopped.
@@ -146,6 +148,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
                 for (signal in reloads) {
                     load()
                     render()
+                    shown = true
                 }
             }
         }

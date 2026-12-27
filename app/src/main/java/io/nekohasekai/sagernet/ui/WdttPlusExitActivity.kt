@@ -82,7 +82,7 @@ class WdttPlusExitActivity : ServerScreenActivity() {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
             exit = WdttPlusExit(applicationContext, loaded); toolbar.subtitle = loaded["host"]; load()
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     private fun load() {

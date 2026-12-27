@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.iplist
 
+import app.rawline.mobile.ui.FirstFrame
 import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.net.Uri
@@ -269,6 +270,7 @@ class IpListsActivity : ThemedActivity(R.layout.layout_ip_lists) {
         recycler.adapter = adapter
         recycler.applyListInsets()
         dragger.attachToRecyclerView(recycler)
+        FirstFrame.hold(window.decorView) { listed }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { model.version.collect { renderImport() } }
@@ -319,6 +321,9 @@ class IpListsActivity : ThemedActivity(R.layout.layout_ip_lists) {
         }
     }
 
+    /** The first list is on the screen. */
+    private var listed = false
+
     private suspend fun load() {
         val (lists, names) = withContext(Dispatchers.IO) {
             val lists = IpListsRepo.getAllIpLists()
@@ -330,6 +335,7 @@ class IpListsActivity : ThemedActivity(R.layout.layout_ip_lists) {
             lists to names
         }
         if (!adapter.submit(lists, names)) return
+        listed = true
         empty.isVisible = lists.isEmpty()
         if (pendingSelect >= 0) {
             val index = lists.indexOfFirst { it.id == pendingSelect }

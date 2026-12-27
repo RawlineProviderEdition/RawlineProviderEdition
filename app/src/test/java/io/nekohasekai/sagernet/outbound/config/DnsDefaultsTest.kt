@@ -38,6 +38,8 @@ class DnsDefaultsTest {
         val dns=JsonInput.parseObject(result.coreConfig).obj("dns").array("servers").filterIsInstance<JsonObject>().first { it.string("tag")=="dns-remote" }
         assertEquals("203.0.113.53",dns.string("server"))
         assertEquals("tcp",dns.string("type"))
+        assertEquals("the log names the transport in use","tcp/custom",result.tunnelDnsLabel)
+        assertFalse("no other provider's resolver is added",JsonInput.parseObject(result.coreConfig).obj("dns").toCompact().contains("1.1.1.1"))
         for(known in listOf("8.8.8.8","9.9.9.9")) DnsServers.forXray(DnsServers.buildDnsObj(known)).let {
             assertEquals("https",it.string("type"));assertEquals(known,it.string("server"))
         }

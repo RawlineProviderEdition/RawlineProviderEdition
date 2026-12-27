@@ -53,8 +53,8 @@ class ProviderRoutingActivity : ThemedActivity() {
             toolbar.title = if (intent.getBooleanExtra("details",false)) getString(R.string.provider_rules_title) else getString(R.string.provider_routing_title)
             if (state == null) supportFragmentManager.beginTransaction().replace(content.id,Screen().apply {
                 arguments = Bundle().apply { putLong("groupId",group.id); putBoolean("details",intent.getBooleanExtra("details",false)); putString("section",intent.getStringExtra("section")) }
-            }).commit()
-        }
+            }).commitNowAllowingStateLoss()
+        }.holdFirstFrame(window.decorView)
     }
 
     class Screen : PreferenceFragmentCompat() {
@@ -62,11 +62,16 @@ class ProviderRoutingActivity : ThemedActivity() {
         private var document = JsonObject()
         private val controls = mutableListOf<Preference>()
         private var saving: Job? = null
+        private var loading: Job? = null
         private val saveLock = Mutex()
         private var fullJson = false
+        override fun onViewCreated(view: android.view.View, state: Bundle?) {
+            super.onViewCreated(view, state)
+            loading?.holdFirstFrame(view)
+        }
         override fun onCreatePreferences(state: Bundle?, rootKey: String?) {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
-            lifecycleScope.launch {
+            loading = lifecycleScope.launch {
                 group = withContext(Dispatchers.IO) {
                     val gid = requireArguments().getLong("groupId")
                     val profiles = SagerDatabase.proxyDao.getByGroup(gid)
@@ -75,6 +80,7 @@ class ProviderRoutingActivity : ThemedActivity() {
                 }
                 if (group == null) return@launch
                 build()
+                if (view != null) showRowsNow()
             }
         }
         private fun build() {

@@ -59,7 +59,7 @@ class ProviderRouteActivity : ServerScreenActivity() {
             existing?.let { ProviderRouting.stored(it) }?.let { (source, stored) -> provider = source; document = stored.copy() }
             globalProxy = ProviderRouting.truth(document, "GlobalProxy", true)
             build(body)
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     private fun build(body: LinearLayout) {

@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import app.rawline.mobile.ui.holdFirstFrame
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -186,7 +187,8 @@ class RouteTesterActivity : ThemedActivity() {
 
     /** fillRouteCombo plus the running entry while connected; keeps the selection when it is still listed. */
     private fun refreshTargets(select: Long? = null, thenTest: Boolean = false) {
-        lifecycleScope.launch {
+        val opening = targets.isEmpty()
+        val loading = lifecycleScope.launch {
             val routes = withContext(Dispatchers.IO) { RouteManager.usable() }
             val list = ArrayList<Target>()
             if (DataStore.serviceState.connected) list.add(Target(TARGET_RUNNING, getString(R.string.route_tester_target_running)))
@@ -204,6 +206,7 @@ class RouteTesterActivity : ThemedActivity() {
             updateHeader()
             if (thenTest) runTest()
         }
+        if (opening) loading.holdFirstFrame(window.decorView)
     }
 
     private fun initialTarget(): Long = when {

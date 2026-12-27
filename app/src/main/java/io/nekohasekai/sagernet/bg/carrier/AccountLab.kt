@@ -88,6 +88,66 @@ object AccountLab {
         DataStore.configurationStore.putString(SELECTION, all.toString())
     }
 
+    private fun unlinkedError(provider: String) = "Аккаунт ${provider.uppercase()}, через который работал профиль, отвязан. " +
+        "Привяжите его снова в лаборатории аккаунтов или выберите в профиле другой источник TURN"
+
+    private fun signedOutError(provider: String) = "Вход в аккаунт ${provider.uppercase()} больше не действует. " +
+        "Войдите заново в лаборатории аккаунтов или выберите в профиле другой источник TURN"
+
+    /** An account is stored but its session cannot be used: its profiles get an error, not another service. */
+    fun signedOut(provider: String): Boolean = if (provider == "max") linkedMax().isEmpty() && maxSlots().any(MaxAccount::stored)
+        else linkedVk().isEmpty() && vkSlots().any { vk(it).stored() }
+
+    /**
+     * The provider's last account is being unlinked: the keys of the profiles that ran on "the first one". They keep
+     * asking for it ([keep]) instead of moving to VK Teams, which is for profiles that never had an account.
+     */
+    internal fun profilesOnFirst(provider: String, outbounds: Sequence<app.rawline.mobile.outbound.Outbound>, chosen: (String, String, Int, String, String) -> String): List<String> {
+        val family = if (provider == "max") "max" else "account"
+        return outbounds.mapNotNull { outbound ->
+            val type = outbound.type
+            val password: String
+            val fallback: String
+            when (outbound) {
+                is app.rawline.mobile.outbound.types.Mrtt -> {
+                    if (outbound.provider != provider || (outbound.useServer && outbound.hasServerBinding())) return@mapNotNull null
+                    password = outbound.password; fallback = ""
+                }
+                // Only MRTT profiles name MAX without choosing an account.
+                is app.rawline.mobile.outbound.types.Freeturn -> {
+                    if (provider != "vk" || outbound.provider == "direct") return@mapNotNull null
+                    password = ""; fallback = if (outbound.preferTeams) TEAMS else ""
+                }
+                is app.rawline.mobile.outbound.types.Qwdtt -> {
+                    if (provider != "vk" || outbound is app.rawline.mobile.outbound.types.Csqtt && CarrierPlan.ownsCsqttAccess(outbound)) return@mapNotNull null
+                    password = outbound.password; fallback = if (outbound.preferTeams) TEAMS else ""
+                }
+                else -> return@mapNotNull null
+            }
+            val choice = chosen(type, outbound.server, outbound.serverPort, password, fallback)
+            val followsFirst = if (outbound is app.rawline.mobile.outbound.types.Mrtt) !choice.startsWith(family) else choice.isEmpty() || choice == HASHES
+            if (followsFirst) profileKey(type, outbound.server, outbound.serverPort, password) else null
+        }.distinct().toList()
+    }
+
+    internal fun profilesOnFirst(provider: String): List<String> = profilesOnFirst(provider,
+        app.rawline.mobile.database.SagerDatabase.proxyDao.getAll().asSequence().map { it.outbound }, ::profileAccount)
+
+    @Synchronized internal fun keep(keys: List<String>, provider: String) {
+        if (keys.isEmpty()) return
+        val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
+        // The slot a new sign-in takes first: binding the account again makes them work.
+        for (key in keys) all.put(key, if (provider == "max") "max" else "account")
+        DataStore.configurationStore.putString(SELECTION, all.toString())
+    }
+
+    /** Reads the database: not on the main thread. */
+    fun unlinkMax(slot: String) {
+        val keys = if (linkedMax().any { it != slot }) emptyList() else profilesOnFirst("max")
+        MaxAccount.clear(slot)
+        keep(keys, "max")
+    }
+
     // Legacy hash selections fall back to the first linked account.
     internal fun chooseSlot(type: String, chosen: String, linked: List<String>, provider: String): String? {
         val family = if (provider == "max") "max" else "account"
@@ -95,7 +155,7 @@ object AccountLab {
         val wanted = chosen.takeIf { it.startsWith(family) }.orEmpty()
         if (wanted.isEmpty()) return linked.firstOrNull()
             ?: error("Привяжите аккаунт ${provider.uppercase()} в лаборатории аккаунтов для ${type.uppercase()}")
-        check(wanted in linked) { "Аккаунт ${provider.uppercase()} профиля отвязан. Выберите другой аккаунт в профиле" }
+        check(wanted in linked) { unlinkedError(provider) }
         return wanted
     }
 
@@ -106,13 +166,13 @@ object AccountLab {
      * Where a profile takes its TURN: the account it chose, whatever its service; none chosen is the first VK account,
      * and guest VK Teams calls when there is none. A chosen account that was unbound is an error, never another service.
      */
-    internal fun sourceSlot(chosen: String, vk: List<String>, max: List<String>): String = when {
+    internal fun sourceSlot(chosen: String, vk: List<String>, max: List<String>, vkSignedOut: Boolean = false): String = when {
         chosen == TEAMS -> TEAMS
         chosen.startsWith("account") || chosen.startsWith("max") -> {
-            check(chosen in vk || chosen in max) { "Аккаунт профиля отвязан. Выберите другой аккаунт в профиле" }
+            check(chosen in vk || chosen in max) { unlinkedError(if (chosen.startsWith("max")) "max" else "vk") }
             chosen
         }
-        else -> vk.firstOrNull() ?: TEAMS
+        else -> vk.firstOrNull() ?: if (vkSignedOut) error(signedOutError("vk")) else TEAMS
     }
 
     /** The turn_account of a launch config, or null when the profile works by its hashes. */

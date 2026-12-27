@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui.settings
 
+import app.rawline.mobile.ui.showRowsNow
+import app.rawline.mobile.ui.FirstFrame
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -182,6 +184,8 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        loaded = false
+        FirstFrame.hold(view) { loaded }
         model.resultsChanged.observe(viewLifecycleOwner) { showRows() }
         model.saved.observe(viewLifecycleOwner) { reload() }
         model.progress.observe(viewLifecycleOwner) { showProgress(it) }
@@ -309,12 +313,14 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
         if (!isAdded) return
         rows = list
         chosen = used
+        val first = !loaded
         loaded = true
         serverName = server?.displayName().orEmpty()
         serverId = server?.takeIf { usableServer(it) && !WarpProfiles.isWarp(it.outbound) }?.id ?: 0L
         pref<SwitchPreference>(SettingsRegistry.ENABLE_WARP.key).isChecked = DataStore.enableWarp
         showRows()
         showPath()
+        if (first) showRowsNow()
     }
 
     private fun usableServer(server: ProxyEntity) =

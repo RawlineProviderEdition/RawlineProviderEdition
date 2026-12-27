@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import app.rawline.mobile.ui.holdFirstFrame
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
@@ -156,7 +157,7 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
                 .replace(R.id.settings, RuleFragment())
                 .commitNowAllowingStateLoss()
             DataStore.profileCacheStore.registerChangeListener(this@RouteRuleActivity)
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

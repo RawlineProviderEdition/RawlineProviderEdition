@@ -33,6 +33,15 @@ internal class ServerUi(private val context: Context) {
         background = GradientDrawable().apply { setColor(MobilePalette.surface); cornerRadius = dp(radius).toFloat(); setStroke(1,MobilePalette.outline) }
     }
 
+    /** The screen's "busy" sign, in the toolbar: in the page it pushed the rows down and let them jump back. */
+    fun toolbarSpinner(toolbar: androidx.appcompat.widget.Toolbar) = android.widget.ProgressBar(context).apply {
+        isIndeterminate = true; visibility = View.INVISIBLE; indeterminateTintList = ColorStateList.valueOf(accent)
+        toolbar.addView(this, androidx.appcompat.widget.Toolbar.LayoutParams(dp(24), dp(24), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
+    }
+
+    /** What the server answered comes in softly, all of it together. */
+    fun appear(view: View) { view.alpha = 0f; view.animate().alpha(1f).setDuration(180).start() }
+
     fun well() = GradientDrawable().apply {
         setColor(MobilePalette.well); cornerRadius = dp(MobilePalette.wellDp).toFloat()
     }
@@ -314,3 +323,10 @@ internal class ServerUi(private val context: Context) {
 
 /** The server screens: every themed screen now shares the same transition. */
 abstract class ServerScreenActivity(contentLayoutId: Int = 0) : ThemedActivity(contentLayoutId)
+
+/** What each server last answered, for this run of the app: its screen opens with that and then asks again. Main thread only. */
+internal object ServerSeen {
+    private val answers = HashMap<String, Any>()
+    fun put(screen: String, server: String, answer: Any) { answers["$screen:$server"] = answer }
+    @Suppress("UNCHECKED_CAST") fun <T> get(screen: String, server: String): T? = answers["$screen:$server"] as T?
+}

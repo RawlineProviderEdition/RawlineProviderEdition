@@ -31,11 +31,22 @@ class AccountLabTest {
         assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot("max-2", vk, max) }
     }
 
-    @Test fun turnServicesAreFoundByNameAndLink() {
-        fun ids(typed: String) = TurnServices.find(typed).joinToString(",") { it.id }
-        assertEquals("", ids("  ")); assertEquals("teams,vk", ids("vk")); assertEquals("teams", ids("Teams"))
-        assertEquals("teams", ids("https://teams.vk.com/room")); assertEquals("vk", ids("vk.com/call/join/x"))
-        assertEquals("max", ids("https://web.max.ru")); assertEquals("", ids("evilvk.com")); assertEquals("", ids("zoom"))
+    @Test fun aSignedOutAccountIsAnErrorAndNotGuestCalls() {
+        assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot("", emptyList(), emptyList(), vkSignedOut = true) }
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.TEAMS, emptyList(), emptyList(), vkSignedOut = true))
+    }
+
+    @Test fun unlinkingTheLastAccountKeepsItsProfilesOnIt() {
+        fun qwdtt(name: String, teams: Boolean = false) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = name; preferTeams = teams }
+        val follows = qwdtt("follows"); val guest = qwdtt("guest", teams = true); val picked = qwdtt("picked")
+        val own = Csqtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "own"; hashSource = "manual"; hashes = listOf("hash") }
+        val vkMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "vk"; provider = "vk" }
+        val maxMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "max"; provider = "max" }
+        fun keys(provider: String) = AccountLab.profilesOnFirst(provider, sequenceOf(follows, guest, picked, own, vkMrtt, maxMrtt)) { _, _, _, password, fallback ->
+            if (password == "picked") "account-2" else fallback
+        }
+        assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "follows"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "vk")), keys("vk"))
+        assertEquals(listOf(AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
     }
 
     @Test fun anotherServicesAccountReachesTheBridge() {

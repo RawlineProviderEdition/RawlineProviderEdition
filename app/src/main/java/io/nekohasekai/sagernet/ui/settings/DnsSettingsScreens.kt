@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui.settings
 
+import app.rawline.mobile.ui.showRowsNow
+import app.rawline.mobile.ui.holdFirstFrame
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
@@ -133,15 +135,22 @@ class DnsSettingsFragment : SettingsScreenFragment(R.xml.settings_dns) {
     /** The own DNS of the routing profile in effect replaces the servers and behaviour here (RouteDns::Current). */
     private fun showRouteOverride() {
         val note = findPreference<Preference>(KEY_ROUTE_OVERRIDE) ?: return
-        lifecycleScope.launch {
+        val opening = !overrideKnown
+        val loading = lifecycleScope.launch {
             val name = withContext(Dispatchers.IO) {
                 val id = RouteManager.activeRouteId()
                 if (RouteManager.customDns(id) == null) null else SagerDatabase.routeDao.getProfile(id)?.name
             }
             note.summary = name?.let { getString(R.string.dns_route_override_note, it) }
+            val changed = note.isVisible != (name != null)
             note.isVisible = name != null
+            overrideKnown = true
+            if (opening && changed && view != null) showRowsNow()
         }
+        if (opening) view?.let(loading::holdFirstFrame)
     }
+
+    private var overrideKnown = false
 
     /** dns-local resolves the other servers' names, so it cannot depend on one itself. */
     private fun localDnsProblem(text: String): String {

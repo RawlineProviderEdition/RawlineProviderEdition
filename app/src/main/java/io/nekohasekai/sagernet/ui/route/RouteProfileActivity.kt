@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import app.rawline.mobile.ui.holdFirstFrame
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
@@ -233,7 +234,7 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
                 markDns()
             }
             refreshAll()
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     private fun nameProblem(p: RouteProfile): String = Validation.required(p.name)
