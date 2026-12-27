@@ -305,7 +305,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> { result.remove("doc_urls");result.remove("max_token");result.remove("max_uid") }
             }
         }
-        if (type in TEAMS_TYPES && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
+        if (type in TEAMS_TYPES && accountChoice!=null) {
+            result["prefer_teams"]=accountChoice=="teams"
+            result["prefer_max"]=accountChoice==app.rawline.mobile.bg.carrier.AccountLab.ANY_MAX
+        }
         val candidate = OutboundFactory.newByType(type)
         // A profile may be saved without hashes and get them later; the launch asks for them.
         val checked = if(type in listOf("qwdtt","csqtt","mrtt","wdttplus") && result.array("hashes").isEmpty()) result.copy().also { it["hashes"]=JsonArray.of("0".repeat(16)) } else result
@@ -461,8 +464,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 (source=="manual" && DataStore.profileCacheStore.getString(cache("hashes")).orEmpty().isNotBlank()) }
         if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: if(csqttOwn)
             lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
-            if(accountType in TEAMS_TYPES && ((editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true ||
-                    (editingOutbound as? app.rawline.mobile.outbound.types.Freeturn)?.preferTeams==true)) "teams" else "")
+            if(accountType in TEAMS_TYPES) lab.defaultSource(editingOutbound) else "")
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
         val addAccounts=listOf(Triple("vk",ru("Добавить аккаунт VK"),R.drawable.ic_mobile_vk),Triple("max",ru("Добавить аккаунт MAX"),R.drawable.ic_mobile_max)).associate { (provider,text,icon) ->
             provider to Preference(requireContext()).apply { isPersistent=false;title=text;setIcon(icon);isVisible=accountChoice!=null }
@@ -489,13 +491,16 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         fun accountOptions(): List<Pair<String,String>> {
             val vk=lab.linkedVk().isNotEmpty()
             val first="" to (csqttOwnAccess()?.let { ru("$it (по умолчанию)") } ?: if(vk) ru("Первый аккаунт VK (по умолчанию)") else ru("VK Teams без аккаунта (по умолчанию)"))
-            return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+
+            // Only for a profile that follows it: the bound accounts are listed anyway.
+            val anyMax=if(accountChoice!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
+                if(lab.linkedMax().isEmpty()) ru("Первый аккаунт MAX (пока нет: VK Teams)") else ru("Первый аккаунт MAX"))
+            return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+anyMax+
                 lab.accounts().map { it.id to (if(it.provider=="vk") "VK: "+it.name else it.name) }+("teams" to ru("VK Teams (без аккаунта)"))
         }
         /** The chosen entry of [accountOptions]. MRTT keeps its service and the server's account in fields of its own. */
         fun currentAccount(): String {
             val choice=accountChoice.orEmpty()
-            if(accountType!="mrtt") return choice.takeIf { it=="teams" || it.startsWith("account") || it.startsWith("max") }.orEmpty()
+            if(accountType!="mrtt") return choice.takeIf { it=="teams" || it==lab.ANY_MAX || it.startsWith("account") || it.startsWith("max") }.orEmpty()
             val provider=DataStore.profileCacheStore.getString(cache("provider"))
             return when {
                 provider=="teams" -> "teams"

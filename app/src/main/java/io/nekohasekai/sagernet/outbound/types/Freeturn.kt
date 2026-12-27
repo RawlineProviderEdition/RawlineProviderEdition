@@ -40,7 +40,8 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** The lab account's VK token: set on a launch-only copy, never stored, exported or shared. */
     @JvmField var vkToken = ""
     /** VK Teams instead of the account: the bundled qwdtt helper's guest calls (carriers/freeturn/teams.go). */
-    @JvmField var preferTeams = false
+    @JvmField var preferTeams = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.flag("freeturn", "prefer_teams") }.getOrDefault(false)
+    @JvmField var preferMax = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.max("freeturn") }.getOrDefault(false)
     /** Set on a launch-only copy when VK Teams is the profile's TURN source. */
     @JvmField var teams = false
     /** Another service's account (AccountLab.slotTurnAccount) on a launch-only copy: its TURN comes from the same helper. */
@@ -104,6 +105,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
         preferTeams = obj.bool("prefer_teams")
+        preferMax = app.rawline.mobile.outbound.RelayImportDefaults.wantsMax(obj)
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()
         kcp = if (obj.contains("kcp")) obj.obj("kcp") else null
@@ -137,9 +139,10 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         "dns_mode" to dnsMode, "dns_servers" to dnsServers, "manual_captcha" to manualCaptcha, "turn_host" to turnHost, "wg_config" to wgConfig).also { obj ->
         kcp?.let { obj["kcp"] = it }
         if (preferTeams) obj["prefer_teams"] = true
+        if (preferMax) obj["prefer_max"] = true
     }
 
-    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams") }
+    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams"); it.remove("prefer_max") }
 
     override fun exportToLink(): String {
         val obj = jsonObjectOf("v" to 1, "provider" to provider, "peer" to Hosts.displayAddress(server, serverPort), "transport" to relayTransport, "mode" to tunnelMode)

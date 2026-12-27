@@ -19,13 +19,14 @@ object RelayImportDefaults {
     private val captcha = listOf(Option("auto", "Автоматически, с окном браузера при неудаче"), Option("wv", "Окно браузера"), Option("rjs", "Автоматически"))
     private val srtp = listOf(Option("auto", "Автоматически"), Option("wrap", "WRAP-SRTP"), Option("dtls", "DTLS-SRTP"))
     private fun numbers(vararg values: Int) = values.map { Option(it, it.toString()) }
-    private val teams = listOf(Option(false, "Аккаунт VK"), Option(true, "VK Teams (без аккаунта)"))
+    /** "max" is written to a profile as prefer_max ([wantsMax]): the first MAX account. */
+    private val teams = listOf(Option(false, "Аккаунт VK"), Option("max", "Аккаунт MAX"), Option(true, "VK Teams (без аккаунта)"))
     private val tarvisFingerprints = listOf(Option("firefox", "Firefox"), Option("chrome", "Chrome"), Option("safari", "Safari"),
         Option("ios", "iOS"), Option("android", "Android"), Option("random", "Случайный"))
 
     val protocols = listOf(
         Protocol("qwdtt", "qWDTT", listOf(
-            Field("prefer_teams", "Вход", teams, false),
+            Field("prefer_teams", "Вход", teams, false, listOf("prefer_max")),
             Field("mode", "Режим туннеля", listOf(Option("wg", "WG"), Option("raw", "RAW")), "wg"),
             Field("turn_tcp", "Транспорт TURN", listOf(Option(false, "UDP"), Option(true, "TCP")), true, listOf("turn_transport")),
             Field("captcha_mode", "Обработка капчи", captcha, "auto"),
@@ -36,7 +37,7 @@ object RelayImportDefaults {
             Field("workers", "Потоки", numbers(9, 18, 27, 36, 45, 54), 9, listOf("workersPerHash"), "С одним хешем или VK Teams — не больше 27"),
         )),
         Protocol("wdttplus", "TARVIS (WDTT Plus)", listOf(
-            Field("prefer_teams", "Вход", teams, false),
+            Field("prefer_teams", "Вход", teams, false, listOf("prefer_max")),
             Field("engine", "Движок", listOf(Option("qwdtt", "qWDTT"), Option("wdttplus", "TARVIS (WDTT Plus)")), "qwdtt",
                 hint = "Для ссылок wdtt:// старого формата"),
             Field("mode", "Режим qWDTT", listOf(Option("wg", "WG"), Option("raw", "RAW")), "wg", hint = "Когда профиль работает на движке qWDTT"),
@@ -55,7 +56,7 @@ object RelayImportDefaults {
             Field("workers", "Потоки", numbers(3, 6, 9, 12, 18, 24, 36, 50, 100), 9),
         )),
         Protocol("csqtt", "CSQTT", listOf(
-            Field("prefer_teams", "Вход", teams, false),
+            Field("prefer_teams", "Вход", teams, false, listOf("prefer_max")),
             Field("turn_transport", "Транспорт TURN", listOf(Option("udp", "UDP"), Option("tcp_tls", "TCP/TLS")), "udp", listOf("turn_tcp")),
             Field("srtp_mode", "Режим SRTP", srtp, "auto"),
             Field("obfs", "Обфускация", listOf(Option("unified", "Аудио + видео"), Option("audio", "Аудио"), Option("video", "Видео")), "unified"),
@@ -70,7 +71,7 @@ object RelayImportDefaults {
         )),
         // The mode, the bond and the obfuscation must match the server: its link names them, so they are not offered here.
         Protocol("freeturn", "FreeTurn", listOf(
-            Field("prefer_teams", "Вход", teams, false),
+            Field("prefer_teams", "Вход", teams, false, listOf("prefer_max")),
             Field("relay_transport", "Транспорт TURN", listOf(Option("tcp", "TCP/TLS"), Option("udp", "UDP")), "tcp"),
             Field("threads", "Потоки", numbers(4, 8, 12, 16, 24, 32, 48, 64), 12),
             Field("streams_per_cred", "Потоков на учётку", numbers(4, 6, 8, 10, 12, 16, 24), 12),
@@ -136,6 +137,11 @@ object RelayImportDefaults {
     }
     fun text(kind: String, key: String): String = value(kind, key)?.toString().orEmpty()
     fun flag(kind: String, key: String): Boolean = value(kind, key) == true
+
+    /** The default sign-in is the first MAX account. */
+    fun max(kind: String): Boolean = value(kind, "prefer_teams") == "max"
+    /** The same choice in a profile's JSON: its own prefer_max, or the default [apply] has filled in. */
+    fun wantsMax(obj: JsonObject): Boolean = obj.bool("prefer_max") || obj["prefer_teams"]?.toString() == "max"
 
     fun isBuiltin(kind: String, key: String): Boolean = field(kind, key).let { it == null || value(kind, key) == it.builtin }
     /** Nothing in the protocol's set differs from the built-in values. */

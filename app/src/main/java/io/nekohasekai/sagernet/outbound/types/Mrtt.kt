@@ -32,7 +32,7 @@ class Mrtt:Qwdtt() {
     var clientPort=9000
     var turnTransport=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","turn_transport") }.getOrNull()?.ifEmpty { null } ?: "udp"
     var srtpMode="auto"
-    init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
+    init { type="mrtt";preferMax=false;serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
     override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else if(provider=="teams") "VK Teams" else "VK")+")"
 
     override fun parseFromJson(source:JsonObject):Boolean {

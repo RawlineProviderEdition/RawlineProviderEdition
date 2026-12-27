@@ -27,6 +27,10 @@ class AccountLabTest {
         assertEquals("account-2", AccountLab.sourceSlot("", vk, max))
         assertEquals("max", AccountLab.sourceSlot("max", vk, max))
         assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.TEAMS, vk, max))
+        // MAX as the default: its first account, or guest calls while there is none.
+        assertEquals("max", AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, max))
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, emptyList()))
+        assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, emptyList(), maxSignedOut = true) }
         // A chosen account that was unbound is an error, never a silent switch to another service.
         assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot("max-2", vk, max) }
     }
@@ -39,14 +43,15 @@ class AccountLabTest {
     @Test fun unlinkingTheLastAccountKeepsItsProfilesOnIt() {
         fun qwdtt(name: String, teams: Boolean = false) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = name; preferTeams = teams }
         val follows = qwdtt("follows"); val guest = qwdtt("guest", teams = true); val picked = qwdtt("picked")
+        val onMax = qwdtt("on-max").apply { preferMax = true }
         val own = Csqtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "own"; hashSource = "manual"; hashes = listOf("hash") }
         val vkMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "vk"; provider = "vk" }
         val maxMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "max"; provider = "max" }
-        fun keys(provider: String) = AccountLab.profilesOnFirst(provider, sequenceOf(follows, guest, picked, own, vkMrtt, maxMrtt)) { _, _, _, password, fallback ->
+        fun keys(provider: String) = AccountLab.profilesOnFirst(provider, sequenceOf(follows, guest, picked, onMax, own, vkMrtt, maxMrtt)) { _, _, _, password, fallback ->
             if (password == "picked") "account-2" else fallback
         }
         assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "follows"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "vk")), keys("vk"))
-        assertEquals(listOf(AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
+        assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "on-max"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
     }
 
     @Test fun anotherServicesAccountReachesTheBridge() {

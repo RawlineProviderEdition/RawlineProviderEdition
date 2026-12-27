@@ -113,19 +113,19 @@ object AccountLab {
                     if (outbound.provider != provider || (outbound.useServer && outbound.hasServerBinding())) return@mapNotNull null
                     password = outbound.password; fallback = ""
                 }
-                // Only MRTT profiles name MAX without choosing an account.
                 is app.rawline.mobile.outbound.types.Freeturn -> {
-                    if (provider != "vk" || outbound.provider == "direct") return@mapNotNull null
-                    password = ""; fallback = if (outbound.preferTeams) TEAMS else ""
+                    if (outbound.provider == "direct") return@mapNotNull null
+                    password = ""; fallback = defaultSource(outbound)
                 }
                 is app.rawline.mobile.outbound.types.Qwdtt -> {
-                    if (provider != "vk" || outbound is app.rawline.mobile.outbound.types.Csqtt && CarrierPlan.ownsCsqttAccess(outbound)) return@mapNotNull null
-                    password = outbound.password; fallback = if (outbound.preferTeams) TEAMS else ""
+                    if (outbound is app.rawline.mobile.outbound.types.Csqtt && CarrierPlan.ownsCsqttAccess(outbound)) return@mapNotNull null
+                    password = outbound.password; fallback = defaultSource(outbound)
                 }
                 else -> return@mapNotNull null
             }
             val choice = chosen(type, outbound.server, outbound.serverPort, password, fallback)
-            val followsFirst = if (outbound is app.rawline.mobile.outbound.types.Mrtt) !choice.startsWith(family) else choice.isEmpty() || choice == HASHES
+            val followsFirst = if (outbound is app.rawline.mobile.outbound.types.Mrtt) !choice.startsWith(family)
+                else if (provider == "max") choice == ANY_MAX else choice.isEmpty() || choice == HASHES
             if (followsFirst) profileKey(type, outbound.server, outbound.serverPort, password) else null
         }.distinct().toList()
     }
@@ -161,13 +161,26 @@ object AccountLab {
 
     /** VK Teams guest calls instead of an account. */
     const val TEAMS = "teams"
+    /** The first bound MAX account, whichever it is: the counterpart of an empty choice for VK. */
+    const val ANY_MAX = "any-max"
+
+    /** What a profile with no choice of its own follows. */
+    fun defaultSource(outbound: app.rawline.mobile.outbound.Outbound): String {
+        val (teams, max) = when (outbound) {
+            is app.rawline.mobile.outbound.types.Freeturn -> outbound.preferTeams to outbound.preferMax
+            is app.rawline.mobile.outbound.types.Qwdtt -> outbound.preferTeams to outbound.preferMax
+            else -> false to false
+        }
+        return if (teams) TEAMS else if (max) ANY_MAX else ""
+    }
 
     /**
-     * Where a profile takes its TURN: the account it chose, whatever its service; none chosen is the first VK account,
-     * and guest VK Teams calls when there is none. A chosen account that was unbound is an error, never another service.
+     * Where a profile takes its TURN: the account it chose, whatever its service; none chosen is the first VK account
+     * (the first MAX one for [ANY_MAX]), and guest VK Teams calls when there is none. A chosen account that was unbound is an error, never another service.
      */
-    internal fun sourceSlot(chosen: String, vk: List<String>, max: List<String>, vkSignedOut: Boolean = false): String = when {
+    internal fun sourceSlot(chosen: String, vk: List<String>, max: List<String>, vkSignedOut: Boolean = false, maxSignedOut: Boolean = false): String = when {
         chosen == TEAMS -> TEAMS
+        chosen == ANY_MAX -> max.firstOrNull() ?: if (maxSignedOut) error(signedOutError("max")) else TEAMS
         chosen.startsWith("account") || chosen.startsWith("max") -> {
             check(chosen in vk || chosen in max) { unlinkedError(if (chosen.startsWith("max")) "max" else "vk") }
             chosen

@@ -8,6 +8,7 @@ import androidx.core.widget.addTextChangedListener
 import androidx.preference.EditTextPreference
 import com.google.android.material.textfield.TextInputLayout
 import app.rawline.mobile.R
+import app.rawline.mobile.group.InlineSubscriptions
 import app.rawline.mobile.group.ProviderLinks
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.readableMessage
@@ -38,7 +39,7 @@ constructor(
                 }
 
                 try {
-                    if (ProviderLinks.isProviderLink(link.toString()) || app.rawline.mobile.group.InlineSubscriptions.isLink(link.toString())) {
+                    if (ProviderLinks.isProviderLink(link.toString()) || InlineSubscriptions.isLink(link.toString())) {
                         // Decryption is validated on IO during import/refresh; typing here only classifies the link.
                         linkLayout.isErrorEnabled = false
                         return

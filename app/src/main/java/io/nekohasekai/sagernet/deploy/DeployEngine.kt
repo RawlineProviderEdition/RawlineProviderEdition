@@ -47,7 +47,8 @@ object DeployEngine {
         job?.cancel();trustReply?.complete(false);questionReply?.complete(-1);download?.cancel()
         scope.launch { session?.disconnect();runCatching { socket?.close() } }
     }
-    /** "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
+    private fun loginSource(server: DeployServer?) = when(server?.get("profileLogin")) { "teams" -> AccountLab.TEAMS; "max" -> AccountLab.ANY_MAX; else -> "" }
+    /** "Вход в профилях", as on the desktop: VK Teams or the first MAX account for every profile of this server, or each profile's own choice.
      *  Applied when the server is saved and when it is installed (the tunnel port may have moved). */
     fun applyProfileLogin(server: DeployServer) {
         if(server.kind !in listOf("qwdtt","csqtt","wdttplus","freeturn") || server["host"].isBlank()) return
@@ -57,8 +58,9 @@ object DeployEngine {
             // default port (its install moves it) must not change that server's choice.
             if(runCatching { DeployStore.all() }.getOrDefault(emptyList()).any { it.id != server.id && it.kind == server.kind &&
                     it["host"].trim().equals(host, true) && runCatching { it.port("peerPort") }.getOrNull() == port }) return
-            if(server["profileLogin"]=="teams") AccountLab.setProfileAccount(server.kind,host,port,"teams")
-            else if(AccountLab.profileAccount(server.kind,host,port)=="teams") AccountLab.clearProfileAccount(server.kind,host,port)
+            val login=loginSource(server)
+            if(login.isNotEmpty()) AccountLab.setProfileAccount(server.kind,host,port,login)
+            else if(AccountLab.profileAccount(server.kind,host,port) in listOf(AccountLab.TEAMS,AccountLab.ANY_MAX)) AccountLab.clearProfileAccount(server.kind,host,port)
         }
     }
     /** [removeData] chooses WDTT Plus's full removal over keeping /etc/wdtt; other protocols ignore it. */
@@ -81,8 +83,12 @@ object DeployEngine {
                     val peer = runCatching { copy.port("peerPort") }.getOrDefault(0)
                     val owner = saved.firstOrNull { it.id != copy.id && it.kind == copy.kind &&
                             it["host"].trim().equals(copy["host"].trim(), true) && runCatching { it.port("peerPort") }.getOrNull() == formerPeer }
-                    if(peer != formerPeer && formerPeer > 0 && owner?.get("profileLogin") != "teams")
-                        runCatching { if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)=="teams") AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer) }
+                    if(peer != formerPeer && formerPeer > 0 && loginSource(owner) != loginSource(copy))
+                        runCatching { 
+                            if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)==loginSource(copy)) {
+                                if(loginSource(owner).isEmpty()) AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer)
+                                else AccountLab.setProfileAccount(copy.kind,copy["host"].trim(),formerPeer,loginSource(owner))
+                            } }
                     applyProfileLogin(copy)
                 }
             }

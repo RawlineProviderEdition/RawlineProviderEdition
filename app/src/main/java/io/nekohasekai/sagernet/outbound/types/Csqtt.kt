@@ -16,7 +16,7 @@ class Csqtt:Qwdtt() {
     var version = "2.5.0"
     /** CSQTT 2.6 over TCP/TLS: how the start of the TURN stream is split. */
     var dpiSplit = "off"
-    init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified";preferTeams=defaultTeams("csqtt") }
+    init { type="csqtt";serverPort=46000;workers=10;turnTcp=false;obfs="unified";preferTeams=defaultTeams("csqtt");preferMax=defaultMax("csqtt") }
     override fun displayType()=(if(version=="2.1.9") "CSQTT 2.1.9 (" else if(version=="2.5.3") "CSQTTR 2.5.3 (" else if(version=="2.6.0") "CSQTT 2.6 (" else "CSQTT (")+turnTransport.uppercase()+")"
     override fun parseFromJson(source:JsonObject):Boolean {
         val obj=app.rawline.mobile.outbound.RelayImportDefaults.apply("csqtt",source)
@@ -125,7 +125,7 @@ class Csqtt:Qwdtt() {
                 // As on the desktop: the transport takes TURN from the bridge (csqtt_turn_account.py); its one "hash"
                 // only names the call set.
                 it["hashes"]=JsonArray.of(TEAMS_HASH);it["hash_source"]="manual";it["vk_anon_path"]="vkcalls"
-                it.remove("vk_access_token");it.remove("prefer_teams")
+                it.remove("vk_access_token");it.remove("prefer_teams");it.remove("prefer_max")
                 it["turn_account"]=turnAccount ?: jsonObjectOf("provider" to "teams")
             }
         }

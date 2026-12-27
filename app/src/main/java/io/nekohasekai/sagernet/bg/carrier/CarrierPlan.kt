@@ -62,7 +62,7 @@ class CarrierPlan private constructor(
                 else -> (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password) }
             }
             profile is Freeturn -> {
-                val slot = if(profile.provider == "direct") null else source(profile, profile.preferTeams)
+                val slot = if(profile.provider == "direct") null else source(profile)
                 when {
                     slot == null -> profile
                     slot == AccountLab.TEAMS -> copyOf(profile).also { it.teams = true }
@@ -83,7 +83,7 @@ class CarrierPlan private constructor(
             profile is Csqtt && profile.turnAccount == null && ownsCsqttAccess(profile) &&
                 AccountLab.profileChoice(profile.type, profile.server, profile.serverPort, profile.password).let { it.isEmpty() || it == AccountLab.HASHES } -> profile
             profile is Qwdtt -> {
-                val slot = if(profile.turnAccount != null) "" else source(profile, profile.preferTeams)
+                val slot = if(profile.turnAccount != null) "" else source(profile)
                 if(slot == AccountLab.TEAMS) copyOf(profile).also { it.teams = true }
                 else {
                     val account = profile.turnAccount ?: AccountLab.slotTurnAccount(slot, interactive)
@@ -98,8 +98,8 @@ class CarrierPlan private constructor(
         }
 
         /** The profile's TURN source: a lab slot or [AccountLab.TEAMS]. */
-        private fun source(profile: Outbound, preferTeams: Boolean) = AccountLab.sourceSlot(AccountLab.profileAccount(profile.type, profile.server,
-            profile.serverPort, (profile as? Qwdtt)?.password.orEmpty(), if(preferTeams) AccountLab.TEAMS else ""), AccountLab.linkedVk(), AccountLab.linkedMax(), AccountLab.signedOut("vk"))
+        private fun source(profile: Outbound) = AccountLab.sourceSlot(AccountLab.profileAccount(profile.type, profile.server,
+            profile.serverPort, (profile as? Qwdtt)?.password.orEmpty(), AccountLab.defaultSource(profile)), AccountLab.linkedVk(), AccountLab.linkedMax(), AccountLab.signedOut("vk"), AccountLab.signedOut("max"))
 
         /** The profile can reach VK by itself: its own Auto JS token, or manual call hashes. */
         internal fun ownsCsqttAccess(profile: Csqtt): Boolean =

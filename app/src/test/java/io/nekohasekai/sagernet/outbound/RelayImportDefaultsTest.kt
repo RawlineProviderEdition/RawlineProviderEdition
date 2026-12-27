@@ -78,6 +78,21 @@ class RelayImportDefaultsTest {
         assertEquals("1.1.1.1:53", room.exportToJson().string("dns")); assertEquals("cd".repeat(32), room.exportToJson().string("key"))
     }
 
+    @Test fun theMaxChoiceIsStoredByEveryTurnProtocol() {
+        for (kind in listOf("qwdtt", "wdttplus", "csqtt", "freeturn")) {
+            assertTrue(kind, RelayImportDefaults.find(kind)!!.fields.first { it.key == "prefer_teams" }.options.any { it.value == "max" })
+            fun read(source: app.rawline.mobile.outbound.json.JsonObject) = when (kind) {
+                "qwdtt" -> Qwdtt(); "csqtt" -> Csqtt(); "freeturn" -> app.rawline.mobile.outbound.types.Freeturn(); else -> app.rawline.mobile.outbound.types.WdttPlus()
+            }.also { assertTrue(kind, it.parseFromJson(source)) }
+            // What an import with the MAX default fills in.
+            val profile = read(jsonObjectOf("type" to kind, "server" to "192.0.2.1", "server_port" to 56000, "password" to "p", "prefer_teams" to "max"))
+            val stored = read(profile.exportToJson())
+            assertEquals(kind, app.rawline.mobile.bg.carrier.AccountLab.ANY_MAX, app.rawline.mobile.bg.carrier.AccountLab.defaultSource(stored))
+            assertFalse(kind, stored.exportToJson().contains("prefer_teams"))
+            assertFalse(kind, stored.exportIdentity().contains("prefer_max"))
+        }
+    }
+
     @Test fun everyBuiltinIsOneOfItsOptions() {
         for (protocol in RelayImportDefaults.protocols) for (field in protocol.fields)
             assertTrue("${protocol.kind}.${field.key}", field.options.any { it.value == field.builtin })

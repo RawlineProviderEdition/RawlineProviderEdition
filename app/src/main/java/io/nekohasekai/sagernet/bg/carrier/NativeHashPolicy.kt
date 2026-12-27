@@ -85,6 +85,7 @@ object NativeHashPolicy {
                 else mergeSlots(incoming.hashes,it.hashes,it.hashSlots)
             // Everything below is the user's choice, kept like hashes and workers.
             incoming.preferTeams=it.preferTeams
+            incoming.preferMax=it.preferMax
             incoming.mode=it.mode
             incoming.turnTcp=it.turnTcp
             incoming.captchaMode=it.captchaMode
@@ -141,6 +142,7 @@ object NativeHashPolicy {
         if (incoming.type == "freeturn") {
             for (key in listOf("relay_transport", "threads", "streams_per_cred", "dns_mode")) if (old.contains(key)) current[key] = old[key]
             current["prefer_teams"] = old.bool("prefer_teams")
+            current["prefer_max"] = old.bool("prefer_max")
         } else {
             if (old.contains("dns")) current["dns"] = old["dns"]
             if (old.string("transport") == current.string("transport")) {
