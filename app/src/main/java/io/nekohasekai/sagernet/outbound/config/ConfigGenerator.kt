@@ -953,11 +953,14 @@ class ConfigGenerator @JvmOverloads constructor(
             // The kill switch lets nothing out around the tun, so direct IPs reach the direct outbound.
             if (settings.enableTunRouting && !settings.killSwitch && !state.remotePrivateNetworks) {
                 // The route rule drops a bare IPv6's zone (Prefixable), so the exclusion must too; anything unparsable fails that rule anyway.
+                // What does not fit stays in the tun, where the route rule sends it out directly all the same.
+                val budget = Cidrs.RouteBudget(MAX_EXCLUDED_ROUTES)
                 for (item in pre.directIpCidrs) {
                     var text = item.trim()
                     val zone = text.indexOf('%')
                     if (zone > 0 && text.substring(0, zone).contains(':') && !text.contains('/')) text = text.substring(0, zone)
-                    DnsServers.routeExcludePrefix(text).takeIf { it.isNotEmpty() }?.let { add(it) }
+                    val range = DnsServers.routeExcludePrefix(text)
+                    if (range.isNotEmpty() && Cidrs.parse(range)?.let(budget::add) != false) add(range)
                 }
             }
             if (state.sstpRemoteLan && settings.bypassLan) addAll(settings.localLanCidrs)
@@ -2009,6 +2012,9 @@ class ConfigGenerator @JvmOverloads constructor(
 
         /** The unpacked bundled rule-sets (`<tag>.srs`), relative to the core's working dir. */
         const val BUNDLED_RULE_SET_DIR = "rule-sets"
+
+        /** Routes a VPN can safely have on Android before 13. */
+        private const val MAX_EXCLUDED_ROUTES = 2000
 
         /** Root mode's hidden tun takes the default network's MTU: a connected socket's IP_MTU reports the route's. */
         private const val ROOT_HIDDEN_TUN_MTU = 1500
