@@ -828,8 +828,32 @@ class UiTourTest {
         // A made-up server that is not installed: the emulator reaches no VPS, the numbers come from the test.
         "mrtt-monitoring" to { monitoring(bottom = false) },
         "mrtt-monitoring-log" to { monitoring(bottom = true) },
+        "route-rule-menu" to { ruleMenu() },
+        "route-rule-duplicated" to {
+            ruleMenu()
+            tap(R.string.iplist_duplicate)
+            checkNotNull(centerOf("Work 2")) { "The duplicated rule is not in the list" }
+        },
     )
 
+    /** A route profile with two rules, the first one's long-press menu open. */
+    private fun ruleMenu() {
+        val profile = app.rawline.mobile.route.RouteProfile().apply {
+            name = "Sample"
+            for ((title, suffix) in listOf("Work" to "example.com", "Media" to "example.org"))
+                rules.add(app.rawline.mobile.route.RouteRule().apply { name = title; domain_suffix.add(suffix) })
+        }
+        open(RouteProfileActivity::class.java) {
+            putExtra(RouteProfileActivity.EXTRA_PROFILE_JSON, app.rawline.mobile.ui.route.RouteJson.profileToJson(profile))
+        }
+        Thread.sleep(1500)
+        instrumentation.runOnMainSync {
+            val list = resumed().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rule_list)
+            val row = (0 until list.childCount).map(list::getChildAt).first { it.findViewById<android.widget.TextView>(R.id.rule_name)?.text == "Work" }
+            check(row.performLongClick()) { "A rule row has no long-press menu" }
+        }
+        Thread.sleep(1500)
+    }
     private fun monitoring(bottom: Boolean) {
         val server = app.rawline.mobile.deploy.DeployServer.create("mrtt")
         for ((key, value) in listOf("name" to "Sample VPS", "host" to "203.0.113.31")) server[key] = value

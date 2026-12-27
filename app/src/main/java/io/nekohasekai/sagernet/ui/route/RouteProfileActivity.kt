@@ -66,7 +66,7 @@ import java.util.IdentityHashMap
 
 /**
  * A route profile: name, default outbound, the remote source of a remote profile, its DNS, and the ordered rule list
- * (drag to reorder, swipe to delete, tap to edit in [RouteRuleActivity], tick to enable). Edits stay in memory until
+ * (drag to reorder, swipe to delete, tap to edit in [RouteRuleActivity], tick to enable, long press for the menu). Edits stay in memory until
  * Apply; the result carries the saved id as [EXTRA_SAVED_ID].
  */
 class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
@@ -79,18 +79,9 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
         const val EXTRA_PROFILE_JSON = "profile"
         const val EXTRA_SAVED_ID = "savedId"
 
-        private val RULE_NAME = Regex("rule_(\\d{1,6})")
-
         private const val DISABLED_ALPHA = 0.5f
 
-        fun nextRuleName(rules: List<RouteRule>): String {
-            val used = rules.mapTo(HashSet()) { it.name }
-            var n = rules.mapNotNull { RULE_NAME.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0
-            do {
-                n++
-            } while ("rule_$n" in used)
-            return "rule_$n"
-        }
+        fun nextRuleName(rules: List<RouteRule>): String = app.rawline.mobile.route.RouteRuleCopy.nextRuleName(rules)
     }
 
     class EditorModel : ViewModel() {
@@ -513,16 +504,49 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
                 }
                 markDirty()
                 resolveNames(rule)
+                if (data.getBooleanExtra(RouteRuleActivity.EXTRA_DUPLICATE, false)) duplicateRule(index)
             }
 
-            RouteRuleActivity.RESULT_DELETE -> if (index in p.rules.indices) {
-                val removed = p.rules.removeAt(index)
-                rulesAdapter.notifyItemRemoved(index)
-                countChanged()
-                markDirty()
-                undoManager.remove(index to removed)
-            }
+            RouteRuleActivity.RESULT_DELETE -> deleteRule(index)
         }
+    }
+
+    private fun deleteRule(index: Int) {
+        val rules = model.profile?.rules ?: return
+        if (index !in rules.indices) return
+        val removed = rules.removeAt(index)
+        rulesAdapter.notifyItemRemoved(index)
+        countChanged()
+        markDirty()
+        undoManager.remove(index to removed)
+    }
+
+    /** The copy goes right below its source. */
+    private fun duplicateRule(index: Int) {
+        val rules = model.profile?.rules ?: return
+        val copy = app.rawline.mobile.route.RouteRuleCopy.of(rules.getOrNull(index) ?: return, rules) ?: return
+        undoManager.flush()
+        rules.add(index + 1, copy)
+        rulesAdapter.notifyItemInserted(index + 1)
+        countChanged()
+        markDirty()
+    }
+
+    private fun showRuleMenu(anchor: android.view.View, rule: RouteRule) {
+        val popup = androidx.appcompat.widget.PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.route_rule_item_menu, popup.menu)
+        if (rule.type == RuleType.ENDPOINT_PREFERRED_BY.id) popup.menu.removeItem(R.id.action_rule_duplicate)
+        popup.setOnMenuItemClickListener { item ->
+            // The list may have changed while the menu was open.
+            val index = model.profile?.rules?.indexOfFirst { it === rule } ?: -1
+            when (item.itemId) {
+                R.id.action_rule_edit -> editRule(index)
+                R.id.action_rule_duplicate -> duplicateRule(index)
+                R.id.action_rule_delete -> deleteRule(index)
+            }
+            true
+        }
+        popup.show()
     }
 
     /** Loads the server and app names a changed rule shows but the editor does not know yet. */
@@ -895,6 +919,10 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
             binding.root.setOnClickListener {
                 val index = bindingAdapterPosition
                 if (index != RecyclerView.NO_POSITION) editRule(index)
+            }
+            binding.root.setOnLongClickListener {
+                model.profile?.rules?.getOrNull(bindingAdapterPosition)?.let { rule -> showRuleMenu(binding.root, rule) }
+                true
             }
             binding.dragHandle.setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(this)

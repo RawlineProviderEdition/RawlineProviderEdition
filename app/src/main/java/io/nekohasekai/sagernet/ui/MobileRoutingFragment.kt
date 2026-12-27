@@ -75,9 +75,10 @@ class MobileRoutingFragment : ToolbarFragment() {
             root.addView(line(title + "\n" + target(rule.outbound_id) + state) {
                 val toggle = getString(if (rule.disabled) R.string.route_rule_turn_on else R.string.route_rule_turn_off)
                 MobileAlertDialogBuilder(requireContext()).setTitle(title)
-                    .setItems(arrayOf(getString(R.string.qmobile_route_target),toggle,getString(R.string.qmobile_route_remove))) { _,action ->
+                    .setItems(arrayOf(getString(R.string.qmobile_route_target),toggle,getString(R.string.iplist_duplicate),getString(R.string.qmobile_route_remove))) { _,action ->
                         if (action==0) chooseTarget(rule.outbound_id) { id -> save(route) { it.rules[index].outbound_id=id } }
                         else if (action==1) save(route) { it.rules[index].disabled=!rule.disabled }
+                        else if (action==2) save(route) { current -> app.rawline.mobile.route.RouteRuleCopy.of(current.rules[index],current.rules)?.let { current.rules.add(index+1,it) } }
                         else MobileAlertDialogBuilder(requireContext()).setMessage(R.string.qmobile_route_remove)
                             .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok) { _,_ -> save(route) { it.rules.removeAt(index) } }.show()
                     }.show()
