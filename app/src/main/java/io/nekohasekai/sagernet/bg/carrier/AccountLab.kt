@@ -102,7 +102,12 @@ object AccountLab {
      * The provider's last account is being unlinked: the keys of the profiles that ran on "the first one". They keep
      * asking for it ([keep]) instead of moving to VK Teams, which is for profiles that never had an account.
      */
-    internal fun profilesOnFirst(provider: String, outbounds: Sequence<app.rawline.mobile.outbound.Outbound>, chosen: (String, String, Int, String, String) -> String): List<String> {
+    internal fun profilesOnFirst(provider: String, outbounds: Sequence<app.rawline.mobile.outbound.Outbound>, chosen: (String, String, Int, String, String) -> String): List<String> =
+        onFirst(provider, outbounds.filter { own(it).isEmpty() }, chosen).map { it.second }.distinct().toList()
+
+    /** Each profile that runs on the provider's first account, with the key of its server's choice. */
+    internal fun onFirst(provider: String, outbounds: Sequence<app.rawline.mobile.outbound.Outbound>,
+                         chosen: (String, String, Int, String, String) -> String): Sequence<Pair<app.rawline.mobile.outbound.Outbound, String>> {
         val family = if (provider == "max") "max" else "account"
         return outbounds.mapNotNull { outbound ->
             val type = outbound.type
@@ -123,15 +128,37 @@ object AccountLab {
                 }
                 else -> return@mapNotNull null
             }
-            val choice = chosen(type, outbound.server, outbound.serverPort, password, fallback)
+            val choice = ownOr(own(outbound)) { chosen(type, outbound.server, outbound.serverPort, password, fallback) }
             val followsFirst = if (outbound is app.rawline.mobile.outbound.types.Mrtt) !choice.startsWith(family)
                 else if (provider == "max") choice == ANY_MAX else choice.isEmpty() || choice == HASHES
-            if (followsFirst) profileKey(type, outbound.server, outbound.serverPort, password) else null
-        }.distinct().toList()
+            if (followsFirst) outbound to profileKey(type, outbound.server, outbound.serverPort, password) else null
+        }
     }
 
     internal fun profilesOnFirst(provider: String): List<String> = profilesOnFirst(provider,
         app.rawline.mobile.database.SagerDatabase.proxyDao.getAll().asSequence().map { it.outbound }, ::profileAccount)
+
+    /** The profiles among them that keep their source in themselves. */
+    internal fun ownersOnFirst(provider: String): List<Long> = app.rawline.mobile.database.SagerDatabase.proxyDao.getAll().filter {
+        val outbound = it.outbound
+        own(outbound).isNotEmpty() && onFirst(provider, sequenceOf(outbound), ::profileAccount).any()
+    }.map { it.id }
+
+    /** As [keep], in the profiles themselves. */
+    internal fun keepOwn(ids: List<Long>, provider: String) {
+        val slot = if (provider == "max") "max" else "account"
+        for (id in ids) {
+            val profile = app.rawline.mobile.database.SagerDatabase.proxyDao.getById(id) ?: continue
+            val outbound = profile.outbound
+            when (outbound) {
+                is app.rawline.mobile.outbound.types.Freeturn -> outbound.turnSource = slot
+                is app.rawline.mobile.outbound.types.Qwdtt -> outbound.turnSource = slot
+                else -> continue
+            }
+            profile.putOutbound(outbound)
+            app.rawline.mobile.database.SagerDatabase.proxyDao.updateOutbound(profile.id, profile.type, profile.name, profile.outboundJson)
+        }
+    }
 
     @Synchronized internal fun keep(keys: List<String>, provider: String) {
         if (keys.isEmpty()) return
@@ -143,9 +170,12 @@ object AccountLab {
 
     /** Reads the database: not on the main thread. */
     fun unlinkMax(slot: String) {
-        val keys = if (linkedMax().any { it != slot }) emptyList() else profilesOnFirst("max")
+        val last = linkedMax().none { it != slot }
+        val keys = if (last) profilesOnFirst("max") else emptyList()
+        val owners = if (last) ownersOnFirst("max") else emptyList()
         MaxAccount.clear(slot)
         keep(keys, "max")
+        keepOwn(owners, "max")
     }
 
     // Legacy hash selections fall back to the first linked account.
@@ -163,6 +193,22 @@ object AccountLab {
     const val TEAMS = "teams"
     /** The first bound MAX account, whichever it is: the counterpart of an empty choice for VK. */
     const val ANY_MAX = "any-max"
+
+    /** A profile's own explicit choice of the first bound account. */
+    const val FIRST = "first"
+    /** The source kept in the profile itself (turn_source): [FIRST], [TEAMS], [ANY_MAX] or a slot; empty while none was chosen in it. */
+    fun own(outbound: app.rawline.mobile.outbound.Outbound): String = when (outbound) {
+        is app.rawline.mobile.outbound.types.Freeturn -> outbound.turnSource
+        is app.rawline.mobile.outbound.types.Qwdtt -> outbound.turnSource
+        else -> ""
+    }
+    /** [own] as [profileAccount] gives a choice, else the older one [stored] for the server. */
+    fun ownOr(own: String, stored: () -> String): String = if (own.isEmpty()) stored() else if (own == FIRST) "" else own
+    /** What the profile works through: its own source, else the choice stored for its server, else its defaults. */
+    fun choice(outbound: app.rawline.mobile.outbound.Outbound): String = ownOr(own(outbound)) {
+        val password = (outbound as? app.rawline.mobile.outbound.types.Qwdtt)?.password.orEmpty()
+        profileAccount(outbound.type, outbound.server, outbound.serverPort, password, if (outbound is app.rawline.mobile.outbound.types.Mrtt) "" else defaultSource(outbound))
+    }
 
     /** What a profile with no choice of its own follows. */
     fun defaultSource(outbound: app.rawline.mobile.outbound.Outbound): String {
@@ -189,8 +235,8 @@ object AccountLab {
     }
 
     /** The turn_account of a launch config, or null when the profile works by its hashes. */
-    fun turnAccount(type: String, server: String, port: Int, provider: String = "vk", interactive: Boolean = true, password: String = ""): JsonObject? {
-        val slot = chooseSlot(type, profileAccount(type, server, port, password), if (provider == "max") linkedMax() else linkedVk(), provider) ?: return null
+    fun turnAccount(type: String, server: String, port: Int, provider: String = "vk", interactive: Boolean = true, password: String = "", own: String = ""): JsonObject? {
+        val slot = chooseSlot(type, ownOr(own) { profileAccount(type, server, port, password) }, if (provider == "max") linkedMax() else linkedVk(), provider) ?: return null
         return slotTurnAccount(slot, interactive)
     }
 

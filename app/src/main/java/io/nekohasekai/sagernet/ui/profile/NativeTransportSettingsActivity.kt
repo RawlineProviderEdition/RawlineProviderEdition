@@ -39,8 +39,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
     private val absentOptions = mutableSetOf<String>()
     /** The profile's lab account: empty for the first bound one, a slot, or Teams; null where the type has none. */
     private var accountChoice: String? = null
-    /** The account choice to store once the profile is written: (type, server, port, choice, password). */
-    private var pendingAccount: List<Any>? = null
     /** Takes the account whose sign-in screen just closed, if it was bound. */
     private var settleAccount: (() -> Unit)? = null
 
@@ -307,8 +305,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         }
         if (type in TEAMS_TYPES && accountChoice!=null) {
             result["prefer_teams"]=accountChoice=="teams"
-            result["prefer_max"]=accountChoice==app.rawline.mobile.bg.carrier.AccountLab.ANY_MAX
+            result["prefer_max"]=accountChoice==app.rawline.mobile.bg.carrier.AccountLab.ANY_MAX || accountChoice.orEmpty().startsWith("max")
         }
+        // Kept in the profile itself, so copies of one server work through different accounts.
+        accountChoice?.let { result["turn_source"]=it.ifEmpty { app.rawline.mobile.bg.carrier.AccountLab.FIRST } }
         val candidate = OutboundFactory.newByType(type)
         // A profile may be saved without hashes and get them later; the launch asks for them.
         val checked = if(type in listOf("qwdtt","csqtt","mrtt","wdttplus") && result.array("hashes").isEmpty()) result.copy().also { it["hashes"]=JsonArray.of("0".repeat(16)) } else result
@@ -318,16 +318,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         if(candidate is app.rawline.mobile.outbound.types.Freeturn) candidate.vkToken="validation"
         if (candidate is NativeCarrier) app.rawline.mobile.bg.carrier.CarrierPlan.forValidation(candidate).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
         require(parseFromJson(result))
-        // Validation, the JSON view and the form's checks serialize too: the choice is only noted here and stored by
-        // afterSaved, under the final server, port and password, once the profile is written.
-        pendingAccount=if(accountChoice!=null && result.string("provider")!="teams" && !(this is app.rawline.mobile.outbound.types.Mrtt && useServer && hasServerBinding()))
-            listOf(type,result.string("server").trim(),if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!,result.string("password")) else null
-    }
-
-    override fun afterSaved(outbound: Outbound) {
-        val (type,server,port,choice,password)=pendingAccount ?: return
-        app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type as String,server as String,port as Int,choice as String,password as String)
-        pendingAccount=null
     }
 
     override suspend fun saveAndExit() {
@@ -462,9 +452,9 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val csqttOwn=accountType=="csqtt" && DataStore.profileCacheStore.getString(cache("hash_source")).orEmpty().let { source ->
             (source=="auto_js" && DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty().isNotBlank()) ||
                 (source=="manual" && DataStore.profileCacheStore.getString(cache("hashes")).orEmpty().isNotBlank()) }
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: if(csqttOwn)
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.ownOr(lab.own(editingOutbound)) { if(csqttOwn)
             lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
-            if(accountType in TEAMS_TYPES) lab.defaultSource(editingOutbound) else "")
+            if(accountType in TEAMS_TYPES) lab.defaultSource(editingOutbound) else "") }
         val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
         val addAccounts=listOf(Triple("vk",ru("Добавить аккаунт VK"),R.drawable.ic_mobile_vk),Triple("max",ru("Добавить аккаунт MAX"),R.drawable.ic_mobile_max)).associate { (provider,text,icon) ->
             provider to Preference(requireContext()).apply { isPersistent=false;title=text;setIcon(icon);isVisible=accountChoice!=null }
@@ -492,7 +482,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val vk=lab.linkedVk().isNotEmpty()
             val first="" to (csqttOwnAccess()?.let { ru("$it (по умолчанию)") } ?: if(vk) ru("Первый аккаунт VK (по умолчанию)") else ru("VK Teams без аккаунта (по умолчанию)"))
             // Only for a profile that follows it: the bound accounts are listed anyway.
-            val anyMax=if(accountChoice!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
+            val anyMax=if(currentAccount()!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
                 if(lab.linkedMax().isEmpty()) ru("Первый аккаунт MAX (пока нет: VK Teams)") else ru("Первый аккаунт MAX"))
             return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+anyMax+
                 lab.accounts().map { it.id to (if(it.provider=="vk") "VK: "+it.name else it.name) }+("teams" to ru("VK Teams (без аккаунта)"))
@@ -505,7 +495,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             return when {
                 provider=="teams" -> "teams"
                 serverServices.isNotEmpty() && DataStore.profileCacheStore.getString(cache("use_server")).toBoolean() -> "server:$provider"
-                provider=="max" -> choice.takeIf { it.startsWith("max") } ?: lab.linkedMax().firstOrNull().orEmpty()
+                provider=="max" -> choice.takeIf { it.startsWith("max") } ?: lab.ANY_MAX
                 else -> choice.takeIf { it.startsWith("account") }.orEmpty()
             }
         }
@@ -740,14 +730,14 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 DataStore.profileCacheStore.putString(cache("provider"),when {
                     server -> picked.removePrefix("server:")
                     picked=="teams" -> "teams"
-                    picked.startsWith("max") -> "max"
+                    picked.startsWith("max") || picked==lab.ANY_MAX -> "max"
                     else -> "vk"
                 })
                 if(serverServices.isNotEmpty()) DataStore.profileCacheStore.putString(cache("use_server"),server.toString())
                 (editors["provider"] as? ListPreference)?.value=DataStore.profileCacheStore.getString(cache("provider"))
             }
             // Kept in the draft: it is stored with the final server, port and password only once the profile saves.
-            accountChoice=if(accountType=="mrtt" && (picked=="teams" || picked.startsWith("server:"))) "" else picked
+            accountChoice=if(accountType=="mrtt" && (picked=="teams" || picked==lab.ANY_MAX || picked.startsWith("server:"))) "" else picked
             // Marks the draft as changed, so leaving asks to save the new choice.
             DataStore.profileCacheStore.putString(cache("account_choice"),"slot:"+accountChoice)
             refreshEditors()

@@ -359,6 +359,8 @@ abstract class Outbound(@JvmField var type: String) {
     @JvmOverloads
     fun exportJsonLink(stripMetadata: Boolean = false): String {
         val json = exportToJson()
+        // Names an account of this phone; its service stays (prefer_teams, prefer_max, provider).
+        if (!stripMetadata) json.remove("turn_source")
         if (stripMetadata) json.remove("tag")
         // Two people sharing one id would be one device to the server.
         else if (!sharesDeviceId()) json.remove("device_id")

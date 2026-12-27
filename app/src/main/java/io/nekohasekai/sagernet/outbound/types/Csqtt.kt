@@ -114,6 +114,7 @@ class Csqtt:Qwdtt() {
         require(workers == normalizeWorkers(workers) && obfs in listOf("audio","video","unified"))
         // The editor validates before the linked account supplies its launch-only token.
         return exportToJson().also {
+            it.remove("turn_source")
             // Like TunnelService in 2.5.0: every launch owns a new server session.
             it["generation"]=generation.updateAndGet { previous -> maxOf(previous+1,System.currentTimeMillis()/1000) }
             it["salt"]=java.util.UUID.randomUUID().toString().replace("-", "")

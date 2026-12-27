@@ -182,6 +182,7 @@ open class VkAccountStore(val slot: String) {
             // Other bound VK accounts keep serving the profiles; only the last one switches them to manual hashes.
             if(AccountLab.vkSlots().any { it!=slot && AccountLab.vk(it).linked() }) { unlink(); return@withContext }
             val keys = AccountLab.profilesOnFirst("vk")
+            val owners = AccountLab.ownersOnFirst("vk")
             val groups = mutableSetOf<Long>()
             val db = SagerDatabase.instance
             db.runInTransaction {
@@ -205,6 +206,7 @@ open class VkAccountStore(val slot: String) {
             DataStore.configurationStore.putString(VkRelayAccount.DEFAULT_SOURCE,"manual")
             unlink()
             AccountLab.keep(keys,"vk")
+            AccountLab.keepOwn(owners,"vk")
             for(group in groups) GroupRepo.postReload(group)
         }
     }

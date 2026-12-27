@@ -44,6 +44,7 @@ class Mrtt:Qwdtt() {
         password=obj.string("password")
         // Profiles of earlier versions name the provider "transport"; Jitsi is not MRTT 1.3's.
         provider=obj.string("provider").ifEmpty { if(obj.string("transport")=="max") "max" else "vk" }
+        turnSource=obj.string("turn_source")
         serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
         binding=obj.string("binding")
         val saved=jsonObject(binding)
@@ -83,9 +84,9 @@ class Mrtt:Qwdtt() {
     override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
         "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
         "client_port" to clientPort,"diag_key" to diagKey,"turn_transport" to turnTransport,"srtp_mode" to srtpMode,
-        "custom_turn_ips" to customTurnIps,"device_id" to deviceId)
+        "custom_turn_ips" to customTurnIps,"device_id" to deviceId).also { if(turnSource.isNotEmpty()) it["turn_source"]=turnSource }
 
-    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id")) it.remove(key) }
+    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id","turn_source")) it.remove(key) }
 
     /** LegacyMrttLink.shareProfile of the app. */
     override fun exportToLink():String {

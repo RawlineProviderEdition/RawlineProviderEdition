@@ -41,6 +41,8 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     @JvmField var vkToken = ""
     /** VK Teams instead of the account: the bundled qwdtt helper's guest calls (carriers/freeturn/teams.go). */
     @JvmField var preferTeams = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.flag("freeturn", "prefer_teams") }.getOrDefault(false)
+    /** As Qwdtt.turnSource. */
+    @JvmField var turnSource = ""
     @JvmField var preferMax = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.max("freeturn") }.getOrDefault(false)
     /** Set on a launch-only copy when VK Teams is the profile's TURN source. */
     @JvmField var teams = false
@@ -106,6 +108,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         manualCaptcha = obj.bool("manual_captcha")
         preferTeams = obj.bool("prefer_teams")
         preferMax = app.rawline.mobile.outbound.RelayImportDefaults.wantsMax(obj)
+        turnSource = obj.string("turn_source")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()
         kcp = if (obj.contains("kcp")) obj.obj("kcp") else null
@@ -140,9 +143,10 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         kcp?.let { obj["kcp"] = it }
         if (preferTeams) obj["prefer_teams"] = true
         if (preferMax) obj["prefer_max"] = true
+        if (turnSource.isNotEmpty()) obj["turn_source"] = turnSource
     }
 
-    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams"); it.remove("prefer_max") }
+    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams"); it.remove("prefer_max"); it.remove("turn_source") }
 
     override fun exportToLink(): String {
         val obj = jsonObjectOf("v" to 1, "provider" to provider, "peer" to Hosts.displayAddress(server, serverPort), "transport" to relayTransport, "mode" to tunnelMode)

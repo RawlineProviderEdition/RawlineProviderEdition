@@ -54,6 +54,30 @@ class AccountLabTest {
         assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "on-max"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
     }
 
+    @Test fun copiesOfOneServerKeepTheirOwnSources() {
+        fun copy(source: String) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = source }
+        val vk = copy("account-2"); val max = copy("max"); val teams = copy(AccountLab.TEAMS); val first = copy(AccountLab.FIRST); val none = copy("")
+        assertEquals(listOf("account-2", "max", AccountLab.TEAMS, ""), listOf(vk, max, teams, first).map(AccountLab::choice))
+        assertEquals(listOf("account-2", "max", AccountLab.TEAMS, "account-2"), listOf(vk, max, teams, first).map {
+            AccountLab.sourceSlot(AccountLab.choice(it), listOf("account-2"), listOf("max")) })
+        // A profile that never chose follows what is stored for its server.
+        assertEquals("max", AccountLab.ownOr(none.turnSource) { "max" })
+        assertEquals(listOf(first, none), AccountLab.onFirst("vk", sequenceOf(vk, max, teams, first, none)) { _, _, _, _, fallback -> fallback }.map { it.first }.toList())
+        for (profile in listOf(Qwdtt(), app.rawline.mobile.outbound.types.WdttPlus(), Csqtt(), Mrtt(), app.rawline.mobile.outbound.types.Freeturn())) {
+            val json = profile.exportToJson(); json["server"] = "vpn.example.com"; json["server_port"] = 46000; json["password"] = "p"; json["turn_source"] = "max-2"
+            assertTrue(profile.type, profile.parseFromJson(json))
+            assertEquals(profile.type, "max-2", profile.exportToJson().string("turn_source"))
+            assertFalse(profile.type, profile.exportIdentity().contains("turn_source"))
+            // It names an account of this phone: a shared link leaves it out.
+            val shared = String(java.util.Base64.getUrlDecoder().decode(profile.exportJsonLink().removePrefix("rawline://add/")))
+            assertFalse(profile.type, shared.contains("turn_source"))
+        }
+        val updated = copy(""); NativeHashPolicy.preserve(updated, listOf(max))
+        assertEquals("max", updated.turnSource)
+        assertFalse(max.privateConfigForTest().contains("turn_source"))
+    }
+    private fun Qwdtt.privateConfigForTest() = also { it.teams = true }.privateConfig(1080, 1081, CarrierBridgeCredentials("u", "p"))
+
     @Test fun anotherServicesAccountReachesTheBridge() {
         val account = AccountLab.maxTurnAccount(MaxAccount.Binding("t".repeat(40), "g1", "device-1", "{}"))
         val credentials = CarrierBridgeCredentials("u", "p")

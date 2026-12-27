@@ -48,6 +48,8 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
     var preferTeams = defaultTeams("qwdtt")
     /** The first MAX account of the lab, when the profile has no choice of its own. */
     var preferMax = defaultMax("qwdtt")
+    /** Where this profile takes its TURN, once chosen in it (AccountLab.own): copies of one server so work through different accounts. */
+    var turnSource = ""
     protected fun defaultMax(kind: String): Boolean = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.max(kind) }.getOrDefault(false)
     protected fun defaultTeams(kind: String): Boolean = runCatching {
         if (kind == "mrtt") app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt", "provider") == "teams"
@@ -73,6 +75,7 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
         super.parseFromJson(obj)
         preferTeams = obj.bool("prefer_teams")
         preferMax = app.rawline.mobile.outbound.RelayImportDefaults.wantsMax(obj)
+        turnSource = obj.string("turn_source")
         hashSource = if(obj.string("hash_source") == "auto") "auto" else "manual"
         hashSourceChosen = obj.contains("hash_source")
         manualHashesOverride = obj.bool("manual_hashes_override")
@@ -155,10 +158,11 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
         "vk_anon_path" to vkAnonPath,"captcha_mode" to captchaMode).also {
             if (preferTeams && type in listOf("qwdtt","wdttplus","csqtt")) it["prefer_teams"]=true
             if (preferMax && type in listOf("qwdtt","wdttplus","csqtt")) it["prefer_max"]=true
+            if (turnSource.isNotEmpty()) it["turn_source"]=turnSource
             if(manualHashesOverride) it["manual_hashes_override"]=true
             if(wdttLink) { it["legacy"]=true;it["wg_port"]=wdttWgPort;it["local_port"]=wdttLocalPort }
         }
-    override fun exportIdentity()=exportToJson().also { it.remove("prefer_teams");it.remove("prefer_max");it.remove("tag");it.remove("device_id");it.remove("hash_source");it.remove("manual_hashes_override") }
+    override fun exportIdentity()=exportToJson().also { it.remove("prefer_teams");it.remove("prefer_max");it.remove("turn_source");it.remove("tag");it.remove("device_id");it.remove("hash_source");it.remove("manual_hashes_override") }
     /** This phone's own id stays here; a profile not saved yet has a random one, which is nobody's. */
     override fun sharesDeviceId()=type=="qwdtt" && deviceIdProvided &&
         deviceId!=runCatching { app.rawline.mobile.bg.carrier.NativeHashPolicy.ownDeviceId() }.getOrNull()
@@ -187,6 +191,7 @@ open class Qwdtt : Outbound("qwdtt"), app.rawline.mobile.bg.carrier.NativeCarrie
         require(mode in listOf("raw","wg") && obfs in listOf("audio","video","unified"))
         require(vkAnonPath in listOf("vkcalls","legacy") && captchaMode in listOf("auto","wv","rjs"))
         return exportToJson().also {
+            it.remove("turn_source")
             it["peer"]=Hosts.displayAddress(server,if(mode=="raw") rawPort else serverPort)
             it["listen"]=Hosts.displayAddress("127.0.0.1",udpPort)
             it["socks"]=Hosts.displayAddress("127.0.0.1",port)
