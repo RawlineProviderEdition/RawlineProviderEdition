@@ -1,6 +1,7 @@
 package app.rawline.mobile.ui
 
 import app.rawline.mobile.utils.ru
+import app.rawline.mobile.utils.translateTexts
 import app.rawline.mobile.bg.root.RootClient
 
 import android.app.Activity
@@ -105,6 +106,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutBackupBinding.bind(view)
         this.binding = binding
+        view.translateTexts()
         view.applyListInsets()
         view.setBackgroundColor(MobilePalette.screen)
         (view as? android.widget.ScrollView)?.isVerticalScrollBarEnabled=false

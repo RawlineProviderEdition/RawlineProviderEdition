@@ -1720,5 +1720,7 @@
 "Ответ сервера слишком большой": "The server's answer is too large",
 "Соединение закрыто": "The connection was closed",
 "Первый аккаунт MAX": "First MAX account",
-"Первый аккаунт MAX (пока нет: VK Teams)": "First MAX account (none yet: VK Teams)"
+"Первый аккаунт MAX (пока нет: VK Teams)": "First MAX account (none yet: VK Teams)",
+"Состав резервной копии": "Backup contents",
+"Изменить привязку": "Change the link"
 }

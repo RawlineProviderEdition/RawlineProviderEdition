@@ -87,9 +87,11 @@ class AccountLabFragment : PreferenceFragmentCompat() {
                 super.onBindViewHolder(holder)
                 (holder.findViewById(android.R.id.summary) as? android.widget.TextView)?.setTextColor(MobilePalette.muted)
                 (holder.findViewById(R.id.relay_edit) as? ImageButton)?.apply {
+                    contentDescription = ru("Изменить привязку")
                     imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context)); setOnClickListener { edit() }
                 }
                 (holder.findViewById(R.id.vk_unlink) as? ImageButton)?.apply {
+                    contentDescription = ru("Отвязать")
                     imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.accent(context)); setOnClickListener { unlink() }
                 }
             }

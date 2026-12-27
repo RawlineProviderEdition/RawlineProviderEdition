@@ -47,3 +47,10 @@ object RuText {
 }
 
 fun ru(text: String): String = RuText.translate(text)
+
+/** The Russian texts a layout file holds itself. */
+fun android.view.View.translateTexts() {
+    contentDescription?.let { contentDescription = ru(it.toString()) }
+    if (this is android.widget.TextView && this !is android.widget.EditText) text = ru(text.toString())
+    if (this is android.view.ViewGroup) for (i in 0 until childCount) getChildAt(i).translateTexts()
+}

@@ -32,6 +32,7 @@ class HashTextPreference(context: Context) : EditTextPreference(context) {
         super.onBindViewHolder(holder)
         (holder.findViewById(R.id.hash_copy) as? ImageButton)?.apply {
             imageTintList=ColorStateList.valueOf(MobilePalette.accent(context))
+            contentDescription=ru("Скопировать хеш VK")
             isEnabled = !text.isNullOrBlank()
             alpha=if(isEnabled) 1f else .35f
             setOnClickListener { text?.takeIf(String::isNotBlank)?.let { SagerNet.trySetPrimaryClip(it) } }

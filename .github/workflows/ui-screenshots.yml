@@ -15,6 +15,9 @@ on:
         description: Capture every settings screen before the VPN checks
         type: boolean
         default: true
+      apis:
+        description: Android API levels to run on
+        default: '[35, 24, 25, 26, 27]'
 permissions:
   contents: read
   actions: read
@@ -23,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 24, 25, 26, 27]
+        api: ${{ fromJSON(inputs.apis) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -117,7 +120,7 @@ jobs:
           TEST_PACKAGE=$("$ADB" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\.test\).*/\1/p' | tr -d '\r')
           PACKAGE=${TEST_PACKAGE%.test}
           "$ADB" shell am instrument -w -e class app.rawline.mobile.LogsAndAuthRegressionTest,app.rawline.mobile.LargeSubscriptionUiRegressionTest,app.rawline.mobile.LocalProxySecurityTest,app.rawline.mobile.TransportRegressionTest "$TEST_PACKAGE/androidx.test.runner.AndroidJUnitRunner" | tee ui-screenshots/logs-auth-regression.txt
-          grep -F 'OK (7 tests)' ui-screenshots/logs-auth-regression.txt
+          grep -F 'OK (8 tests)' ui-screenshots/logs-auth-regression.txt
           for IMAGE in openconnect-auth-form.png openconnect-auth-groups.png logs-follow-bottom.png large-subscription-expanded.png mrtt-editor.png; do
             "$ADB" exec-out run-as "$PACKAGE" cat "files/$IMAGE" > "ui-screenshots/$IMAGE"
           done

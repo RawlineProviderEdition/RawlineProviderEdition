@@ -129,7 +129,7 @@ if api > 27:
         shell('input','keyevent','4');time.sleep(2)
         assert 'General settings' in screen_xml(), 'Settings back navigation returned to home'
 
-    tap_text('Backup and restore');tap_text('Локально');capture('32-backup-buttons')
+    tap_text('Backup and restore');tap_text('Local');capture('32-backup-buttons')
     assert 'Rawline Desktop' in screen_xml(), 'Desktop backup format label missing'
     shell('input','keyevent','4');time.sleep(2)
     shell('input','keyevent','4');time.sleep(2)
@@ -350,10 +350,10 @@ for index,(name,link,slots) in enumerate(native_links):
     capture('33-native-editor-'+str(slots))
     if slots:
         value = screen_xml()
-        assert 'Аккаунт VK' in value and 'Хэш VK' not in value and 'test_hash_' not in value
-        tap_text('Аккаунт VK')
+        assert 'TURN source' in value and 'Add VK account' in value and 'Add MAX account' in value and 'test_hash_' not in value
+        tap_text('TURN source')
         dialog = screen_xml()
-        assert ('VK Teams' in dialog) == (name == 'qwdtt-editor')
+        assert 'VK Teams (no account)' in dialog
         capture('34-account-dialog-'+str(slots))
         shell('input','keyevent','4');time.sleep(1)
     if slots==0:
@@ -361,7 +361,7 @@ for index,(name,link,slots) in enumerate(native_links):
         assert 'Use VPN server DNS' in value and any(n.get('checked')=='true' for n in ET.fromstring(value).iter('node')), 'Imported SSTP server DNS checkbox is missing or unchecked'
         tap_text('Use VPN server DNS')
     else:
-        tap_text('Название')
+        tap_text('Name')
         node=next(n for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
         a,b,c,d=map(int,re.findall(r'\d+',node.attrib['bounds']))
         shell('input','tap',str((a+c)//2),str((b+d)//2));shell('input','keyevent','123');shell('input','text','x');tap_text('OK')
@@ -374,7 +374,7 @@ for index,(name,link,slots) in enumerate(native_links):
         shell('input','keyevent','4');time.sleep(1)
     edit_profile(name)
     if slots:
-        tap_text('Название')
+        tap_text('Name')
         saved = next(n.get('text') for n in ET.fromstring(screen_xml()).iter('node') if n.get('class')=='android.widget.EditText')
         assert saved == name, 'Back saved a draft without Apply'
         tap_text('Cancel')
