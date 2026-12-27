@@ -831,7 +831,8 @@ class UiTourTest {
         "route-rule-menu" to { ruleMenu() },
         "route-rule-duplicated" to {
             ruleMenu()
-            tap(R.string.iplist_duplicate)
+            press(context.getString(R.string.iplist_duplicate))
+            Thread.sleep(1500)
             checkNotNull(centerOf("Work 2")) { "The duplicated rule is not in the list" }
         },
     )

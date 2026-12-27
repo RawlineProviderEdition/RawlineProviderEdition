@@ -4,6 +4,7 @@ import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.core.mobile.Mobile
+import app.rawline.core.mobile.WarpIdentity
 import app.rawline.core.mobile.WarpRegisterRequest
 
 /**
@@ -21,7 +22,31 @@ object WarpRegistration {
         tlsFragment: Boolean,
         tlsRecordFragment: Boolean,
         tlsFragmentFallbackDelay: String,
-    ): String = try {
+        serverId: Long,
+    ): String {
+        var serverError = ""
+        if (serverId > 0) try {
+            val request = WarpRegisterRequest()
+            request.tunnelType = tunnelType
+            for (host in apiHosts) request.addAPIHost(host)
+            WarpCheck.throughServer(serverId) { Mobile.warpRegisterThrough(CoreRuntime.platform, it, request) }?.let { return answer(it) }
+        } catch (e: Throwable) {
+            Logs.w(e)
+            serverError = e.readableMessage
+        }
+        return try {
+            answer(plain(tunnelType, proxy, apiHosts, useCurrent, tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay))
+        } catch (e: Throwable) {
+            Logs.w(e)
+            jsonObjectOf("error" to listOf(serverError, e.readableMessage).filter { it.isNotEmpty() }.joinToString("; ")).toCompact()
+        }
+    }
+
+    /** Through the connected tunnel, or directly. */
+    private fun plain(
+        tunnelType: String, proxy: String, apiHosts: Array<String>, useCurrent: Boolean,
+        tlsFragment: Boolean, tlsRecordFragment: Boolean, tlsFragmentFallbackDelay: String,
+    ): WarpIdentity {
         val request = WarpRegisterRequest()
         request.tunnelType = tunnelType
         request.proxy = proxy
@@ -31,11 +56,13 @@ object WarpRegistration {
             if (tlsFragment) request.setTLSFragmentFallbackDelay(tlsFragmentFallbackDelay)
         }
         for (host in apiHosts) request.addAPIHost(host)
-        val identity = if (useCurrent) {
+        return if (useCurrent) {
             val running = CoreRuntime.running ?: error("Active tunnel has stopped; reconnect before registering WARP")
             running.instance.warpRegister(request)
         } else Mobile.warpRegister(request)
-        jsonObjectOf(
+    }
+
+    private fun answer(identity: WarpIdentity): String = jsonObjectOf(
             "device_id" to identity.deviceID.orEmpty(),
             "endpoint" to identity.endpoint.orEmpty(),
             "error" to "",
@@ -47,8 +74,4 @@ object WarpRegistration {
             "reserved" to identity.reserved.orEmpty(),
             "token" to identity.token.orEmpty(),
         ).toCompact()
-    } catch (e: Throwable) {
-        Logs.w(e)
-        jsonObjectOf("error" to e.readableMessage).toCompact()
-    }
 }

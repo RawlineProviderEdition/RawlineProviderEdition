@@ -2883,6 +2883,9 @@
     <string name="route_tester_need_input">Enter an app, a domain or an IP address.</string>
     <string name="route_tester_domain_is_ip">“%1$s” is an IP address: enter it under IP address.</string>
     <string name="route_tester_bad_domain">“%1$s” is not a valid domain.</string>
+    <string name="select_app">Select an application</string>
+    <string name="route_tester_ip_any">Any</string>
+    <string name="route_tester_other_family">“%1$s” is not an IPv%2$d address.</string>
     <string name="route_tester_bad_ip">“%1$s” is not an IP address.</string>
     <string name="route_tester_select_route">Select a routing profile to test.</string>
     <string name="route_tester_failed">The test failed: %1$s</string>

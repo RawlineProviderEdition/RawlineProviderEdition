@@ -108,9 +108,8 @@ class RouteTesterActivity : ThemedActivity() {
     private var routeNames: Map<Long, String> = emptyMap()
     private var draftName: String? = null
 
-    private val appPicker = registerForActivityResult(AppListActivity.Contract()) { list ->
-        // The picker selects several; the most recently ticked app wins, none clears the field.
-        if (list != null) binding.app.setText(list.lastOrNull().orEmpty())
+    private val appPicker = registerForActivityResult(AppListActivity.Contract(single = true)) { list ->
+        list?.firstOrNull()?.let { binding.app.setText(it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,6 +128,8 @@ class RouteTesterActivity : ThemedActivity() {
 
         binding.networkTcp.text = "TCP"
         binding.networkUdp.text = "UDP"
+        binding.ipV4.text = "IPv4"
+        binding.ipV6.text = "IPv6"
         if (savedInstanceState == null) binding.port.setText("443")
         binding.appLayout.placeholderText = "com.example.app"
         binding.app.doAfterTextChanged { showAppLabel() }
@@ -269,6 +270,11 @@ class RouteTesterActivity : ThemedActivity() {
             binding.ipLayout.error = getString(R.string.route_tester_bad_ip, ip)
             return null
         }
+        val ipVersion = if (binding.ipV4.isChecked) 4 else if (binding.ipV6.isChecked) 6 else 0
+        if (ip.isNotEmpty() && ipVersion != 0 && (':' in ip) != (ipVersion == 6)) {
+            binding.ipLayout.error = getString(R.string.route_tester_other_family, ip, ipVersion)
+            return null
+        }
         val port = binding.port.text?.toString()?.trim()?.toIntOrNull()
         if (port == null || port !in 1..65535) {
             binding.portLayout.error = getString(R.string.validation_port)
@@ -280,6 +286,7 @@ class RouteTesterActivity : ThemedActivity() {
             "ip" to ip,
             "port" to port,
             "network" to if (binding.networkUdp.isChecked) "udp" else "tcp",
+            "ip_version" to ipVersion,
             "protocol" to model.protocol,
             "inbound" to model.inbound,
         )

@@ -2744,6 +2744,9 @@
     <string name="route_tester_need_input">Введите приложение, домен или IP-адрес.</string>
     <string name="route_tester_domain_is_ip">«%1$s» — это IP-адрес: введите его в поле «IP-адрес».</string>
     <string name="route_tester_bad_domain">«%1$s» — недопустимый домен.</string>
+    <string name="select_app">Выберите приложение</string>
+    <string name="route_tester_ip_any">Любая</string>
+    <string name="route_tester_other_family">«%1$s» – не IPv%2$d-адрес.</string>
     <string name="route_tester_bad_ip">«%1$s» — не IP-адрес.</string>
     <string name="route_tester_select_route">Выберите маршрутный профиль для проверки.</string>
     <string name="route_tester_failed">Проверка не удалась: %1$s</string>

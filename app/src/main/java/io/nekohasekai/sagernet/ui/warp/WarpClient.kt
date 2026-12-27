@@ -127,8 +127,8 @@ object WarpClient {
         return "http://$credentials$host:${DataStore.inboundHttpPort}"
     }
 
-    /** RegisterWarp (warp.cpp:28-54) through ICoreService.warpRegister; failures throw with the core's text. */
-    suspend fun register(tunnelType: String): Identity = withContext(Dispatchers.IO) {
+    /** RegisterWarp (warp.cpp) through ICoreService.warpRegister, by way of [serverId] first when it is > 0; failures throw with the core's text. */
+    suspend fun register(tunnelType: String, serverId: Long = 0L): Identity = withContext(Dispatchers.IO) {
         val useCurrent = DataStore.serviceState.connected
         val proxy = if (useCurrent) "" else proxy()
         val hosts = DataStore.warpApiHosts.toTypedArray()
@@ -137,7 +137,7 @@ object WarpClient {
         val fallbackDelay = if (fragment) DataStore.warpApiTlsFragmentFallbackDelay.trim() else ""
         val raw = try {
             CoreServiceClient.call {
-                it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay)
+                it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay, serverId)
             }
         } catch (e: CancellationException) {
             throw e
@@ -258,7 +258,7 @@ object WarpClient {
             val identity = identities[tunnel] ?: run {
                 progress(ru("Регистрирую WARP в Cloudflare…"))
                 try {
-                    register(tunnel).also { identities[tunnel] = it }
+                    register(tunnel, serverId).also { identities[tunnel] = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -287,6 +287,9 @@ object WarpClient {
             if (draft == null) draft = outbound
         }
         val reason = when {
+            draft == null && !registered && server != null ->
+                "Cloudflare не зарегистрировал WARP ни через сервер «${server.displayName()}», ни без него. " +
+                    "Проверьте, что этот сервер работает, или выберите другой."
             draft == null && !registered ->
                 "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. " +
                     "Если Cloudflare закрыт в вашей сети, включите фрагментацию TLS ниже на этом экране."

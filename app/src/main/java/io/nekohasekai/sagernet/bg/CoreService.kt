@@ -100,9 +100,10 @@ class CoreService : Service() {
             tlsFragment: Boolean,
             tlsRecordFragment: Boolean,
             tlsFragmentFallbackDelay: String?,
+            serverId: Long,
         ): String = WarpRegistration.register(
             tunnelType, proxy.orEmpty(), apiHosts ?: emptyArray(), useCurrent,
-            tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay.orEmpty(),
+            tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay.orEmpty(), serverId,
         )
 
         override fun checkWarp(type: String?, json: String?, serverId: Long, checkId: String?): String =

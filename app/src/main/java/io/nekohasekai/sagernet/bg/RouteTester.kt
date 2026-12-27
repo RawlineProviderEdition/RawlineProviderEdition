@@ -123,6 +123,7 @@ object RouteTester {
         setProtocol(request.string("protocol"))
         setPackageName(request.string("package_name"))
         setInbound(request.string("inbound"))
+        setIPVersion(request.int("ip_version"))
     }
 
     private fun response(
