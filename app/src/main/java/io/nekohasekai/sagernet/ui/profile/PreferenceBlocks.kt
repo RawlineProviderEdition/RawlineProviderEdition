@@ -217,7 +217,6 @@ object TlsBlock {
         pbm.text("$prefix.server_name")
         pbm.bool("$prefix.insecure")
         pbm.text("$prefix.alpn")
-        pbm.text("$prefix.cipher_suites")
         pbm.text("$prefix.min_version")
         pbm.text("$prefix.max_version")
         pbm.text("$prefix.cipher_suites")
