@@ -32,6 +32,7 @@ import app.rawline.mobile.validation.Severity
 import app.rawline.mobile.validation.Validation
 import app.rawline.mobile.validation.addIssue
 import app.rawline.mobile.validation.vtr
+import java.util.Locale
 
 /**
  * Custom (include/configs/outbounds/custom.h, src/configs/outbounds/custom.cpp): raw JSON in one of four shapes.
@@ -277,7 +278,7 @@ class Custom : Outbound("custom") {
      */
     override fun stripForeignState(issues: MutableList<Issue>) {
         val root = strictConfigObject()
-        val removed = when (subtype) {
+        var removed = when (subtype) {
             CUSTOM_XRAY_OUTBOUND -> stripXrayOutbound(root, "", issues)
             CUSTOM_XRAY_FULL_CONFIG -> stripXrayExposure(root, issues)
             CUSTOM_FULL_CONFIG -> {
@@ -290,6 +291,7 @@ class Custom : Outbound("custom") {
             // build() hands every other subtype to the core as a sing-box outbound.
             else -> stripLaunchers(root, "", issues)
         }
+        removed = stripForeignFilePaths(root, "", issues) or removed
         if (removed) config = JsonWriter.writeIndented(root)
     }
 
@@ -719,7 +721,8 @@ private fun stripLaunchers(o: JsonObject, at: String, issues: MutableList<Issue>
             o.remove(key)
         }
     }
-    when (o.string("type")) {
+    // The core matches keys in any case and may read any of the spellings.
+    for (type in keysNamed(o, "type").map { o.string(it) }.distinct()) when (type) {
         "tor" -> {
             strip("executable_path", vtr(R.string.validation_custom_tor_executable), true)
             strip("extra_args", vtr(R.string.validation_custom_tor_args), false)
@@ -750,6 +753,38 @@ private fun stripLaunchers(o: JsonObject, at: String, issues: MutableList<Issue>
             }
         }
     }
+    return removed
+}
+
+/** Every file sing-box and Xray outbounds read a certificate, key or secret from, lower case. */
+private val FILE_PATH_KEYS = setOf(
+    "certificate_path", "client_certificate_path", "client_key_path", "key_path", "config_path", "private_key_path",
+    "static_key_path", "crl_path", "secret_path", "certificate_authority_path", "mca_certificate_path", "mca_key_path",
+    "certificate_directory_path", "certificatefile", "keyfile",
+)
+
+/** StripForeignFilePaths (custom.cpp): removes, at any depth, the paths of files an outbound would read its certificates and keys from. */
+fun stripForeignFilePaths(o: JsonObject, at: String, issues: MutableList<Issue>): Boolean {
+    var removed = false
+    fun walk(value: Any?, field: String) {
+        when (value) {
+            is JsonObject -> for (key in value.sortedKeys()) {
+                val name = if (field.isEmpty()) key else "$field.$key"
+                val inner = value[key]
+                if (key.lowercase(Locale.ROOT) in FILE_PATH_KEYS) {
+                    if (isBlank(inner)) continue
+                    issues.add(Issue(Severity.Warning, name, vtr(R.string.validation_ikev2_file_paths), JsonValues.toStringValue(inner)))
+                    value.remove(key)
+                    removed = true
+                } else {
+                    walk(inner, name)
+                }
+            }
+
+            is JsonArray -> for ((i, item) in value.withIndex()) walk(item, "$field[$i]")
+        }
+    }
+    walk(o, at.removeSuffix("."))
     return removed
 }
 

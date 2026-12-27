@@ -1000,6 +1000,13 @@ class OpenVpn : Outbound("openvpn") {
 
     /** openvpn::StripForeignState (openvpn.cpp): the one-time password entry belongs to another installation. */
     override fun stripForeignState(issues: MutableList<Issue>) {
+        super.stripForeignState(issues)
+        static_key_path = withoutForeignPath(static_key_path, "static_key_path", issues)
+        tls.certificate_path = withoutForeignPath(tls.certificate_path, "tls.certificate_path", issues)
+        tls.client_certificate_path = withoutForeignPath(tls.client_certificate_path, "tls.client_certificate_path", issues)
+        tls.client_key_path = withoutForeignPath(tls.client_key_path, "tls.client_key_path", issues)
+        tls.crl_path = withoutForeignPath(tls.crl_path, "tls.crl_path", issues)
+        tls.control_wrap.key_path = withoutForeignPath(tls.control_wrap.key_path, "tls.control_wrap.key_path", issues)
         if (otp_profile_id < 0) return
         otp_profile_id = -1
         issues.addIssue(Severity.Warning, "otp_profile_id", vtr(R.string.validation_ovpn_otp_removed))

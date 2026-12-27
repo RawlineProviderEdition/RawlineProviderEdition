@@ -243,6 +243,11 @@ class Ssh : Outbound("ssh") {
         return SecurityInfo("Encrypted", "", SecurityLevel.Secure)
     }
 
+    override fun stripForeignState(issues: MutableList<Issue>) {
+        super.stripForeignState(issues)
+        private_key_path = withoutForeignPath(private_key_path, "private_key_path", issues)
+    }
+
     /** ssh::Validate (ssh.cpp): keys and passwords are never echoed; host keys are public. */
     override fun validate(issues: MutableList<Issue>, ctx: BuildContext) {
         super.validate(issues, ctx)

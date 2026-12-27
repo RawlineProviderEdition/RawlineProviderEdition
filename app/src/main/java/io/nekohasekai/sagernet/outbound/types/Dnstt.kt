@@ -621,6 +621,11 @@ class Dnstt : Outbound("dnstt") {
 
     override fun security(): SecurityInfo = SecurityInfo("Encrypted", "", SecurityLevel.Secure)
 
+    override fun stripForeignState(issues: MutableList<Issue>) {
+        super.stripForeignState(issues)
+        ssh_private_key_path = withoutForeignPath(ssh_private_key_path, "private_key_path", issues)
+    }
+
     /** dnstt::Validate (dnstt.cpp). */
     override fun validate(issues: MutableList<Issue>, ctx: BuildContext) {
         super.validate(issues, ctx)

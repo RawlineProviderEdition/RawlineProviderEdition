@@ -13,6 +13,14 @@ class ClashYamlSecurityTest {
         ClashYaml.proxies("proxies: " + "[".repeat(1000) + "0" + "]".repeat(1000))
     }
 
+    @Test(expected = YAMLException::class) fun veryDeepInputIsRejectedBeforeTheStackOverflows() {
+        ClashYaml.proxies("proxies:\n  - a: " + "[".repeat(200_000))
+    }
+
+    @Test(expected = YAMLException::class) fun veryDeepMappingsAreRejectedBeforeTheStackOverflows() {
+        ClashYaml.proxies("other: " + "{a: ".repeat(200_000))
+    }
+
     @Test(expected = YAMLException::class) fun aliasExpansionIsRejected() {
         ClashYaml.proxies("a: &a [1, 2]\nproxies: [" + List(100) { "*a" }.joinToString(",") + "]")
     }

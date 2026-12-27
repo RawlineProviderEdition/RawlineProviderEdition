@@ -317,7 +317,19 @@ abstract class Outbound(@JvmField var type: String) {
     }
 
     /** StripForeignState (Outbound.h): called on every import before [validate]; drops state that only means something on another installation or would run a program. */
-    open fun stripForeignState(issues: MutableList<Issue>) {}
+    open fun stripForeignState(issues: MutableList<Issue>) {
+        val tls = getTls()
+        tls.certificate_path = withoutForeignPath(tls.certificate_path, "tls.certificate_path", issues)
+        tls.client_certificate_path = withoutForeignPath(tls.client_certificate_path, "tls.client_certificate_path", issues)
+        tls.client_key_path = withoutForeignPath(tls.client_key_path, "tls.client_key_path", issues)
+        tls.ech.config_path = withoutForeignPath(tls.ech.config_path, "tls.ech.config_path", issues)
+    }
+
+    /** StripForeignPath (Outbound.cpp): the core would read any file it is pointed at, so an import brings only inline certificates and keys. */
+    protected fun withoutForeignPath(path: String, field: String, issues: MutableList<Issue>): String {
+        if (path.isNotBlank()) issues.add(Issue(Severity.Warning, field, vtr(R.string.validation_ikev2_file_paths), path))
+        return ""
+    }
 
     /**
      * The build errors the desktop's shared blocks return (outbound::Build's fragment settings, Reality::Build's short

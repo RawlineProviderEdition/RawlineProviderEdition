@@ -292,11 +292,13 @@ class XrayVless : Outbound("xrayvless") {
 
     /** xrayVless::StripForeignState: the XHTTP download leg is a whole Xray stream kept as written, so it can carry a TLS key log and the source's dialer settings. */
     override fun stripForeignState(issues: MutableList<Issue>) {
+        super.stripForeignState(issues)
         val x = streamSetting.xhttp
         val at = "streamSettings.xhttpSettings.extra."
         fun strip(download: JsonObject, downloadAt: String): Boolean {
-            val keyLog = stripXrayStreamKeyLog(download, downloadAt, issues)
-            return stripXrayDialerState(download) || keyLog
+            var changed = stripXrayStreamKeyLog(download, downloadAt, issues)
+            changed = stripForeignFilePaths(download, downloadAt, issues) or changed
+            return stripXrayDialerState(download) || changed
         }
         val download = JsonInput.parseObject(x.downloadSettings)
         if (download.isNotEmpty() && strip(download, at + "downloadSettings.")) x.downloadSettings = download.toCompact()
