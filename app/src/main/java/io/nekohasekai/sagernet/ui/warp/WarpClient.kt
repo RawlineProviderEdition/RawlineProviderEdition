@@ -127,10 +127,11 @@ object WarpClient {
         return "http://$credentials$host:${DataStore.inboundHttpPort}"
     }
 
-    /** RegisterWarp (warp.cpp) through ICoreService.warpRegister, by way of [serverId] first when it is > 0; failures throw with the core's text. */
-    suspend fun register(tunnelType: String, serverId: Long = 0L): Identity = withContext(Dispatchers.IO) {
-        val useCurrent = DataStore.serviceState.connected
-        val proxy = if (useCurrent) "" else proxy()
+    /** RegisterWarp (warp.cpp) through ICoreService.warpRegister, through the server [serverId], directly past the VPN with 0, or with [AS_APP] as the
+     * app's other requests go. The chosen way is the only one; failures throw with the core's text. */
+    suspend fun register(tunnelType: String, serverId: Long = AS_APP): Identity = withContext(Dispatchers.IO) {
+        val useCurrent = serverId == AS_APP && DataStore.serviceState.connected
+        val proxy = if (useCurrent || serverId != AS_APP) "" else proxy()
         val hosts = DataStore.warpApiHosts.toTypedArray()
         val fragment = DataStore.warpApiTlsFragment
         val recordFragment = DataStore.warpApiTlsRecordFragment
@@ -249,6 +250,9 @@ object WarpClient {
             server != null && server.outbound.isExtraCore() -> listOf(TUNNEL_MASQUE)
             else -> listOf(TUNNEL_WIREGUARD, MODE_AMNEZIA, TUNNEL_MASQUE)
         }
+        if (server != null && server.outbound.isExtraCore() && identities.isEmpty() && ProfileManager.runningProfileId() != serverId) return Draft(
+            null, null, ru("Сервер «${server.displayName()}» работает через отдельную программу. Сначала подключитесь к нему, затем повторите, или выберите другой."), "",
+        )
         val details = ArrayList<String>()
         var draft: Outbound? = null
         var registered = false
@@ -288,11 +292,10 @@ object WarpClient {
         }
         val reason = when {
             draft == null && !registered && server != null ->
-                "Cloudflare не зарегистрировал WARP ни через сервер «${server.displayName()}», ни без него. " +
-                    "Проверьте, что этот сервер работает, или выберите другой."
+                "Через сервер «${server.displayName()}» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер."
             draft == null && !registered ->
-                "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. " +
-                    "Если Cloudflare закрыт в вашей сети, включите фрагментацию TLS ниже на этом экране."
+                "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, " +
+                    "выберите рабочий сервер в поле «Подключать» или включите фрагментацию TLS ниже на этом экране."
             draft == null -> "Не удалось собрать настройки WARP. Повторите ещё раз."
             server != null -> "Через сервер «${server.displayName()}» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. " +
                 "Выберите другой сервер или другой вид WARP."
@@ -303,6 +306,7 @@ object WarpClient {
     }
 
     const val MODE_AUTO = "auto"
+    private const val AS_APP = -1L
 
     private const val CAMOUFLAGE_DOMAIN = "www.cloudflare.com"
 }

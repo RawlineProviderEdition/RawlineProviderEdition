@@ -1647,7 +1647,7 @@
 "Лучшие найденные резолверы записаны в открытый редактор – сохраните профиль": "The best resolvers found are in the open editor – save the profile",
 "Лучшие найденные резолверы записаны в профиль": "The best resolvers found are now in the profile",
 "Включён «Весь трафик через WARP», но сам WARP не выбран или удалён. Откройте «Маршрутизация › WARP» и добавьте или выберите его.": "“All traffic through WARP” is on, but no WARP is chosen or it was deleted. Open “Routing › WARP” and add or choose one.",
-"Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите фрагментацию TLS ниже на этом экране.": "Cloudflare did not register the WARP: its server did not answer or refused. Connect to a working server and try again. If Cloudflare is blocked in your network, turn on TLS fragmentation below on this screen.",
+"Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, выберите рабочий сервер в поле «Подключать» или включите фрагментацию TLS ниже на этом экране.": "Cloudflare did not register the WARP directly: its server did not answer or refused. If Cloudflare is blocked in your network, choose a working server under “Connect” or turn on TLS fragmentation below on this screen.",
 "Через сервер «{}» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.": "WARP does not connect through “{}”: the server is down, does not pass UDP or blocks Cloudflare. Choose another server or another kind of WARP.",
 "Проверяю подключение через «{}»: {}…": "Checking the connection through “{}”: {}…",
 "Rawline зарегистрирует его в Cloudflare, проверит подключение и только после этого добавит.": "Rawline registers it with Cloudflare, checks the connection and only then adds it.",
@@ -1723,5 +1723,6 @@
 "Первый аккаунт MAX (пока нет: VK Teams)": "First MAX account (none yet: VK Teams)",
 "Состав резервной копии": "Backup contents",
 "Изменить привязку": "Change the link",
-"Cloudflare не зарегистрировал WARP ни через сервер «{}», ни без него. Проверьте, что этот сервер работает, или выберите другой.": "Cloudflare did not register the WARP through the server “{}” or without it. Check that this server works, or choose another one."
+"Через сервер «{}» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер.": "The WARP could not be registered through the server “{}”: the server does not work or blocks Cloudflare. Choose another server.",
+"Сервер «{}» работает через отдельную программу. Сначала подключитесь к нему, затем повторите, или выберите другой.": "The server “{}” runs in a separate program. Connect to it first and try again, or choose another one."
 }

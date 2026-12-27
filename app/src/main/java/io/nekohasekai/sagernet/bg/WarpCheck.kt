@@ -91,10 +91,10 @@ object WarpCheck {
     private fun testable(server: Outbound) =
         !server.isExtraCore() && !server.isXrayFullConfig() && server.type != "chain" && server.type != "autoselector"
 
-    /** Runs [block] with the test config of the saved server; null when it cannot be started for a test. */
-    fun <T : Any> throughServer(serverId: Long, block: (TestRequest) -> T): T? {
-        val server = SagerDatabase.proxyDao.getById(serverId)?.outbound ?: return null
-        if (!testable(server)) return null
+    /** Runs [block] with the test config of the saved server. */
+    fun <T> throughServer(serverId: Long, block: (TestRequest) -> T): T {
+        val server = SagerDatabase.proxyDao.getById(serverId)?.outbound ?: error("The profile no longer exists")
+        check(!server.isExtraCore()) { "The server runs in a program of its own and is not connected" }
         return prepared(serverId, emptyMap(), "register-${UUID.randomUUID()}") { _, request -> block(request) }
     }
 

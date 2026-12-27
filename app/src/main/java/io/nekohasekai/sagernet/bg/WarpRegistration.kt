@@ -23,23 +23,20 @@ object WarpRegistration {
         tlsRecordFragment: Boolean,
         tlsFragmentFallbackDelay: String,
         serverId: Long,
-    ): String {
-        var serverError = ""
-        if (serverId > 0) try {
-            val request = WarpRegisterRequest()
-            request.tunnelType = tunnelType
-            for (host in apiHosts) request.addAPIHost(host)
-            WarpCheck.throughServer(serverId) { Mobile.warpRegisterThrough(CoreRuntime.platform, it, request) }?.let { return answer(it) }
-        } catch (e: Throwable) {
-            Logs.w(e)
-            serverError = e.readableMessage
-        }
-        return try {
-            answer(plain(tunnelType, proxy, apiHosts, useCurrent, tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay))
-        } catch (e: Throwable) {
-            Logs.w(e)
-            jsonObjectOf("error" to listOf(serverError, e.readableMessage).filter { it.isNotEmpty() }.joinToString("; ")).toCompact()
-        }
+    ): String = try {
+        val running = CoreRuntime.running
+        answer(
+            if (serverId > 0 && running?.profileId != serverId) {
+                val request = WarpRegisterRequest()
+                request.tunnelType = tunnelType
+                for (host in apiHosts) request.addAPIHost(host)
+                WarpCheck.throughServer(serverId) { Mobile.warpRegisterThrough(CoreRuntime.platform, it, request) }
+            } else plain(tunnelType, proxy, apiHosts, useCurrent || serverId > 0, tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay)
+        )
+    } catch (e: Throwable) {
+        // The chosen way is the only one: a failure is reported, never retried another way.
+        Logs.w(e)
+        jsonObjectOf("error" to e.readableMessage).toCompact()
     }
 
     /** Through the connected tunnel, or directly. */
@@ -63,15 +60,15 @@ object WarpRegistration {
     }
 
     private fun answer(identity: WarpIdentity): String = jsonObjectOf(
-            "device_id" to identity.deviceID.orEmpty(),
-            "endpoint" to identity.endpoint.orEmpty(),
-            "error" to "",
-            "ipv4" to identity.iPv4.orEmpty(),
-            "ipv6" to identity.iPv6.orEmpty(),
-            "license" to identity.license.orEmpty(),
-            "peer_public_key" to identity.peerPublicKey.orEmpty(),
-            "private_key" to identity.privateKey.orEmpty(),
-            "reserved" to identity.reserved.orEmpty(),
-            "token" to identity.token.orEmpty(),
-        ).toCompact()
+        "device_id" to identity.deviceID.orEmpty(),
+        "endpoint" to identity.endpoint.orEmpty(),
+        "error" to "",
+        "ipv4" to identity.iPv4.orEmpty(),
+        "ipv6" to identity.iPv6.orEmpty(),
+        "license" to identity.license.orEmpty(),
+        "peer_public_key" to identity.peerPublicKey.orEmpty(),
+        "private_key" to identity.privateKey.orEmpty(),
+        "reserved" to identity.reserved.orEmpty(),
+        "token" to identity.token.orEmpty(),
+    ).toCompact()
 }
