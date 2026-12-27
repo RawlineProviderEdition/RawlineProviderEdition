@@ -299,44 +299,44 @@
     ]
   },
   "mrtt": {
-    "build_commit": "e0be01a82bc16c417d3b74256eb72df5d7d4ef71",
-    "mrtt_commit": "a647599e280c3e2a1044a2403ac6c85242a6e4ee",
-    "core_commit": "69f134df3b8935040471f4d166177078948d433a",
+    "build_commit": "961b21bebfadc7c9d8dcc2cbc4804fb3c3e17208",
+    "mrtt_commit": "7cee745b6a270e4fdc814335a317ce960a13dcdb",
+    "core_commit": "a5c7107f20a039db201d5caeb9efa7cd2c9fcccf",
     "inputs": {
-      "scripts/build_mrtt.sh": "4f0e062007122c8f781bb88307fa6ffd0f7cf9b2da841c2a8f45ab8160ab8565"
+      "scripts/build_mrtt.sh": "7dff4ac28c44852991cf1972c358399174903bc36c3c343a4506ad421862569e"
     },
     "archives": [
       {
         "abi": "armeabi-v7a",
-        "name": "rawline-mrtt-e0be01a8-armeabi-v7a.tar.gz",
-        "sha256": "c95163154b8395d47eb3b05528a0e7c2e0287dc3557d87764ec3fa6a7be4cd2f",
-        "sources": "MRTT a647599e280c3e2a1044a2403ac6c85242a6e4ee\nRawline 69f134df3b8935040471f4d166177078948d433a\nAndroid ABI armeabi-v7a\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-e0be01a8-armeabi-v7a.tar.gz",
+        "name": "rawline-mrtt-961b21be-armeabi-v7a.tar.gz",
+        "sha256": "fa7b7dabc35ef2b0871808e734203d540013fc61109f3acfdb7d9df9807dad13",
+        "sources": "MRTT 7cee745b6a270e4fdc814335a317ce960a13dcdb\nRawline a5c7107f20a039db201d5caeb9efa7cd2c9fcccf\nAndroid ABI armeabi-v7a\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-961b21be-armeabi-v7a.tar.gz",
         "artifact": {
-          "id": 17869013152,
-          "sha256": "32e31cfa319282419e49100dfba3e67d792aaca9f7299375e38a045ee5900d03"
+          "id": 17961002177,
+          "sha256": "6e0ecf3c22afbc1c16c5cffc887ed7ba49d540f2ff7bb477ee0a811f30539198"
         }
       },
       {
         "abi": "arm64-v8a",
-        "name": "rawline-mrtt-e0be01a8-arm64-v8a.tar.gz",
-        "sha256": "e97d8262a75c3695a33639e8f0071ce4b348e4f93126a42be51358def88e2c3f",
-        "sources": "MRTT a647599e280c3e2a1044a2403ac6c85242a6e4ee\nRawline 69f134df3b8935040471f4d166177078948d433a\nAndroid ABI arm64-v8a\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-e0be01a8-arm64-v8a.tar.gz",
+        "name": "rawline-mrtt-961b21be-arm64-v8a.tar.gz",
+        "sha256": "d0902063d94e47d41c787dd09a6babd6535bc2c8129282ef2e74c689a6f57858",
+        "sources": "MRTT 7cee745b6a270e4fdc814335a317ce960a13dcdb\nRawline a5c7107f20a039db201d5caeb9efa7cd2c9fcccf\nAndroid ABI arm64-v8a\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-961b21be-arm64-v8a.tar.gz",
         "artifact": {
-          "id": 17869960351,
-          "sha256": "af82454884482b45d8a1753904c51d4cee1dc03cea34e4e28bfe0f0e25ffae9f"
+          "id": 17961431861,
+          "sha256": "63ca59f0b0214181e36b6ad61e385cc5837386f8b0cd760d15252dd4ea3b7f94"
         }
       },
       {
         "abi": "x86_64",
-        "name": "rawline-mrtt-e0be01a8-x86_64.tar.gz",
-        "sha256": "703f75c32d09d6981c226251fa1636890204ee92d5898b8ce416849e35914b73",
-        "sources": "MRTT a647599e280c3e2a1044a2403ac6c85242a6e4ee\nRawline 69f134df3b8935040471f4d166177078948d433a\nAndroid ABI x86_64\n",
-        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-e0be01a8-x86_64.tar.gz",
+        "name": "rawline-mrtt-961b21be-x86_64.tar.gz",
+        "sha256": "c0465a3d972124d097b38fce470788a1a3f35e03b2fe48ae4c338cbeade2c95f",
+        "sources": "MRTT 7cee745b6a270e4fdc814335a317ce960a13dcdb\nRawline a5c7107f20a039db201d5caeb9efa7cd2c9fcccf\nAndroid ABI x86_64\n",
+        "url": "https://github.com/ttrroyy/RawlineMobile/releases/download/v1.0.0/rawline-mrtt-961b21be-x86_64.tar.gz",
         "artifact": {
-          "id": 17868099518,
-          "sha256": "f8a956cce03a1c8f8d1b228331c11540774496a94c925bd07615c1532dde4e71"
+          "id": 17960869348,
+          "sha256": "ad9897b5658aed22369f030e62f9a6398bc49be6a454c8901f29aa72b16ecd76"
         }
       }
     ]
