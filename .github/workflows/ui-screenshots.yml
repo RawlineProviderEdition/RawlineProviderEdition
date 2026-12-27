@@ -47,7 +47,7 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
           IMAGE=google_apis
-          if [[ "${{ matrix.api }}" == 27 ]]; then IMAGE=default; fi
+          if [[ "${{ matrix.api }}" == 27 || "${{ matrix.api }}" == 24 ]]; then IMAGE=default; fi
           yes | "$SDK/sdkmanager" "system-images;android-${{ matrix.api }};$IMAGE;x86_64" 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/$IMAGE/x86_64"
           "$SDK/avdmanager" create avd -n rawline-preview -k "system-images;android-${{ matrix.api }};$IMAGE;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
           test -f "$ANDROID_AVD_HOME/rawline-preview.ini"
@@ -56,10 +56,11 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd rawline-preview -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
           for attempt in $(seq 1 180); do
-            if test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
+            # adb itself can hang on an emulator that is still starting: 40 minutes were lost to one call once.
+            if test "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
             sleep 3
           done
-          test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
           "$ANDROID_HOME/platform-tools/adb" shell input keyevent 82
           "$ANDROID_HOME/platform-tools/adb" shell settings put global window_animation_scale 0
           "$ANDROID_HOME/platform-tools/adb" shell settings put global transition_animation_scale 0

@@ -310,7 +310,7 @@ class Mrtt:Qwdtt() {
         /** A subscription: one link with several configs. Only valid mrtt links enter: this is a trust boundary. */
         fun decodeSubscription(raw:String):List<Pair<String,String>>? {
             val text=raw.trim()
-            if(!text.startsWith(SUBSCRIPTION_SCHEME,ignoreCase=true)) return null
+            if(!text.startsWith(SUBSCRIPTION_SCHEME,ignoreCase=true) || text.length>(1 shl 20)) return null
             val json=decrypt(text.substring(SUBSCRIPTION_SCHEME.length))?.let(JsonInput::parseObjectOrNull) ?: return null
             if(json.int("v")!=1) return null
             val links=json.array("links").filterIsInstance<JsonObject>().mapIndexedNotNull { index,item ->

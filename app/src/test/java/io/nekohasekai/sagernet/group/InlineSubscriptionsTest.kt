@@ -18,6 +18,8 @@ class InlineSubscriptionsTest {
         assertEquals("Fixture", InlineSubscriptions.name(sub))
         assertEquals("MRTT", InlineSubscriptions.name(Mrtt.encodeSubscription("", listOf("One" to home))))
         assertNull(InlineSubscriptions.name("mrttsub://broken"))
+        // Over 1 MiB nothing is decrypted, as on the desktop.
+        assertNull(InlineSubscriptions.name(Mrtt.encodeSubscription("x".repeat(1 shl 20), listOf("One" to home))))
     }
 
     @Test fun otherLinksStayAPlainImport() {
