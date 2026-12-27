@@ -31,7 +31,7 @@ object QwdttProfileApi {
         val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
         client.newCall(Request.Builder().url(url).post(body).build()).execute().use { response ->
             if (response.code != 200) return null
-            return runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+            return runCatching { JSONObject(response.body?.limitedString().orEmpty()) }.getOrNull()
         }
     }
 

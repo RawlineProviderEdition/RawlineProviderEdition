@@ -18,6 +18,11 @@ class MrttMonitoringTest {
         assertEquals(9L, state.tunnelUp)
     }
 
+    @Test fun impossibleNumbersStayAboveZero() {
+        val state = MrttMonitoring(JSONObject("""{"mem_total":10,"mem_available":20,"disk_total":10,"disk_free":20,"uptime":-5,"host_uptime":-5}"""))
+        assertEquals(listOf(0L, 0L, 0L, 0L), listOf(state.memoryUsed, state.diskUsed, state.uptime, state.hostUptime))
+    }
+
     @Test fun uptimeKeepsTwoUnits() {
         assertEquals(listOf(0L to "мин"), MrttMonitoring.uptime(59))
         assertEquals(listOf(1L to "ч", 1L to "мин"), MrttMonitoring.uptime(3_660))

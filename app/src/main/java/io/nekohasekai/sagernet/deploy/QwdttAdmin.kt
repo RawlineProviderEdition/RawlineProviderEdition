@@ -15,6 +15,14 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
+private const val MAX_ANSWER = 8L * 1024 * 1024
+
+/** The whole answer, or an error when it is larger than any real one: it must not take the app's memory. */
+internal fun okhttp3.ResponseBody.limitedString(limit: Long = MAX_ANSWER): String {
+    if (source().request(limit + 1)) throw IllegalStateException("Ответ сервера слишком большой")
+    return string()
+}
+
 /**
  * The qWDTT server's admin API, as the original app's AdminApiClient uses it: HTTPS on the admin
  * port, the certificate pinned to the fingerprint the installer printed, the admin token as Bearer.
@@ -73,7 +81,7 @@ class QwdttAdmin(private val server: DeployServer) {
             else if (form == null) get() else post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
         }.build()
         client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = response.body?.limitedString().orEmpty()
             if (!response.isSuccessful) {
                 val error = runCatching { JSONObject(text).optString("error") }.getOrNull().orEmpty()
                 throw IllegalStateException(error.ifBlank { "HTTP ${response.code}" })

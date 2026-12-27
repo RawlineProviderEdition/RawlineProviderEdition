@@ -163,6 +163,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
 
     /** Create or edit: name, days and devices. */
     private fun form(existing: QwdttAdmin.Access?) {
+        if (!this::admin.isInitialized) return
         if (mrtt && existing != null) request(existing.password, { mrttAdmin.binding(existing.password) }) { form(existing, it) }
         else form(existing, emptyMap())
     }

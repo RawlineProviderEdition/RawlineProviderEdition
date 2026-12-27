@@ -308,6 +308,8 @@ class XrayVless : Outbound("xrayvless") {
             strip(extraDownload, "$at$key.")
         }
         stripXrayFinalmaskKeyLog(streamSetting.finalmask, "streamSettings.finalmask.", issues)
+        // Kept as written, with the certificates of its own TLS.
+        stripForeignFilePaths(streamSetting.finalmask, "streamSettings.finalmask.", issues)
     }
 
     /** xrayVless::Validate. */

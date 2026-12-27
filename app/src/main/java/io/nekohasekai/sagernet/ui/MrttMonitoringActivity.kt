@@ -7,10 +7,12 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.viewModels
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
@@ -39,7 +41,15 @@ class MrttMonitoringActivity : ServerScreenActivity() {
     private val bars = HashMap<String, Pair<TextView, ProgressBar>>()
     private val values = HashMap<String, TextView>()
     private var polling: Job? = null
-    private var lastAnswer = 0L
+    private val shown by viewModels<Shown>()
+
+    /** What the screen shows, for its next copy after a rotation. The log stays in memory only: it holds addresses of clients. */
+    class Shown : ViewModel() {
+        var state: MrttMonitoring? = null
+        var rates = false
+        var answeredAt = 0L
+        var log: List<String>? = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +99,8 @@ class MrttMonitoringActivity : ServerScreenActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()); view.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
         }
+        shown.state?.let { render(it, shown.rates) }
+        shown.log?.let(::showLog)
         val id = intent.getStringExtra("server") ?: return finish()
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
@@ -102,9 +114,10 @@ class MrttMonitoringActivity : ServerScreenActivity() {
 
     override fun onPause() { polling?.cancel(); polling = null; super.onPause() }
 
-    override fun onDestroy() {
-        if (isFinishing && this::server.isInitialized) SshSessions.close(server)
-        super.onDestroy()
+    /** The connection ends with the screen, also when the app goes to the background; only a rotation keeps it. */
+    override fun onStop() {
+        if (!isChangingConfigurations && this::server.isInitialized) SshSessions.close(server)
+        super.onStop()
     }
 
     private fun usage(parent: LinearLayout, key: String, title: String) {
@@ -155,6 +168,7 @@ class MrttMonitoringActivity : ServerScreenActivity() {
     }
 
     internal fun showLog(lines: List<String>) {
+        shown.log = lines
         logButton.text = ru("Обновить журнал")
         log.text = if (lines.isEmpty()) ru("Журнал пуст") else lines.joinToString("\n")
         log.typeface = if (lines.isEmpty()) android.graphics.Typeface.DEFAULT else android.graphics.Typeface.MONOSPACE
@@ -171,8 +185,14 @@ class MrttMonitoringActivity : ServerScreenActivity() {
     internal fun show(state: MrttMonitoring) {
         // The server counts the rates between two requests less than a minute apart: the first answer has none.
         val now = android.os.SystemClock.elapsedRealtime()
-        val rates = lastAnswer > 0 && now - lastAnswer < 60_000
-        lastAnswer = now; message("")
+        shown.rates = shown.answeredAt > 0 && now - shown.answeredAt < 60_000
+        shown.answeredAt = now
+        shown.state = state
+        message("")
+        render(state, shown.rates)
+    }
+
+    private fun render(state: MrttMonitoring, rates: Boolean) {
         val load = ru("ядер: ${state.cores} · нагрузка ${state.load}")
         fill("cpu", if (rates) state.cpuPercent / 100 else 0.0, (if (rates) "%.0f%%".format(state.cpuPercent) else "…") + " · " + load)
         fill("memory", state.memoryShare, "${ui.bytes(state.memoryUsed)} / ${ui.bytes(state.memoryTotal)}")
