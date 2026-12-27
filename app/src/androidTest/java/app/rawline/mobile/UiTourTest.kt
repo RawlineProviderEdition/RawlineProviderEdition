@@ -825,7 +825,36 @@ class UiTourTest {
             press(app.rawline.mobile.utils.ru("Добавить WARP"))
             check(centerOf(app.rawline.mobile.utils.ru("Проверить и добавить")) != null) { "the Add WARP window did not open" }
         },
+        // A made-up server that is not installed: the emulator reaches no VPS, the numbers come from the test.
+        "mrtt-monitoring" to { monitoring(bottom = false) },
+        "mrtt-monitoring-log" to { monitoring(bottom = true) },
     )
+
+    private fun monitoring(bottom: Boolean) {
+        val server = app.rawline.mobile.deploy.DeployServer.create("mrtt")
+        for ((key, value) in listOf("name" to "Sample VPS", "host" to "203.0.113.31")) server[key] = value
+        app.rawline.mobile.deploy.DeployStore.save(server)
+        open(MrttMonitoringActivity::class.java) { putExtra("server", server.id) }
+        Thread.sleep(2500)
+        val state = app.rawline.mobile.deploy.MrttMonitoring(org.json.JSONObject("""{"cpu_percent":37,"cpu_cores":2,"load":"0.42",
+            "mem_total":2147483648,"mem_available":1181116006,"disk_total":32212254720,"disk_free":2147483648,"host_uptime":1234567,"uptime":98765,
+            "server_memory":48234496,"connections":24,"devices":3,"configs":7,"active_configs":6,"tunnel_down_bps":2650000,"tunnel_up_bps":310000,
+            "net_in_bps":2990000,"net_out_bps":3010000,"tunnel_down":53687091200,"tunnel_up":4831838208}"""))
+        instrumentation.runOnMainSync {
+            val screen = resumed() as MrttMonitoringActivity
+            screen.show(state); screen.show(state)
+            screen.showLog(listOf("2026/12/27 12:00:03 [CONN] new device", "2026/12/27 12:00:00 [START] server is ready"))
+        }
+        Thread.sleep(500)
+        if (bottom) {
+            instrumentation.runOnMainSync {
+                fun scroll(view: android.view.View): android.widget.ScrollView? = view as? android.widget.ScrollView
+                    ?: (view as? android.view.ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { scroll(group.getChildAt(it)) } }
+                scroll(resumed().window.decorView)?.fullScroll(android.view.View.FOCUS_DOWN)
+            }
+            Thread.sleep(700)
+        }
+    }
 
     /** The editor's choices back to the defaults, then [hiddenSwitch], [hiddenTiles] and [compact]. */
     private fun layout(hiddenSwitch: String = "", hiddenTiles: Set<String> = emptySet(), compact: Boolean = false) {

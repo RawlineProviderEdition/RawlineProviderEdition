@@ -95,10 +95,19 @@ class ServerActivity : ServerScreenActivity() {
                     else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
                 })
             }
-            "mrtt" -> body.addView(ui.tile(ru("Конфиги MRTT"), ru("Конфиги, устройства, сроки и аккаунты сервера"), R.drawable.ic_baseline_vpn_key_24) {
-                if (app.rawline.mobile.deploy.MrttAdmin(server).available) startActivity(Intent(this, QwdttAccessActivity::class.java).putExtra("server", server.id))
-                else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
-            })
+            "mrtt" -> {
+                val available = app.rawline.mobile.deploy.MrttAdmin(server).available
+                fun open(screen: Class<*>) {
+                    if (available) startActivity(Intent(this, screen).putExtra("server", server.id))
+                    else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
+                }
+                body.addView(ui.tile(ru("Конфиги MRTT"), ru("Конфиги, устройства, сроки и аккаунты сервера"), R.drawable.ic_baseline_vpn_key_24) {
+                    open(QwdttAccessActivity::class.java)
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
+                body.addView(ui.tile(ru("Мониторинг и журнал"), ru("Нагрузка VPS, подключения, трафик и последние строки журнала сервера"), R.drawable.ic_mobile_logs) {
+                    open(MrttMonitoringActivity::class.java)
+                })
+            }
             "freeturn" -> body.addView(ui.tile(ru("Клиенты"), ru("Ссылки и WireGuard для каждого устройства"), R.drawable.ic_baseline_vpn_key_24) {
                 if (app.rawline.mobile.deploy.FreeturnAdmin(server).available) startActivity(Intent(this, FreeturnClientsActivity::class.java).putExtra("server", server.id))
                 else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_SHORT).show()

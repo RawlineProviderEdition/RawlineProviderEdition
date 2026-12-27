@@ -74,6 +74,7 @@
         <activity android:name=".ui.DeployActivity" android:exported="false" />
         <activity android:name=".ui.ServerActivity" android:exported="false" />
         <activity android:name=".ui.QwdttAccessActivity" android:exported="false" />
+        <activity android:name=".ui.MrttMonitoringActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusClientsActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusExitActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusBackupsActivity" android:exported="false" />

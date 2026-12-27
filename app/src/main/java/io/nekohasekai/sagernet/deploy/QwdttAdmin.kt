@@ -137,6 +137,19 @@ class QwdttAdmin(private val server: DeployServer) {
         return call("/admin/local-proxy" + action, null, data)
     }
 
+    /** The load and the log of a server since MRTT 2.7; an older one has no such pages. */
+    private fun watch(path: String): JSONObject {
+        require(server.kind == "mrtt")
+        return try { call(path, null) } catch (error: IllegalStateException) {
+            throw if (error.message == "HTTP 404") IllegalStateException(MrttMonitoring.OLD_SERVER) else error
+        }
+    }
+
+    fun monitoring() = MrttMonitoring(watch("/admin/monitoring"))
+
+    fun serverLog() = MrttMonitoring.log(watch("/admin/log"),
+        listOf("sshPassword", "key", "keyPassword", "sudoPassword", "password", "adminToken").map { server[it] })
+
     fun mrttSubscriptions(): List<Subscription> {
         require(server.kind == "mrtt")
         val rows = call("/admin/subscriptions", null).getJSONArray("subscriptions")
