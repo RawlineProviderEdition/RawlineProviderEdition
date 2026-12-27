@@ -186,6 +186,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
         super.onViewCreated(view, savedInstanceState)
         loaded = false
         FirstFrame.hold(view) { loaded }
+        reload()
         model.resultsChanged.observe(viewLifecycleOwner) { showRows() }
         model.saved.observe(viewLifecycleOwner) { reload() }
         model.progress.observe(viewLifecycleOwner) { showProgress(it) }

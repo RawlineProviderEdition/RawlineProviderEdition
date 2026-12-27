@@ -8,6 +8,7 @@ import androidx.preference.Preference
 import androidx.preference.SwitchPreference
 import app.rawline.mobile.Key
 import app.rawline.mobile.R
+import app.rawline.mobile.ui.holdFirstFrame
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.RouteManager
@@ -253,6 +254,11 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         }
     }
 
+    override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        LanSharingSettings.refresh(this).holdFirstFrame(view)
+    }
+
     override fun onResume() {
         super.onResume()
         LanSharingSettings.refresh(this)
@@ -280,7 +286,7 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
     override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // Keep the previous screen until the real route name has been bound and measured.
-        view.viewTreeObserver.addOnPreDrawListener { routeNameReady }
+        app.rawline.mobile.ui.FirstFrame.hold(view) { routeNameReady }
         showCurrentRoute()
     }
 

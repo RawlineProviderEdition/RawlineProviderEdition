@@ -26,7 +26,7 @@ object LanSharingSettings {
             true
         }
     }
-    fun refresh(fragment: androidx.preference.PreferenceFragmentCompat) {
+    fun refresh(fragment: androidx.preference.PreferenceFragmentCompat) =
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             val addresses=withContext(Dispatchers.IO) {
                 runCatching { NetworkInterface.getNetworkInterfaces().toList().filter {
@@ -40,7 +40,6 @@ object LanSharingSettings {
                 if(preference.summary?.toString()!=summary) preference.summary=summary
             }
         }
-    }
 }
 
 /** Compatibility for a beta 1 screen restored by Android after an update. */

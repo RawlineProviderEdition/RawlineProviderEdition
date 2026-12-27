@@ -21,7 +21,7 @@ class ToolsFragment : ToolbarFragment(R.layout.layout_tools) {
         if (childFragmentManager.findFragmentById(R.id.tools_content) == null) {
             childFragmentManager.beginTransaction()
                 .replace(R.id.tools_content, BackupFragment.newInstance(BackupEntry.takePending()))
-                .commitAllowingStateLoss()
+                .commitNowAllowingStateLoss()
         }
     }
 

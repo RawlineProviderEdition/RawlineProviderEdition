@@ -52,13 +52,16 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
         childFragmentManager.beginTransaction()
             .replace(R.id.about_fragment_holder, AboutContent())
-            .commitAllowingStateLoss()
+            .commitNowAllowingStateLoss()
 
+        var licensed = false
+        FirstFrame.hold(view) { licensed }
         runOnDefaultDispatcher {
             val license = view.context.assets.open("LICENSE").bufferedReader().readText()
             onMainDispatcher {
                 binding.license.text = license
                 Linkify.addLinks(binding.license, Linkify.EMAIL_ADDRESSES or Linkify.WEB_URLS)
+                licensed = true
             }
         }
     }

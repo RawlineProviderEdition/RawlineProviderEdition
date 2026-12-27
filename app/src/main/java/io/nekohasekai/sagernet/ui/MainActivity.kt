@@ -201,6 +201,7 @@ class MainActivity : ThemedActivity(),
             }
         })
 
+        FirstFrame.animate(supportFragmentManager)
         val restored = supportFragmentManager.findFragmentById(R.id.fragment_holder)
         if (savedInstanceState == null || restored is ConfigurationFragment) {
             displayFragmentWithId(homeId)
@@ -459,6 +460,9 @@ class MainActivity : ThemedActivity(),
                 home.refresh()
                 return
             }
+        }
+        supportFragmentManager.findFragmentById(R.id.fragment_holder)?.let {
+            if (FirstFrame.isOpening(it) && it.javaClass == fragment.javaClass) return binding.drawerLayout.closeDrawers()
         }
         currentMainFragment = fragment
         val transaction=supportFragmentManager.beginTransaction()

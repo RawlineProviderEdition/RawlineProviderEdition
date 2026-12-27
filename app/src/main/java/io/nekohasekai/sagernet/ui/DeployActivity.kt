@@ -122,11 +122,6 @@ class DeployActivity : ServerScreenActivity() {
             }
         }
     }
-    @Suppress("DEPRECATION")
-    override fun finish() {
-        super.finish()
-        if(android.os.Build.VERSION.SDK_INT<34) overridePendingTransition(0,0)
-    }
     override fun onSaveInstanceState(outState: Bundle) { server?.let { outState.putString("server",it.id) };outState.putString("shownConfig",shownConfig);super.onSaveInstanceState(outState) }
     private fun screen() = supportFragmentManager.fragments.filterIsInstance<Screen>().firstOrNull()
     private fun back() { if(intent.getBooleanExtra("directEditor",false)) finish() else if(server!=null) { server=null;screen()?.build() } else finish() }

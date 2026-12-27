@@ -127,6 +127,11 @@ class DnsSettingsFragment : SettingsScreenFragment(R.xml.settings_dns) {
         }
     }
 
+    override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        showRouteOverride()
+    }
+
     override fun onResume() {
         super.onResume()
         showRouteOverride()

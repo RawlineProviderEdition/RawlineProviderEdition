@@ -39,6 +39,7 @@ class AccountLabFragment : PreferenceFragmentCompat() {
         // The accounts as last seen are there from the first frame; onResume reads them again.
         val known = seen
         if (known != null) { rows = known; build(known.first, known.second) } else FirstFrame.hold(view) { rows != null }
+        reload()
         MobileSettingsStyle.apply(this, view)
     }
 
