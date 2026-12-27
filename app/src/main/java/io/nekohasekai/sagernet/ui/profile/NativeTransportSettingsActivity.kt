@@ -462,7 +462,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val mrtt=editingOutbound as? app.rawline.mobile.outbound.types.Mrtt
         /** The services this MRTT profile has the server's own account for (MDTT or pinned HTTPS). */
         val serverServices=if(mrtt?.hasServerBinding()==true) listOf("vk","max").filter { runCatching { mrtt.serverBinding(it) }.isSuccess } else emptyList()
-        /** The picker's choices: the first bound account, each bound one, and the hashes where the type has them. */
         /**
          * A CSQTT profile's own access, as CarrierPlan reads it: with no lab account named it connects with its own
          * VK token or call hashes (hidden fields of the form, so read from the draft). Null when it has none.
@@ -478,15 +477,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> null
             }
         }
-        fun accountOptions(): List<Pair<String,String>> {
-            val vk=lab.linkedVk().isNotEmpty()
-            val first="" to (csqttOwnAccess()?.let { ru("$it (по умолчанию)") } ?: if(vk) ru("Первый аккаунт VK (по умолчанию)") else ru("VK Teams без аккаунта (по умолчанию)"))
-            // Only for a profile that follows it: the bound accounts are listed anyway.
-            val anyMax=if(currentAccount()!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
-                if(lab.linkedMax().isEmpty()) ru("Первый аккаунт MAX (пока нет: VK Teams)") else ru("Первый аккаунт MAX"))
-            return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+anyMax+
-                lab.accounts().map { it.id to (if(it.provider=="vk") "VK: "+it.name else it.name) }+("teams" to ru("VK Teams (без аккаунта)"))
-        }
         /** The chosen entry of [accountOptions]. MRTT keeps its service and the server's account in fields of its own. */
         fun currentAccount(): String {
             val choice=accountChoice.orEmpty()
@@ -498,6 +488,16 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 provider=="max" -> choice.takeIf { it.startsWith("max") } ?: lab.ANY_MAX
                 else -> choice.takeIf { it.startsWith("account") }.orEmpty()
             }
+        }
+        /** The picker's choices: the first bound account, each bound one. */
+        fun accountOptions(): List<Pair<String,String>> {
+            val vk=lab.linkedVk().isNotEmpty()
+            val first="" to (csqttOwnAccess()?.let { ru("$it (по умолчанию)") } ?: if(vk) ru("Первый аккаунт VK (по умолчанию)") else ru("VK Teams без аккаунта (по умолчанию)"))
+            // Only for a profile that follows it: the bound accounts are listed anyway.
+            val anyMax=if(currentAccount()!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
+                if(lab.linkedMax().isEmpty()) ru("Первый аккаунт MAX (пока нет: VK Teams)") else ru("Первый аккаунт MAX"))
+            return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+anyMax+
+                lab.accounts().map { it.id to (if(it.provider=="vk") "VK: "+it.name else it.name) }+("teams" to ru("VK Teams (без аккаунта)"))
         }
         fun refreshAccountPick() {
             if(accountChoice==null) return
