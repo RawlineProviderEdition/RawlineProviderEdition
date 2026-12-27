@@ -93,9 +93,11 @@ class Mrtt:Qwdtt() {
         val query=mutableListOf(if(binding.isEmpty()) "v=2" else "v=3","name="+encode(name.take(100)),"host="+encode(server),"peer=$serverPort",
             "password="+encode(password),"client=$clientPort","workers=$workers")
         if(diagKey.isNotEmpty()) query+="dk="+encode(diagKey)
-        if(serverAccess.isNotEmpty()) {
+        if(provider=="teams") {
+            query+="sa="+encode((jsonObject(serverAccess) ?: JsonObject()).also { it["prov"]="teams" }.toCompact())
+        } else if(serverAccess.isNotEmpty()) {
             val access = jsonObject(serverAccess)
-            if(binding.isEmpty() && access != null && provider != "teams") {
+            if(binding.isEmpty() && access != null) {
                 if(provider == "max" || access.contains("prov")) access["prov"] = provider
                 if(!useServer || access.contains("server_selected")) access["server_selected"] = useServer
                 query+="sa="+encode(access.toCompact())
@@ -276,9 +278,13 @@ class Mrtt:Qwdtt() {
             if(secret.toByteArray(Charsets.UTF_8).size>256 || secret.any { it=='|' || it.isISOControl() }) return null
             val name=value("name").trim().take(100)
             val obj=jsonObjectOf("type" to "mrtt","tag" to name.ifEmpty { "MRTT $host" },"server" to host,"server_port" to port,"password" to secret)
-            val access=value("sa").take(2048)
+            var access=value("sa").take(2048)
             val accessJson=jsonObject(access)
-            if(accessJson!=null) obj["server_access"]=access
+            // "prov":"teams" is Rawline's own: the profile works through VK Teams. MRTT's app skips it, and it is not
+            // kept in the server access, where only the server's own accounts are named.
+            val teams=accessJson?.string("prov")=="teams"
+            if(teams) { accessJson!!.remove("prov");access=if(accessJson.isEmpty()) "" else accessJson.toCompact() }
+            if(accessJson!=null && access.isNotEmpty()) obj["server_access"]=access
             if(version=="3") {
                 val bindingText=value("binding")
                 val parsed=jsonObject(bindingText) ?: return null
@@ -293,6 +299,7 @@ class Mrtt:Qwdtt() {
                 val prov=accessJson?.string("prov").orEmpty()
                 obj["provider"]=if(prov=="vk" || prov=="max") prov else if("max" in values || value("transport")=="max") "max" else "vk"
             }
+            if(teams) obj["provider"]="teams"
             if("workers" in values) obj["workers"]=(value("workers").toIntOrNull() ?: DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
             value("client").toIntOrNull()?.takeIf { it in 1..65535 }?.let { obj["client_port"]=it }
             obj["diag_key"]=value("dk").take(512)
