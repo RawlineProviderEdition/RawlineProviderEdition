@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# MRTT 2.6: its go_client (libmrtt.so) and MDTT client (libmdtt.so, TURN over DNS for server bindings).
+# MRTT 2.7: its go_client (libmrtt.so) and MDTT client (libmdtt.so, TURN over DNS for server bindings).
 # Rawline's own launch and packet path come from the desktop's script/prepare_mrtt.py and mrtt/.
 set -euo pipefail
 ABI=${1:?Android ABI is required}
 ROOT=$(pwd)
-MRTT=a647599e280c3e2a1044a2403ac6c85242a6e4ee
-RAWLINE=69f134df3b8935040471f4d166177078948d433a
+MRTT=7cee745b6a270e4fdc814335a317ce960a13dcdb
+RAWLINE=a5c7107f20a039db201d5caeb9efa7cd2c9fcccf
 case "$ABI" in
   arm64-v8a) ARCH=arm64; CLANG=aarch64-linux-android ;;
   armeabi-v7a) ARCH=arm; export GOARM=7; CLANG=armv7a-linux-androideabi ;;

@@ -36,7 +36,7 @@ class QwdttAccessActivity : ServerScreenActivity() {
     private lateinit var server: DeployServer
     private lateinit var admin: QwdttAdmin
     private var items: List<QwdttAdmin.Access> = emptyList()
-    /** An MRTT 2.6 server: the same admin API, and its configs get TURN from the server's own accounts. */
+    /** An MRTT 2.7 server: the same admin API, and its configs get TURN from the server's own accounts. */
     private val mrtt by lazy { server.kind == "mrtt" }
     private val mrttAdmin by lazy { app.rawline.mobile.deploy.MrttAdmin(server) }
     /** The server's accounts: id → provider. */
@@ -167,28 +167,36 @@ class QwdttAccessActivity : ServerScreenActivity() {
         else form(existing, emptyMap())
     }
 
+    private fun accountIds(joined: String?) = joined.orEmpty().split(',').filter { it.isNotEmpty() }
+
     private fun form(existing: QwdttAdmin.Access?, bound: Map<String, String>) {
         val sheet = MobileSheetDialog(this)
         val body = ui.column(20).apply { setBackgroundColor(MobilePalette.surface) }
         body.addView(ui.text(if (existing == null) (if (mrtt) ru("Новый конфиг") else ru("Новый пароль доступа")) else (if (mrtt) ru("Изменить конфиг") else ru("Изменить доступ")), 22f, bold = true))
         val label = ui.field(body, ru("Имя (кому выдан)"), existing?.label.orEmpty())
-        // MRTT: the server accounts this config gets TURN from, one per service.
-        val chosen = linkedMapOf("vk" to bound["vk"].orEmpty(), "max" to bound["max"].orEmpty())
+        // MRTT: the server accounts this config gets TURN from; since 2.7 a service may have several, tried in order.
+        val chosen = linkedMapOf("vk" to accountIds(bound["vk"]), "max" to accountIds(bound["max"]))
         if (mrtt) {
             for (provider in listOf("vk", "max")) {
-                val ids = listOf("") + serverAccounts.filterValues { it == provider }.keys.sorted()
-                val titles = ids.map { it.ifEmpty { ru("Нет") } }
-                val pick = ui.button(ru("Аккаунт сервера ${provider.uppercase()}: ") + chosen[provider]!!.ifEmpty { ru("Нет") }) {}
+                // The bound ones stay even when the account list did not load: saving another field never unbinds a config.
+                val ids = (accountIds(bound[provider]) + serverAccounts.filterValues { it == provider }.keys.sorted()).distinct()
+                fun title() = ru("Аккаунт сервера ${provider.uppercase()}: ") + chosen.getValue(provider).joinToString(", ").ifEmpty { ru("Нет") }
+                val pick = ui.button(title()) {}
+                pick.isEnabled = ids.isNotEmpty()
                 pick.setOnClickListener {
+                    val checks = BooleanArray(ids.size) { ids[it] in chosen.getValue(provider) }
                     MobileAlertDialogBuilder(this).setTitle(ru("Аккаунт сервера ${provider.uppercase()}"))
-                        .setSingleChoiceItems(titles.toTypedArray(), ids.indexOf(chosen[provider]).coerceAtLeast(0)) { dialog, which ->
-                            chosen[provider] = ids[which]; pick.text = ru("Аккаунт сервера ${provider.uppercase()}: ") + titles[which]; dialog.dismiss()
+                        .setMultiChoiceItems(ids.toTypedArray(), checks) { _, which, on -> checks[which] = on }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(ru("Выбрать")) { _, _ ->
+                            chosen[provider] = ids.filterIndexed { index, _ -> checks[index] }; pick.text = title()
                         }.show()
                 }
                 body.addView(pick, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
             }
             body.addView(ui.text(if (serverAccounts.isEmpty()) ru("На сервере нет аккаунтов: конфиг работает через аккаунт VK или MAX того, кто его импортирует. Аккаунты сервера добавляются кнопкой «Аккаунты сервера».")
-                else ru("С аккаунтом сервера клиент получает TURN через MDTT или HTTPS. Для личного режима выберите свой аккаунт VK или MAX."), 13f, MobilePalette.muted)
+                else ru("С аккаунтом сервера клиент получает TURN через MDTT или HTTPS. Для личного режима выберите свой аккаунт VK или MAX.") + "\n" +
+                    ru("Можно отметить несколько аккаунтов одного сервиса: если один откажет, сервер возьмёт следующий. Нужен сервер MRTT 2.7."), 13f, MobilePalette.muted)
                 .apply { setPadding(0, ui.dp(8), 0, 0) })
         }
         val left = ui.column(); val right = ui.column()
@@ -208,8 +216,8 @@ class QwdttAccessActivity : ServerScreenActivity() {
             if ((existing == null || days.text.isNotBlank()) && (dayCount == null || dayCount !in minimum..dayLimit))
                 return@button Toast.makeText(this, ru("Дней: от $minimum до $dayLimit"), Toast.LENGTH_SHORT).show()
             sheet.dismiss()
-            val rebind = mrtt && chosen.any { (provider, id) -> id != bound[provider].orEmpty() }
-            val accounts = chosen.values.filter { it.isNotEmpty() }
+            val rebind = mrtt && chosen.any { (provider, ids) -> ids != accountIds(bound[provider]) }
+            val accounts = chosen.values.flatten()
             // A changed binding is issued for the days the config has left, as the desktop does.
             fun bindAfter(saved: QwdttAdmin.Access) {
                 if (!rebind || saved.password.isEmpty()) return

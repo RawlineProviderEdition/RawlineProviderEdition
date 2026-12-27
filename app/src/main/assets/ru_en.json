@@ -520,6 +520,8 @@
 "Имя (кому выдан)": "Name (who it is issued to)",
 "Аккаунт сервера %1": "%1 server account",
 "На сервере нет аккаунтов: конфиг работает через аккаунт VK или MAX того, кто его импортирует. Аккаунты сервера добавляются кнопкой «Аккаунты сервера».": "The server has no accounts: the config works through the VK or MAX account of whoever imports it. Server accounts are added with “Server accounts”.",
+"Можно отметить несколько аккаунтов одного сервиса: если один откажет, сервер возьмёт следующий. Нужен сервер MRTT 2.7.": "You can check several accounts of one service: if one refuses, the server takes the next. Needs MRTT 2.7 on the server.",
+"Несколько аккаунтов одного сервиса поддерживает сервер MRTT 2.7 и новее. Обновите сервер.": "Several accounts of one service need MRTT 2.7 or newer on the server. Update the server.",
 "С аккаунтом сервера клиент получает TURN через MDTT или HTTPS. Для личного режима выберите свой аккаунт VK или MAX.": "With a server account the client gets TURN through MDTT or HTTPS. For personal mode choose your own VK or MAX account.",
 "пусто — без изменений": "empty: no change",
 "Дней (0 — бессрочно)": "Days (0: unlimited)",
