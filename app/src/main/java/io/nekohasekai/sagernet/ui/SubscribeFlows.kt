@@ -77,9 +77,6 @@ object SubscribeFlows {
             }
             return
         }
-        // An MRTT subscription goes to a group of its own, by the name it carries.
-        val inline = InlineSubscriptions.find(content)
-        if (inline.isNotEmpty()) { inline.forEach { addSubscription(activity, it, "") }; return }
         if (ProviderRouting.isLink(content)) { importRoute(activity, content); return }
         if (RouteImports.isRouteLink(content)) { importRoute(activity, content); return }
         if (gid <= 0 && DataStore.mobileListMode == "groups") {
@@ -87,6 +84,19 @@ object SubscribeFlows {
                 val target = targetGroupId()
                 onMainDispatcher { if (!activity.isFinishing && !activity.isDestroyed) importText(activity, content, target) }
             }
+            return
+        }
+        // An MRTT subscription asks the same as an https one: into this group, or a group of its own by the name it carries.
+        val inline = InlineSubscriptions.find(content)
+        if (inline.isNotEmpty()) {
+            fun subscribe() = inline.forEach { addSubscription(activity, it, "") }
+            if (DataStore.mobileListMode == "groups") {
+                MobileAlertDialogBuilder(activity).setTitle(R.string.qmobile_import_url)
+                    .setItems(arrayOf(activity.getString(R.string.qmobile_import_url_to_group),
+                        activity.getString(R.string.qmobile_import_url_subscription))) { _, choice ->
+                        if (choice == 0) importInto(activity, inline.joinToString("\n"), gid) else subscribe()
+                    }.show()
+            } else subscribe()
             return
         }
         if (ProviderLinks.isProviderLink(content)) {
