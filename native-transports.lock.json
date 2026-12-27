@@ -51,8 +51,8 @@
     "carriers/qwdtt/turn_account_server.go": "212f0dadf5071961ca77cba6f7eb619d0cac4b6927576e1ddc508505401a8444",
     "carriers/qwdtt/turn_account_server_test.go": "c7b845296f50859385f7a03a82f195b3bd102a5e9bbf5436e174d69c396bd8ff",
     "scripts/prepare_rawline_csqtt.py": "39fc608c2bd3feff1f0161a3500e50c5cdbc6b9d18c928d79ef7d9727c3f4d0a",
-    "scripts/build_olcrtc.sh": "15647931b886520bf8ccc7939b49d0af3b614927ad5455f11c84949a75555166",
-    "carriers/olcrtc/main.go": "7ac9d0b1f5be72a6f302bfc4fb5fd40158b505443167e67dd7308de409e5ced0"
+    "scripts/build_olcrtc.sh": "6f44afa8da66fbbdc0bf70539b95b8296cbc8c1c0aa5abbf17836d74ccb9f2bc",
+    "carriers/olcrtc/main.go": "ea628059b56523f424840795aa34b874bf162635eab3a35d71d9aad1aa115678"
   },
   "secure_socks": {
     "build_commit": "da3aa7fe5ef5b1785ffacef90e52c8d43f570a4d",

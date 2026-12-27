@@ -3,11 +3,40 @@ package mobile
 import (
 	"context"
 	"net"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 )
+
+// warpStop ends a registration; the zero value is ready, and Cancel also works before the registration starts.
+type warpStop struct {
+	access    sync.Mutex
+	cancelled bool
+	cancel    context.CancelFunc
+}
+
+// Cancel ends the registration that runs with this request, or refuses the one that is about to.
+func (r *WarpRegisterRequest) Cancel() {
+	r.stop.access.Lock()
+	defer r.stop.access.Unlock()
+	r.stop.cancelled = true
+	if r.stop.cancel != nil {
+		r.stop.cancel()
+	}
+}
+
+func (r *WarpRegisterRequest) cancellable(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	r.stop.access.Lock()
+	defer r.stop.access.Unlock()
+	r.stop.cancel = cancel
+	if r.stop.cancelled {
+		cancel()
+	}
+	return ctx, cancel
+}
 
 // The app UID bypasses Android's TUN; use the same outbound as FetchThroughProxy.
 func (i *Instance) WarpRegister(request *WarpRegisterRequest) (*WarpIdentity, error) {

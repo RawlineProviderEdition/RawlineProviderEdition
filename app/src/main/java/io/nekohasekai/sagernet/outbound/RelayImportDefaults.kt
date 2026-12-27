@@ -81,7 +81,7 @@ object RelayImportDefaults {
         Protocol("olcrtc", "olcRTC", listOf(
             Field("dns", "DNS", listOf(Option("8.8.8.8:53", "Google (8.8.8.8)"), Option("1.1.1.1:53", "Cloudflare (1.1.1.1)"),
                 Option("77.88.8.8:53", "Яндекс (77.88.8.8)"), Option("9.9.9.9:53", "Quad9 (9.9.9.9)")), "8.8.8.8:53"),
-            Field("vp8-fps", "VP8: кадров/с", numbers(15, 24, 30, 45, 60, 90, 120), 30, hint = "Комнаты VK Teams, VK Calls, MTS Link и DION"),
+            Field("vp8-fps", "VP8: кадров/с", numbers(15, 24, 30, 45, 60, 90, 120), 60, hint = "Комнаты VK Teams, VK Calls, MTS Link и DION"),
             Field("vp8-batch", "VP8: кадров в пакете", numbers(8, 16, 32, 48, 64), 64),
             Field("fps", "SEI: кадров/с", numbers(15, 24, 30, 45, 60, 90, 120), 30),
             Field("batch", "SEI: кадров в пакете", numbers(8, 16, 32, 48, 64), 64),

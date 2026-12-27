@@ -6,12 +6,24 @@ import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.core.mobile.Mobile
 import app.rawline.core.mobile.WarpIdentity
 import app.rawline.core.mobile.WarpRegisterRequest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * :bg side of ICoreService.warpRegister (rpc/warp.go through core/mobile/warp.go). Blocks the binder thread for at
  * most 10 s + 10 s per API host; like the desktop RPC, failures travel in "error" instead of as exceptions.
  */
 object WarpRegistration {
+
+    // The registrations that run. A stop may arrive first: it leaves its request here cancelled for the start to find.
+    private val requests = ConcurrentHashMap<String, WarpRegisterRequest>()
+
+    fun stop(registerId: String) {
+        if (registerId.isEmpty()) return
+        requests.computeIfAbsent(registerId) { WarpRegisterRequest() }.cancel()
+        // A server's transport may still be starting, before the core is asked.
+        WarpCheck.cancel(registerId)
+    }
 
     /** Returns sorted-key JSON: {"device_id","endpoint","error","ipv4","ipv6","license","peer_public_key","private_key","reserved","token"}. */
     fun register(
@@ -23,36 +35,38 @@ object WarpRegistration {
         tlsRecordFragment: Boolean,
         tlsFragmentFallbackDelay: String,
         serverId: Long,
-    ): String = try {
-        val running = CoreRuntime.running
-        answer(
-            if (serverId > 0 && running?.profileId != serverId) {
-                val request = WarpRegisterRequest()
-                request.tunnelType = tunnelType
-                for (host in apiHosts) request.addAPIHost(host)
-                WarpCheck.throughServer(serverId) { Mobile.warpRegisterThrough(CoreRuntime.platform, it, request) }
-            } else plain(tunnelType, proxy, apiHosts, useCurrent || serverId > 0, tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay)
-        )
-    } catch (e: Throwable) {
-        // The chosen way is the only one: a failure is reported, never retried another way.
-        Logs.w(e)
-        jsonObjectOf("error" to e.readableMessage).toCompact()
+        registerId: String,
+    ): String {
+        val id = registerId.ifEmpty { UUID.randomUUID().toString() }
+        val request = requests.computeIfAbsent(id) { WarpRegisterRequest() }
+        return try {
+            request.tunnelType = tunnelType
+            for (host in apiHosts) request.addAPIHost(host)
+            answer(
+                if (serverId > 0 && CoreRuntime.running?.profileId != serverId)
+                    WarpCheck.throughServer(serverId, id) { Mobile.warpRegisterThrough(CoreRuntime.platform, it, request) }
+                else plain(request, proxy, useCurrent || serverId > 0, tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay)
+            )
+        } catch (e: Throwable) {
+            // The chosen way is the only one: a failure is reported, never retried another way.
+            Logs.w(e)
+            jsonObjectOf("error" to e.readableMessage).toCompact()
+        } finally {
+            requests.remove(id)
+        }
     }
 
     /** Through the connected tunnel, or directly. */
     private fun plain(
-        tunnelType: String, proxy: String, apiHosts: Array<String>, useCurrent: Boolean,
+        request: WarpRegisterRequest, proxy: String, useCurrent: Boolean,
         tlsFragment: Boolean, tlsRecordFragment: Boolean, tlsFragmentFallbackDelay: String,
     ): WarpIdentity {
-        val request = WarpRegisterRequest()
-        request.tunnelType = tunnelType
         request.proxy = proxy
         if (!useCurrent && proxy.isBlank()) {
             request.setTLSFragment(tlsFragment)
             request.setTLSRecordFragment(tlsRecordFragment)
             if (tlsFragment) request.setTLSFragmentFallbackDelay(tlsFragmentFallbackDelay)
         }
-        for (host in apiHosts) request.addAPIHost(host)
         return if (useCurrent) {
             val running = CoreRuntime.running ?: error("Active tunnel has stopped; reconnect before registering WARP")
             running.instance.warpRegister(request)

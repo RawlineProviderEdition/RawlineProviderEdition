@@ -835,6 +835,15 @@ class UiTourTest {
             Thread.sleep(1500)
             checkNotNull(centerOf("Work 2")) { "The duplicated rule is not in the list" }
         },
+        // Just tapped, the chips are the ones a stain used to stay on.
+        "route-tester" to {
+            RouteManager.ensureDefault()
+            open(app.rawline.mobile.ui.route.RouteTesterActivity::class.java) {
+                putExtra(app.rawline.mobile.ui.route.RouteTesterActivity.EXTRA_ROUTE_ID, RouteManager.current().id)
+            }
+            press("UDP")
+            press("IPv6")
+        },
     )
 
     /** A route profile with two rules, the first one's long-press menu open. */

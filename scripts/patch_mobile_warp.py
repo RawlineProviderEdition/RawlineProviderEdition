@@ -12,6 +12,8 @@ def patch(core: Path):
     replace_once(mobile, '\t"context"', '\t"context"\n\t"net"')
     signature = 'func WarpRegister(request *WarpRegisterRequest) (*WarpIdentity, error) {'
     replace_once(mobile, signature, signature + '\n\treturn warpRegister(context.Background(), request, nil)\n}\n\nfunc warpRegister(parent context.Context, request *WarpRegisterRequest, dial func(context.Context, string, string) (net.Conn, error)) (*WarpIdentity, error) {')
+    replace_once(mobile, '\tapiHosts []string\n}', '\tapiHosts []string\n\tstop     warpStop\n}')
+    replace_once(mobile, '\thosts := warp.HostCount(request.apiHosts)', '\tparent, stop := request.cancellable(parent)\n\tdefer stop()\n\thosts := warp.HostCount(request.apiHosts)')
     replace_once(mobile, 'context.WithTimeout(context.Background(), warpRegisterTimeout', 'context.WithTimeout(parent, warpRegisterTimeout')
     replace_once(mobile, 'warp.Register(ctx, request.TunnelType, request.Proxy, request.apiHosts, warp.TLSFragmentOptions{', 'warp.RegisterWithDialer(ctx, request.TunnelType, request.Proxy, request.apiHosts, dial, warp.TLSFragmentOptions{')
     shutil.copyfile(ROOT / "core-patches/mobile/warp_current.go", core / "mobile/warp_current.go")

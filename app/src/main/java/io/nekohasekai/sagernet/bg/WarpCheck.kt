@@ -52,8 +52,11 @@ object WarpCheck {
         if (checkId.isEmpty()) return
         // The core refuses a stopped session for good, so a check that is still preparing ends too.
         ScanBinding.stop(session(checkId))
-        jobs[checkId]?.cancel()
+        cancel(checkId)
     }
+
+    /** Ends what [prepared] runs under [jobId]. */
+    fun cancel(jobId: String) { jobs[jobId]?.cancel() }
 
     private fun session(checkId: String) = "warp-check-$checkId"
 
@@ -91,11 +94,11 @@ object WarpCheck {
     private fun testable(server: Outbound) =
         !server.isExtraCore() && !server.isXrayFullConfig() && server.type != "chain" && server.type != "autoselector"
 
-    /** Runs [block] with the test config of the saved server. */
-    fun <T> throughServer(serverId: Long, block: (TestRequest) -> T): T {
+    /** Runs [block] with the test config of the saved server; [cancel] of [jobId] ends it. */
+    fun <T> throughServer(serverId: Long, jobId: String, block: (TestRequest) -> T): T {
         val server = SagerDatabase.proxyDao.getById(serverId)?.outbound ?: error("The profile no longer exists")
         check(!server.isExtraCore()) { "The server runs in a program of its own and is not connected" }
-        return prepared(serverId, emptyMap(), "register-${UUID.randomUUID()}") { _, request -> block(request) }
+        return prepared(serverId, emptyMap(), jobId) { _, request -> block(request) }
     }
 
     /** Builds the test config of [testId] and runs [block] while its ports, tags and transports are held. */

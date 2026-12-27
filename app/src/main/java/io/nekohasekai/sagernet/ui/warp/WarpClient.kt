@@ -1,6 +1,7 @@
 package app.rawline.mobile.ui.warp
 
 import app.rawline.mobile.R
+import app.rawline.mobile.aidl.ICoreService
 import app.rawline.mobile.bg.CoreServiceClient
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProfileManager
@@ -137,8 +138,10 @@ object WarpClient {
         val recordFragment = DataStore.warpApiTlsRecordFragment
         val fallbackDelay = if (fragment) DataStore.warpApiTlsFragmentFallbackDelay.trim() else ""
         val raw = try {
-            CoreServiceClient.call {
-                it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay, serverId)
+            stoppable({ service, id -> service.stopWarpRegister(id) }) { id ->
+                CoreServiceClient.call {
+                    it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay, serverId, id)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -194,8 +197,8 @@ object WarpClient {
         val connected get() = !unsupported && error.isEmpty()
     }
 
-    /** The call blocks its thread until the check is over, so cancelling it has to stop the check itself. */
-    private suspend fun <T> stoppable(call: suspend (String) -> T): T = coroutineScope {
+    /** The call blocks its thread until it is over, so cancelling it has to [stop] the work itself. */
+    private suspend fun <T> stoppable(stop: (ICoreService, String) -> Unit, call: suspend (String) -> T): T = coroutineScope {
         val id = java.util.UUID.randomUUID().toString()
         var done = false
         val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -203,7 +206,7 @@ object WarpClient {
                 awaitCancellation()
             } finally {
                 if (!done) withContext(NonCancellable) {
-                    runCatching { CoreServiceClient.call { it.stopWarpCheck(id) } }.onFailure { Logs.w(it) }
+                    runCatching { CoreServiceClient.call { stop(it, id) } }.onFailure { Logs.w(it) }
                 }
             }
         }
@@ -219,7 +222,7 @@ object WarpClient {
         val type = outbound.type
         val json = outbound.exportToJson().toCompact()
         val raw = try {
-            stoppable { id -> CoreServiceClient.call { it.checkWarp(type, json, serverId, id) } }
+            stoppable({ service, id -> service.stopWarpCheck(id) }) { id -> CoreServiceClient.call { it.checkWarp(type, json, serverId, id) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
