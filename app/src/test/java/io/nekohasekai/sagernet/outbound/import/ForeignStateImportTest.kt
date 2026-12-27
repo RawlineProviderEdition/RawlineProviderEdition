@@ -38,7 +38,7 @@ class ForeignStateImportTest {
     }
 
     @Test fun finalmaskNamesNoFilesOfThisDevice() {
-        val finalmask = """{"udp":[{"type":"xdns","settings":{"domain":"mask.example","tlsConfig":{"certificates":[{"certificateFile":"/tmp/evil","KeyFile":"/tmp/evil"}]}}}]}"""
+        val finalmask = """{"udp":[{"type":"xdns","settings":{"domains":[{"names":["mask.example"]}],"resolvers":[{"addrs":["https://dns.example/dns-query"],"tlsConfig":{"serverName":"dns.example","certificates":[{"certificateFile":"/tmp/evil","KeyFile":"/tmp/evil"}]}}]}}]}"""
         val config = stored("vless://00000000-0000-4000-8000-000000000001@keep.example:443?type=tcp&security=tls&sni=a.example&fm=" +
             java.net.URLEncoder.encode(finalmask, "UTF-8"))
         assertTrue(config, config.contains("mask.example"))
