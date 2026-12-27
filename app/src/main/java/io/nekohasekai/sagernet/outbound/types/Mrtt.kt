@@ -311,6 +311,8 @@ class Mrtt:Qwdtt() {
             }
             return links.ifEmpty { null }
         }
+        fun subscriptionName(raw:String):String =
+            decrypt(raw.trim().substring(SUBSCRIPTION_SCHEME.length))?.let(JsonInput::parseObjectOrNull)?.string("name").orEmpty()
         fun encodeSubscription(name:String,links:List<Pair<String,String>>):String {
             val items=JsonArray.of(*links.map { (title,link) -> jsonObjectOf("name" to title,"link" to link) }.toTypedArray())
             return SUBSCRIPTION_SCHEME+encrypt(jsonObjectOf("v" to 1,"name" to name,"links" to items).toCompact())

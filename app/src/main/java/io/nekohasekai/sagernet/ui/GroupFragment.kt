@@ -344,7 +344,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             binding.groupName.text = group.displayName()
             binding.groupType.text = typeText(group)
             binding.groupUrl.isVisible = group.isSubscription && !compactCards
-            binding.groupUrl.text = group.url
+            binding.groupUrl.text = app.rawline.mobile.group.InlineSubscriptions.shown(group.url)
             val info = if (group.isSubscription && !compactCards) infoText(group) else ""
             binding.groupInfo.isVisible = info.isNotEmpty()
             binding.groupInfo.text = info

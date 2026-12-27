@@ -6,7 +6,7 @@
     <string name="qmobile_all_groups">All groups</string>
     <plurals name="qmobile_bundle_title"><item quantity="one">The link has %d server</item><item quantity="other">The link has %d servers</item></plurals>
     <string name="qmobile_group_name">Group name</string>
-    <string name="qmobile_bundle_new_group">Create a new group</string>
+    <string name="qmobile_bundle_new_group">Add as a subscription</string>
     <string name="qmobile_bundle_to_group">Add to \u201c%s\u201d</string>
     <string name="sub_split_xray_balancers">Split Xray balancers into servers</string>
     <string name="sub_split_xray_balancers_sum">An \u201cauto\u201d config with an Xray balancer is added as separate servers. Takes effect at the next subscription update</string>

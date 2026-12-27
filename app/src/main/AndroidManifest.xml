@@ -215,6 +215,7 @@
                 <data android:scheme="happ" />
                 <data android:scheme="incy" />
                 <data android:scheme="csqtt" />
+                <data android:scheme="mrttsub" />
                 <data android:scheme="sstp" />
                 <data android:scheme="json" />
             </intent-filter>

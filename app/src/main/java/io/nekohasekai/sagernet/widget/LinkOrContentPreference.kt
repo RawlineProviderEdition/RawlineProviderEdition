@@ -38,7 +38,7 @@ constructor(
                 }
 
                 try {
-                    if (ProviderLinks.isProviderLink(link.toString())) {
+                    if (ProviderLinks.isProviderLink(link.toString()) || app.rawline.mobile.group.InlineSubscriptions.isLink(link.toString())) {
                         // Decryption is validated on IO during import/refresh; typing here only classifies the link.
                         linkLayout.isErrorEnabled = false
                         return
