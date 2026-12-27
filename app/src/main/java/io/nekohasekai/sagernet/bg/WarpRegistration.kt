@@ -7,7 +7,6 @@ import app.rawline.core.mobile.Mobile
 import app.rawline.core.mobile.WarpIdentity
 import app.rawline.core.mobile.WarpRegisterRequest
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * :bg side of ICoreService.warpRegister (rpc/warp.go through core/mobile/warp.go). Blocks the binder thread for at
@@ -15,12 +14,26 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object WarpRegistration {
 
-    // The registrations that run. A stop may arrive first: it leaves its request here cancelled for the start to find.
-    private val requests = ConcurrentHashMap<String, WarpRegisterRequest>()
+    private const val EARLY_STOPS = 32
+
+    // The registrations that run, and the last stops that came before their start; some of those starts never come.
+    private val requests = HashMap<String, WarpRegisterRequest>()
+    private val stopped = LinkedHashSet<String>()
+
+    private fun begin(id: String): WarpRegisterRequest = synchronized(requests) {
+        WarpRegisterRequest().also {
+            if (stopped.remove(id)) it.cancel()
+            requests[id] = it
+        }
+    }
 
     fun stop(registerId: String) {
         if (registerId.isEmpty()) return
-        requests.computeIfAbsent(registerId) { WarpRegisterRequest() }.cancel()
+        synchronized(requests) {
+            val running = requests[registerId]
+            if (running != null) running.cancel()
+            else if (stopped.add(registerId) && stopped.size > EARLY_STOPS) stopped.remove(stopped.first())
+        }
         // A server's transport may still be starting, before the core is asked.
         WarpCheck.cancel(registerId)
     }
@@ -38,7 +51,7 @@ object WarpRegistration {
         registerId: String,
     ): String {
         val id = registerId.ifEmpty { UUID.randomUUID().toString() }
-        val request = requests.computeIfAbsent(id) { WarpRegisterRequest() }
+        val request = begin(id)
         return try {
             request.tunnelType = tunnelType
             for (host in apiHosts) request.addAPIHost(host)
@@ -52,7 +65,7 @@ object WarpRegistration {
             Logs.w(e)
             jsonObjectOf("error" to e.readableMessage).toCompact()
         } finally {
-            requests.remove(id)
+            synchronized(requests) { requests.remove(id) }
         }
     }
 
