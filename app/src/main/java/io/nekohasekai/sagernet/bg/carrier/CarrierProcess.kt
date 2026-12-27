@@ -13,8 +13,8 @@ import kotlin.coroutines.coroutineContext
 
 enum class CarrierKind(val executable: String, val configFlag: String, val minimumApi: Int) {
     QWDTT("libqwdtt.so", "-config", 24),
-    CSQTT("libqwdtt.so", "-csqtt-config", 26),
-    MRTT("libmrtt.so", "-config", 26),
+    CSQTT("libqwdtt.so", "-csqtt-config", 24),
+    MRTT("libmrtt.so", "-config", 24),
     OPENFLUX("libopenflux.so", "--rawline-config", 24),
     OPENFLUXKEY("libopenfluxkey.so", "--rawline-config", 24),
     OLCRTC("libolcrtc.so", "--rawline-config", 24),
@@ -199,7 +199,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             var pendingAccount: TurnAccountHelper? = null
             try {
                 return withContext(Dispatchers.IO) {
-                    require(apiLevel >= kind.minimumApi) { "Transport requires Android API ${kind.minimumApi}" }
+                    require(apiLevel >= kind.minimumApi) { "Этому протоколу нужна более новая версия Android" }
                     require(socksPort in 1..65535 && timeoutMs > 0)
                     require(privateJson.toByteArray(Charsets.UTF_8).size <= 65_536) { "Transport configuration is too large" }
                     val executable = File(nativeDirectory, kind.executable)

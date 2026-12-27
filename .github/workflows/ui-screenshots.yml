@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 25, 26, 27]
+        api: [35, 24, 25, 26, 27]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -74,6 +74,21 @@ jobs:
           PACKAGE=$("$ANDROID_HOME/platform-tools/adb" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\).*/\1/p' | tr -d '\r')
           test -n "$PACKAGE"
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package "$PACKAGE" | grep -F 'primaryCpuAbi=x86_64'
+      - name: Verify every transport client starts on old Android
+        if: matrix.api <= 27
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          PACKAGE=$("$ADB" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\).*/\1/p' | tr -d '\r' | head -1)
+          APK_PATH=$("$ADB" shell pm path "$PACKAGE" | tr -d '\r' | sed -n 's/^package://p' | head -1)
+          DIR="$(dirname "$APK_PATH")/lib/x86_64"
+          for NAME in qwdtt mrtt mdtt csqtt_transport csqtt_compat csqttr csqtt26 wdttplus freeturn openflux openfluxkey olcrtc dnstun slipstream masterdns cottendns soar s3bypass aivpn sstp; do
+            # No configuration: the client complains or waits. The system linker's refusal is the failure looked for.
+            "$ADB" shell "test -f $DIR/lib$NAME.so && echo PRESENT; $DIR/lib$NAME.so </dev/null 2>&1 & P=\$!; sleep 2; kill \$P 2>/dev/null; true" | tr -d '\r' | head -c 600 > client.txt || true
+            printf '== %s\n' "$NAME" | cat - client.txt; echo
+            grep -q PRESENT client.txt
+            if grep -qiE 'CANNOT LINK|cannot locate symbol|not executable|Permission denied|inaccessible|bad ELF' client.txt; then exit 1; fi
+          done | tee ui-screenshots/old-android-clients.txt
       - name: Capture real application screens
         if: ${{ inputs.full_ui || matrix.api <= 27 }}
         env:
