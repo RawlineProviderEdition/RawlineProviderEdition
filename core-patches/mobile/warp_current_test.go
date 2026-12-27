@@ -2,8 +2,8 @@ package mobile
 
 import (
 	"context"
-	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,7 +28,8 @@ func TestWarpRegistrationStopsWhenCancelled(t *testing.T) {
 		}
 		started := time.Now()
 		_, err := warpRegister(context.Background(), request, dial)
-		if !errors.Is(err, context.Canceled) {
+		// The API client joins the failures of its hosts as text.
+		if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
 			t.Fatalf("early=%v: %v", early, err)
 		}
 		if passed := time.Since(started); passed > 5*time.Second {
