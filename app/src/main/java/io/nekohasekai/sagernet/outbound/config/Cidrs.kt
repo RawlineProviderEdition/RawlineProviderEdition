@@ -116,7 +116,14 @@ internal object Cidrs {
                 node = next
                 depth++
             }
-            if (node != null && (node.excluded || depth == prefix.bits)) return true // covered, or wider than earlier ones
+            if (node != null && node.excluded) return true // covered
+            if (node != null && depth == prefix.bits) { // wider than earlier ones, whose routes go
+                routes -= routesUnder(node)
+                node.excluded = true
+                node.zero = null
+                node.one = null
+                return true
+            }
             // One route beside every new level; the level it leaves the known ones at had a route of its own.
             val added = if (root == null) prefix.bits else prefix.bits - depth - 2
             if (routes + added > limit) return false
@@ -130,6 +137,10 @@ internal object Cidrs {
             at.excluded = true
             return true
         }
+
+        /** A missing branch is one route. */
+        private fun routesUnder(node: Node): Int =
+            if (node.excluded) 0 else (node.zero?.let(::routesUnder) ?: 1) + (node.one?.let(::routesUnder) ?: 1)
     }
 
     private fun decimal(text: String): Int? = if (text.isNotEmpty() && text.all { it in '0'..'9' }) text.toIntOrNull() else null

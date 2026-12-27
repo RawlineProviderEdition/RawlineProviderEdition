@@ -19,7 +19,7 @@ private const val MAX_ANSWER = 8L * 1024 * 1024
 
 /** The whole answer, or an error when it is larger than any real one: it must not take the app's memory. */
 internal fun okhttp3.ResponseBody.limitedString(limit: Long = MAX_ANSWER): String {
-    if (source().request(limit + 1)) throw IllegalStateException("Ответ сервера слишком большой")
+    if (contentLength() > limit || source().request(limit + 1)) throw IllegalStateException("Ответ сервера слишком большой")
     return string()
 }
 

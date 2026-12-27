@@ -22,6 +22,8 @@ internal class SharedConnections<C : Any>(
         /** Grows with every [close]; a call that began before one gets no connection after it. */
         var epoch = 0
         var idle: ScheduledFuture<*>? = null
+        /** Grows with every use; a closing that was already due when the connection was used again does nothing. */
+        var turn = 0
     }
 
     class Lease<C>(val slot: Slot<C>, val connection: C, val reused: Boolean, val epoch: Int)
@@ -62,8 +64,9 @@ internal class SharedConnections<C : Any>(
 
     private fun release(slot: Slot<C>) = synchronized(slots) {
         if (--slot.users > 0 || slot.kept == null) return@synchronized
+        val turn = ++slot.turn
         slot.idle = worker.schedule(Runnable {
-            synchronized(slots) { if (slot.users == 0) slot.kept.also { slot.kept = null } else null }?.let { runCatching { disconnect(it.connection) } }
+            synchronized(slots) { if (slot.users == 0 && slot.turn == turn) slot.kept.also { slot.kept = null } else null }?.let { runCatching { disconnect(it.connection) } }
         }, idleMs, TimeUnit.MILLISECONDS)
     }
 
