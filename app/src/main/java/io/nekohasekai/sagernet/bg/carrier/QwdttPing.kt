@@ -1,5 +1,8 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.utils.kill
+import app.rawline.mobile.utils.running
+import app.rawline.mobile.utils.waitEnd
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.link.Hosts
@@ -71,7 +74,7 @@ object QwdttPing {
                 }
             }, "Rawline-qwdtt-ping").apply { isDaemon = true; start() }
             try {
-                while (process.isAlive) {
+                while (process.running()) {
                     coroutineContext.ensureActive()
                     val now = System.nanoTime()
                     val handshake = handshakeDeadline.get()
@@ -87,11 +90,11 @@ object QwdttPing {
                 }
             } finally {
                 captcha.close()
-                if (process.isAlive) {
+                if (process.running()) {
                     runCatching { process.outputStream.write("STOP\n".toByteArray()); process.outputStream.flush() }
                     runCatching { process.destroy() }
-                    if (!runCatching { process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false))
-                        runCatching { process.destroyForcibly() }
+                    if (!runCatching { process.waitEnd(1000) }.getOrDefault(false))
+                        runCatching { process.kill() }
                 }
                 runCatching { process.inputStream.close() }
             }

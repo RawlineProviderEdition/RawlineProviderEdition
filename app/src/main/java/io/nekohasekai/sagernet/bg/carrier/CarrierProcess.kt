@@ -1,5 +1,7 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.utils.kill
+import app.rawline.mobile.utils.waitEnd
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -106,10 +108,10 @@ class CarrierProcess private constructor(private val process: Process, private v
         }
         if(!exited) {
             runCatching { process.destroy() }
-            val terminated=runCatching { process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
+            val terminated=runCatching { process.waitEnd(1000) }.getOrDefault(false)
             if(!terminated) {
-                runCatching { process.destroyForcibly() }
-                runCatching { process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS) }
+                runCatching { process.kill() }
+                runCatching { process.waitEnd(1000) }
             }
         }
         runCatching { process.inputStream.close() }

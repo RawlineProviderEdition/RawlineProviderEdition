@@ -1,5 +1,8 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.utils.kill
+import app.rawline.mobile.utils.running
+import app.rawline.mobile.utils.waitEnd
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -14,11 +17,11 @@ class TurnAccountHelper private constructor(
     private val lost: AtomicReference<String?>,
 ) : AutoCloseable {
     /** Why the helper stopped serving TURN after it announced its address; null while it serves. */
-    fun lostReason(): String? = lost.get() ?: if (process.isAlive) null else "Помощник TURN для WDTT Plus завершился"
+    fun lostReason(): String? = lost.get() ?: if (process.running()) null else "Помощник TURN для WDTT Plus завершился"
 
     override fun close() {
         runCatching { process.outputStream.write("STOP\n".toByteArray()); process.outputStream.close() }
-        if (!runCatching { process.waitFor(2, TimeUnit.SECONDS) }.getOrDefault(false)) runCatching { process.destroyForcibly() }
+        if (!runCatching { process.waitEnd(2000) }.getOrDefault(false)) runCatching { process.kill() }
     }
 
     fun environment(env: MutableMap<String, String>) {
@@ -78,7 +81,7 @@ class TurnAccountHelper private constructor(
                     ?: Result.failure(IllegalStateException("Аккаунт не выдал TURN для WDTT Plus"))
                 result.getOrThrow()
             } catch (error: Throwable) {
-                runCatching { process.destroyForcibly() }
+                runCatching { process.kill() }
                 throw error
             }
             return TurnAccountHelper(process, found.first, found.second, lost)

@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.R
 import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.BuildResult
@@ -53,7 +54,7 @@ object XrayVlessChecks {
             keys++
             if (Validation.base64Key(parts[i], 32, true, false).isEmpty()) continue
             if (Validation.base64Key(parts[i], 1184, true, false).isNotEmpty()) return vtr(R.string.validation_xray_vless_encryption_key)
-            val key = runCatching { java.util.Base64.getUrlDecoder().decode(parts[i].trim()) }.getOrNull()
+            val key = runCatching { PlainBase64.decodeUrl(parts[i].trim()) }.getOrNull()
             if (key == null || !mlkem768KeyValid(key)) return vtr(R.string.validation_xray_vless_mlkem_key)
         }
         if (keys == 0) return vtr(R.string.validation_xray_vless_encryption_no_key)

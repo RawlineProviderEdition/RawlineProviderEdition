@@ -3,6 +3,7 @@ package app.rawline.mobile.outbound.link
 // CSQTT 2.5.0 Legacy UiUtils.kt (PolyForm Noncommercial 1.0.0).
 // Source: ttrroyy/csqtt-rebirth, 2066156119a5afe7d63e104aefdc8e0849999d03.
 
+import app.rawline.mobile.utils.PlainBase64
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -42,17 +43,7 @@ private val cipherKey: SecretKeySpec by lazy {
 
 fun decodeBase64Safe(input: String): ByteArray? {
     val clean = input.replace("\n", "").replace("\r", "").replace(" ", "").trim()
-    return runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            runCatching { java.util.Base64.getUrlDecoder().decode(clean) }
-                .getOrElse { java.util.Base64.getDecoder().decode(clean) }
-        } else {
-            android.util.Base64.decode(clean, android.util.Base64.DEFAULT or android.util.Base64.URL_SAFE)
-        }
-    }.recoverCatching {
-        runCatching { java.util.Base64.getUrlDecoder().decode(clean) }
-            .getOrElse { java.util.Base64.getDecoder().decode(clean) }
-    }.getOrNull()
+    return runCatching { PlainBase64.decodeUrl(clean) }.recoverCatching { PlainBase64.decode(clean) }.getOrNull()
 }
 
 fun decryptCsqttPayload(rawPayload: String): String? {
@@ -88,18 +79,7 @@ fun encryptCsqttPayload(plaintext: String): String {
     val combined = ByteArray(12 + ciphertextAndTag.size)
     System.arraycopy(iv, 0, combined, 0, 12)
     System.arraycopy(ciphertextAndTag, 0, combined, 12, ciphertextAndTag.size)
-    return runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(combined)
-        } else {
-            android.util.Base64.encodeToString(
-                combined,
-                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-            ).trim()
-        }
-    }.recoverCatching {
-        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(combined)
-    }.getOrElse { "" }
+    return PlainBase64.encodeUrl(combined)
 }
 
 fun parseCsqttLink(raw: String): CsqttLink? {

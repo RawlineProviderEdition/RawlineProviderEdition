@@ -1,5 +1,7 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.utils.kill
+import app.rawline.mobile.utils.waitEnd
 import android.content.Context
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,7 +23,7 @@ class CarrierHashCheck : AutoCloseable {
 
     override fun close() {
         stopped.set(true)
-        process?.let { runCatching { it.destroyForcibly() } }
+        process?.let { runCatching { it.kill() } }
         captcha?.close()
         watchdog?.interrupt()
     }
@@ -46,7 +48,7 @@ class CarrierHashCheck : AutoCloseable {
         val finished = mutableSetOf<Int>()
         // The original allows 75 s for the whole list.
         val killer = Thread({
-            try { if (!child.waitFor(75, java.util.concurrent.TimeUnit.SECONDS)) child.destroyForcibly() }
+            try { if (!child.waitEnd(75_000)) child.kill() }
             catch (_: InterruptedException) { }
         }, "Rawline-csqtt-hash-check-timeout").apply { isDaemon = true }
         watchdog = killer
@@ -100,8 +102,8 @@ class CarrierHashCheck : AutoCloseable {
         val timedOut = AtomicBoolean(false)
         val killer = Thread({
             try {
-                if (!child.waitFor(hashes.size * 100_000L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    timedOut.set(true); child.destroyForcibly(); bridge.close()
+                if (!child.waitEnd(hashes.size * 100_000L)) {
+                    timedOut.set(true); child.kill(); bridge.close()
                 }
             } catch (_: InterruptedException) { }
         }, "Rawline-wdttplus-hash-check-timeout").apply { isDaemon = true }
@@ -151,9 +153,9 @@ class CarrierHashCheck : AutoCloseable {
         val timedOut = AtomicBoolean(false)
         val killer = Thread({
             try {
-                if (!child.waitFor((hashes.size * 100_000L).coerceAtLeast(90_000L), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                if (!child.waitEnd((hashes.size * 100_000L).coerceAtLeast(90_000L))) {
                     timedOut.set(true)
-                    child.destroyForcibly()
+                    child.kill()
                     bridge.close()
                 }
             } catch (_: InterruptedException) { }

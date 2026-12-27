@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
 import app.rawline.mobile.bg.carrier.CarrierKind
 import app.rawline.mobile.bg.carrier.NativeCarrier
@@ -12,7 +13,6 @@ import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.mobile.outbound.link.Hosts
 import app.rawline.mobile.outbound.link.LinkParser
-import java.util.Base64
 
 /**
  * A FreeTurn profile: its client relays WireGuard or AmneziaWG over the TURN servers of a VK call, or straight to the
@@ -119,7 +119,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     override fun parseFromLink(link: String): Boolean {
         val trimmed = link.trim()
         if (!trimmed.startsWith(SCHEME, ignoreCase = true)) return false
-        val payload = runCatching { JsonInput.parseObject(String(Base64.getUrlDecoder().decode(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
+        val payload = runCatching { JsonInput.parseObject(String(PlainBase64.decodeUrl(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
         if (payload.int("v") != 1) return false
         val peer = LinkParser.parse("udp://" + payload.string("peer"))
         if (!peer.isValid) return false
@@ -162,7 +162,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         if (name.isNotEmpty()) obj["name"] = name
         if (links.isNotEmpty()) obj["vk"] = links
         if (wgConfig.isNotEmpty()) obj["wg"] = wgConfig
-        return SCHEME + Base64.getUrlEncoder().withoutPadding().encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
+        return SCHEME + PlainBase64.encodeUrl(obj.toString().toByteArray(Charsets.UTF_8))
     }
 
     override fun build(ctx: BuildContext): BuildResult = BuildResult(JsonObject(), "FreeTurn requires a prepared native transport bridge")
