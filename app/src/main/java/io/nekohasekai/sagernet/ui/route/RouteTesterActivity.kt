@@ -381,6 +381,8 @@ class RouteTesterActivity : ThemedActivity() {
         binding.resultCard.isVisible = true
         binding.headline.text = when (action) {
             "reject" -> if (decidingLabel.isEmpty()) getString(R.string.route_tester_rejected)
+            // Android itself keeps such an app out of the tunnel; nothing blocks it.
+            else if (names.origins.getOrNull(stepIndex(deciding!!))?.kind == RouteRuleOriginKind.PER_APP_GUARD) getString(R.string.route_tester_past_vpn)
             else getString(R.string.route_tester_rejected_by, decidingLabel)
 
             "hijack-dns" -> if (decidingLabel.isEmpty()) getString(R.string.route_tester_dns)

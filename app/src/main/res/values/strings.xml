@@ -503,6 +503,8 @@
     <string name="dial_reuse_addr">Reuse address</string>
     <string name="masque_http_version">HTTP version</string>
     <string name="masque_disable_version_fallback">Disable version fallback</string>
+    <string name="masque_detour_handshake_only">Only connect through the server, then go directly</string>
+    <string name="masque_detour_handshake_only_sum">For a “server → WARP” chain: sites see the server\'s region while the traffic goes directly. Needs HTTP/3 and a server that passes UDP</string>
     <string name="masque_client_http2_connect_mode">HTTP/2 CONNECT mode</string>
     <string name="masque_client_connect_extended">Extended</string>
     <string name="masque_client_connect_plain">Plain</string>
@@ -2894,6 +2896,7 @@
     <string name="route_tester_no_profile">No profile can be used to build the routing configuration: add a proxy profile first.</string>
     <string name="route_tester_rejected">Rejected</string>
     <string name="route_tester_rejected_by">Rejected by %1$s</string>
+    <string name="route_tester_past_vpn">This app goes past the VPN, as chosen in “Apps VPN mode”</string>
     <string name="route_tester_dns">Handled as DNS</string>
     <string name="route_tester_dns_by">Handled as DNS by %1$s</string>
     <string name="route_tester_closed">The connection would be closed: %1$s</string>

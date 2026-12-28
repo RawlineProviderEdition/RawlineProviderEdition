@@ -41,6 +41,7 @@ import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.ktx.runOnIoDispatcher
 import app.rawline.mobile.ktx.runOnMainDispatcher
 import app.rawline.mobile.outbound.Outbound
+import app.rawline.mobile.outbound.types.Masque
 import app.rawline.mobile.scan.ScanProfiles
 import app.rawline.mobile.ui.MobileAlertDialogBuilder
 import app.rawline.mobile.ui.MobileFeedback
@@ -68,7 +69,7 @@ import kotlinx.coroutines.withContext
  */
 class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
 
-    private class Row(val id: Long, val name: String, val mode: String, val address: String)
+    private class Row(val id: Long, val name: String, val mode: String, val address: String, val handshakeOnly: Boolean)
 
     private var rows = emptyList<Row>()
     private var chosen = 0L
@@ -139,7 +140,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             job = viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val own = coroutineContext[Job]
                 val draft = try {
-                    WarpClient.prepare(request.mode, request.name, request.serverId, identities) { if (own === job) progress.value = it }
+                    WarpClient.prepare(request.mode, request.name, request.serverId, identities, request.handshakeOnly) { if (own === job) progress.value = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -307,7 +308,8 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
                 WarpProfiles.byId(id)?.let { id to it.apply { name = ru("Общий WARP") } }
             }
             val list = (saved + builtin).map { (id, outbound) ->
-                Row(id, outbound.displayName(), WarpProfiles.modeName(outbound), outbound.displayAddress())
+                Row(id, outbound.displayName(), WarpProfiles.modeName(outbound), outbound.displayAddress(),
+                    (outbound as? Masque)?.detour_handshake_only == true)
             }
             Triple(list, WarpProfiles.chosenId(), ProfileManager.getProfile(DataStore.selectedProxy))
         }
@@ -350,11 +352,13 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
 
     private fun showPath() {
         val server = if (serverName.isEmpty()) ru("сервер") else "«$serverName»"
-        val name = rows.firstOrNull { it.id == chosen }?.name
+        val used = rows.firstOrNull { it.id == chosen }
+        val name = used?.name
         pref<SwitchPreference>(SettingsRegistry.ENABLE_WARP.key).summary = ru(
             when {
                 !DataStore.enableWarp -> "Сейчас: вы → $server → сайт. WARP не участвует."
                 name == null -> "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый."
+                used.handshakeOnly -> "Сейчас: вы → WARP «$name» → сайт. Регион даёт $server, трафик через него не идёт."
                 else -> "Сейчас: вы → $server → WARP «$name» → сайт"
             }
         )
@@ -444,6 +448,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
 
     internal class NewWarp(
         val name: String, val mode: String, val groupId: Long, val serverId: Long, val serverName: String, val chain: Boolean,
+        val handshakeOnly: Boolean,
     ) {
         var draft: Outbound? = null
     }
@@ -493,7 +498,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             Triple(WarpClient.MODE_AUTO, ru("Подобрать автоматически"), ru("Попробует все три вида и добавит первый, который подключился.")),
             Triple(WarpClient.TUNNEL_WIREGUARD, "WireGuard", ru("Самый быстрый, но в некоторых сетях его блокируют.")),
             Triple(WarpClient.MODE_AMNEZIA, "AmneziaWG", ru("Тот же WireGuard с маскировкой: помогает, когда обычный блокируют.")),
-            Triple(WarpClient.TUNNEL_MASQUE, "MASQUE", ru("Похож на обычный HTTPS, работает и там, где не проходит UDP.")),
+            Triple(WarpClient.TUNNEL_MASQUE, "MASQUE", ru("Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую.")),
         )) {
             kinds.addView(RadioButton(context).apply {
                 id = View.generateViewId()
@@ -510,11 +515,22 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             minHeight = dp(48)
             isChecked = form?.chain ?: true
         }
+        val handshakeOnly = CheckBox(context).apply {
+            text = ru("Через сервер только подключиться, дальше напрямую")
+            minHeight = dp(48)
+            isChecked = form?.handshakeOnly ?: false
+        }
+        val handshakeNote = note(ru("Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP."), 34)
+        fun mode() = kinds.findViewById<View>(kinds.checkedRadioButtonId)?.tag as? String ?: WarpClient.MODE_AUTO
         lateinit var serverRow: TextView
         fun showServer() {
             serverRow.text = ru("Подключать") + ": " + if (server > 0) ru("через «$serverTitle»") else ru("Напрямую, без сервера")
             chain.visibility = if (server > 0) View.VISIBLE else View.GONE
+            val masque = if (server > 0 && mode() == WarpClient.TUNNEL_MASQUE) View.VISIBLE else View.GONE
+            handshakeOnly.visibility = masque
+            handshakeNote.visibility = masque
         }
+        kinds.setOnCheckedChangeListener { _, _ -> showServer() }
         serverRow = link {
             val choices = arrayListOf(ru("Напрямую, без сервера"))
             if (serverId > 0) choices.add(serverName)
@@ -563,13 +579,14 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             addView(kinds)
             addView(serverRow)
             addView(chain)
+            addView(handshakeOnly)
+            addView(handshakeNote)
             addView(name)
             addView(placeRow)
             addView(note(ru("Можно выбрать и подписку: при её обновлении WARP останется в группе.")))
         }
         fun read(): NewWarp {
-            val mode = kinds.findViewById<View>(kinds.checkedRadioButtonId)?.tag as? String ?: WarpClient.MODE_AUTO
-            return NewWarp(name.text.toString().trim(), mode, target, server, serverTitle, chain.isChecked)
+            return NewWarp(name.text.toString().trim(), mode(), target, server, serverTitle, chain.isChecked, handshakeOnly.isChecked)
         }
         readForm = ::read
         onServerPicked = { id ->
@@ -595,7 +612,8 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             .setPositiveButton(ru("Проверить и добавить")) { _, _ ->
                 val filled = read()
                 val title = filled.name.ifEmpty { WarpProfiles.nextName(rows.map { it.name }) }
-                val request = NewWarp(title, filled.mode, filled.groupId, filled.serverId, filled.serverName, filled.serverId > 0 && filled.chain)
+                val request = NewWarp(title, filled.mode, filled.groupId, filled.serverId, filled.serverName, filled.serverId > 0 && filled.chain,
+                    filled.serverId > 0 && filled.mode == WarpClient.TUNNEL_MASQUE && filled.handshakeOnly)
                 WarpGenerate.confirmTerms(context) { model.prepare(request) }
             }
             .setOnDismissListener {

@@ -859,6 +859,8 @@
     <string name="log_saved">Журнал сохранён</string>
     <string name="log_share">Поделиться журналом</string>
     <string name="masque_disable_version_fallback">Отключить откат версии</string>
+    <string name="masque_detour_handshake_only">Через сервер только подключиться, дальше напрямую</string>
+    <string name="masque_detour_handshake_only_sum">Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP</string>
     <string name="masque_http_version">Версия HTTP</string>
     <string name="mieru_multiplexing">Мультиплексирование</string>
     <string name="mieru_server_ports">Диапазоны портов</string>
@@ -2755,6 +2757,7 @@
     <string name="route_tester_no_profile">Нет профиля, с которым можно построить конфигурацию маршрутизации: сначала добавьте прокси-профиль.</string>
     <string name="route_tester_rejected">Отклонено</string>
     <string name="route_tester_rejected_by">Отклонено: %1$s</string>
+    <string name="route_tester_past_vpn">Это приложение идёт мимо VPN: так выбрано в «Режим VPN для приложений»</string>
     <string name="route_tester_dns">Обработано как DNS</string>
     <string name="route_tester_dns_by">Обработано как DNS: %1$s</string>
     <string name="route_tester_closed">Соединение было бы закрыто: %1$s</string>

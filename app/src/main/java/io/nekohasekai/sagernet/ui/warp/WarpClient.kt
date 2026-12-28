@@ -16,6 +16,7 @@ import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.config.WarpHop
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.link.LinkCodec
+import app.rawline.mobile.outbound.types.Masque
 import app.rawline.mobile.utils.ru
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -244,7 +245,7 @@ object WarpClient {
      * is saved. [identities] keeps the registrations between tries, so a repeat does not register another device.
      */
     suspend fun prepare(
-        mode: String, name: String, serverId: Long, identities: MutableMap<String, Identity>, progress: (String) -> Unit,
+        mode: String, name: String, serverId: Long, identities: MutableMap<String, Identity>, handshakeOnly: Boolean, progress: (String) -> Unit,
     ): Draft {
         val server = if (serverId > 0) withContext(Dispatchers.IO) { ProfileManager.getProfile(serverId) } else null
         val modes = when {
@@ -286,6 +287,7 @@ object WarpClient {
                 continue
             }
             val outbound = WarpProfiles.outbound(kind, name, identity, packets.getOrThrow())
+            if (outbound is Masque) outbound.detour_handshake_only = handshakeOnly
             progress(ru(if (server == null) "Проверяю подключение: $title…" else "Проверяю подключение через «${server.displayName()}»: $title…"))
             val check = check(outbound, serverId)
             if (check.connected || check.unsupported) return Draft(outbound, check, "", "")
@@ -300,6 +302,10 @@ object WarpClient {
                 "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, " +
                     "выберите рабочий сервер в поле «Подключать» или включите фрагментацию TLS ниже на этом экране."
             draft == null -> "Не удалось собрать настройки WARP. Повторите ещё раз."
+            server != null && handshakeOnly ->
+                "WARP открылся через сервер «${server.displayName()}» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, " +
+                    "ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер " +
+                    "или снимите галку «Через сервер только подключиться»."
             server != null -> "Через сервер «${server.displayName()}» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. " +
                 "Выберите другой сервер или другой вид WARP."
             else -> "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. " +

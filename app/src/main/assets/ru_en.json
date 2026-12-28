@@ -1,4 +1,10 @@
 {
+"{}: перейти на прямое подключение умеет только HTTP/3. Поставьте в WARP HTTP/3 и сервер, который пропускает UDP, или выключите «Через сервер только подключиться».": "{}: only HTTP/3 can move to the direct line. Set WARP to HTTP/3 and use a server that passes UDP, or turn off “Only connect through the server”.",
+"Через сервер только подключиться, дальше напрямую": "Only connect through the server, then go directly",
+"Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP.": "Sites will see the server's region, and the traffic will go directly. The server must pass UDP.",
+"WARP открылся через сервер «{}» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Через сервер только подключиться».": "WARP did not open through “{}” or did not move to the direct line. This happens when the server does not pass UDP, your network blocks Cloudflare or the server reaches another Cloudflare node. Choose another server or clear “Only connect through the server”.",
+"Сейчас: вы → WARP «{}» → сайт. Регион даёт {}, трафик через него не идёт.": "Now: you → WARP “{}” → site. {} gives the region; the traffic does not pass it.",
+"Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую.": "Looks like ordinary HTTPS. Through a server it can change the region and still carry the traffic directly.",
 "Загрузка…": "Loading…",
 "Аккаунт {}, через который работал профиль, отвязан. Привяжите его снова в лаборатории аккаунтов или выберите в профиле другой источник TURN": "The {} account this profile used is unlinked. Bind it again in the account lab or choose another TURN source in the profile",
 "Вход в аккаунт {} больше не действует. Войдите заново в лаборатории аккаунтов или выберите в профиле другой источник TURN": "The {} account's sign-in is no longer valid. Sign in again in the account lab or choose another TURN source in the profile",
@@ -1686,7 +1692,6 @@
 "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый.": "On, but no WARP is chosen: the connection will not start. Choose a WARP below or add a new one.",
 "Проверить и добавить": "Check and add",
 "Весь трафик через WARP": "All traffic through WARP",
-"Похож на обычный HTTPS, работает и там, где не проходит UDP.": "Looks like ordinary HTTPS, works even where UDP does not pass.",
 "Тот же WireGuard с маскировкой: помогает, когда обычный блокируют.": "The same WireGuard with camouflage: helps when the plain one is blocked.",
 "Нужно, только если Cloudflare не отвечает при добавлении WARP.": "Needed only when Cloudflare does not answer while adding a WARP.",
 "Через этот WARP сейчас идёт весь трафик. Удалить его и выключить WARP?": "All traffic goes through this WARP now. Delete it and turn WARP off?",
