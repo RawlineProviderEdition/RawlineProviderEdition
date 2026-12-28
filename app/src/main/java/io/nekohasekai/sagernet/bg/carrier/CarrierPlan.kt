@@ -57,7 +57,15 @@ class CarrierPlan private constructor(
             if(CarrierPool.activePlan(keyOf(profile,AccountLab.choice(profile as Outbound)))!=null) return null
             // A configuration that cannot be written is the build's error to report.
             val config=runCatching { forValidation(profile).privateConfig(1,1,CarrierBridgeCredentials.fresh()).toCompact() }.getOrNull() ?: return null
-            return CarrierPool.connectedPlan(profile.carrierKind,config)
+            return CarrierPool.connectedPlan(profile.carrierKind,config) ?: CarrierPool.connectedPlans(profile.carrierKind).firstOrNull {
+                NativeSessionPolicy.sameAccessByAddress(profile.carrierKind,it.privateJson,config,::addressesOf) }
+        }
+
+        /** Never for long: an unanswered name counts as another server. */
+        private fun addressesOf(host:String):Set<String> {
+            val lookup=java.util.concurrent.FutureTask { InetAddress.getAllByName(host).mapNotNull { it.hostAddress }.toSet() }
+            Thread(lookup,"test-host").apply { isDaemon=true }.start()
+            return runCatching { lookup.get(2,java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptySet())
         }
 
         private fun copyOf(profile: Qwdtt): Qwdtt = (OutboundFactory.newByType(profile.type) as Qwdtt).also { check(it.parseFromJson(profile.exportToJson())) }

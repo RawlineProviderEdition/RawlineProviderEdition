@@ -29,6 +29,10 @@ object CarrierPool {
         entries.values.firstOrNull { it.interactive && !it.latencyProbe && !it.closing &&
             NativeSessionPolicy.sameAccess(it.plan.kind,it.plan.privateJson,kind,config) }?.plan
     }
+    /** The user's running sessions of [kind]. */
+    fun connectedPlans(kind:CarrierKind):List<CarrierPlan> =synchronized(entries) {
+        entries.values.filter { it.interactive && !it.latencyProbe && !it.closing && it.plan.kind==kind }.map { it.plan }
+    }
     fun isActive(plan:CarrierPlan)=synchronized(entries) { entries[plan.key]?.let { !it.closing && it.plan===plan }==true }
     private fun expiredMessage() = app.getString(R.string.freeturn_vk_session_expired)
 
