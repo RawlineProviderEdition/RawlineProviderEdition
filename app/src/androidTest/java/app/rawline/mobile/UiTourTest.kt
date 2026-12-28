@@ -844,7 +844,51 @@ class UiTourTest {
             press("UDP")
             press("IPv6")
         },
+        "connections-app-menu" to { connections(whole = true) },
+        "connections-one-menu" to { connections(whole = false) },
+        "connections-rules" to {
+            connections(whole = false)
+            press(app.rawline.mobile.utils.ru("Напрямую"))
+            check(centerOf("*.example.org") != null) { "The rules window has no targets" }
+        },
+        "connections-server-rules" to {
+            connections(whole = true)
+            press(app.rawline.mobile.utils.ru("Другой сервер"))
+            check(centerOf(app.rawline.mobile.utils.ru("Выберите сервер")) != null) { "The server window did not open" }
+        },
     )
+
+    /** Made-up connections; the long-press menu of the app or of its first connection open. */
+    private fun connections(whole: Boolean) {
+        RouteManager.ensureDefault()
+        home("groups")
+        val activity = resumed() as MainActivity
+        val screen = app.rawline.mobile.ui.CurrentConnectionsFragment()
+        instrumentation.runOnMainSync {
+            activity.displayFragment(screen)
+            activity.supportFragmentManager.executePendingTransactions()
+        }
+        Thread.sleep(1000)
+        fun show() = instrumentation.runOnMainSync {
+            screen.showConnections(listOf("tile.example.org" to "tcp", "192.0.2.10:443" to "udp").mapIndexed { index, (to, protocol) ->
+                app.rawline.mobile.ui.ActiveConnection("$index", context.packageName, to, protocol, "proxy", 1200, 34000)
+            })
+        }
+        show()
+        Thread.sleep(500)
+        val list = screen.requireView().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.current_connection_list)
+        fun row() = list.findViewHolderForAdapterPosition(0)!!.itemView as android.view.ViewGroup
+        if (!whole) {
+            instrumentation.runOnMainSync { row().performClick() }
+            Thread.sleep(500)
+        }
+        instrumentation.runOnMainSync {
+            val target = if (whole) row() else (row().getChildAt(2) as android.view.ViewGroup).getChildAt(0)
+            check(target.performLongClick()) { "No long-press menu" }
+        }
+        Thread.sleep(1000)
+        check(centerOf(app.rawline.mobile.utils.ru("Другой сервер")) != null) { "The menu did not open" }
+    }
 
     /** A route profile with two rules, the first one's long-press menu open. */
     private fun ruleMenu() {
