@@ -308,7 +308,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
                 WarpProfiles.byId(id)?.let { id to it.apply { name = ru("Общий WARP") } }
             }
             val list = (saved + builtin).map { (id, outbound) ->
-                Row(id, outbound.displayName(), WarpProfiles.modeName(outbound), outbound.displayAddress(),
+                Row(id, outbound.displayName(), if ((outbound as? Masque)?.detour_handshake_only == true) ru("MASQUE, смена региона") else WarpProfiles.modeName(outbound), outbound.displayAddress(),
                     (outbound as? Masque)?.detour_handshake_only == true)
             }
             Triple(list, WarpProfiles.chosenId(), ProfileManager.getProfile(DataStore.selectedProxy))
@@ -498,7 +498,7 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             Triple(WarpClient.MODE_AUTO, ru("Подобрать автоматически"), ru("Попробует все три вида и добавит первый, который подключился.")),
             Triple(WarpClient.TUNNEL_WIREGUARD, "WireGuard", ru("Самый быстрый, но в некоторых сетях его блокируют.")),
             Triple(WarpClient.MODE_AMNEZIA, "AmneziaWG", ru("Тот же WireGuard с маскировкой: помогает, когда обычный блокируют.")),
-            Triple(WarpClient.TUNNEL_MASQUE, "MASQUE", ru("Похож на обычный HTTPS. Через сервер может сменить регион, а трафик вести напрямую.")),
+            Triple(WarpClient.TUNNEL_MASQUE, "MASQUE", ru("Похож на обычный HTTPS. Только он может сменить регион через сервер и при этом пускать трафик напрямую.")),
         )) {
             kinds.addView(RadioButton(context).apply {
                 id = View.generateViewId()
@@ -516,11 +516,11 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             isChecked = form?.chain ?: true
         }
         val handshakeOnly = CheckBox(context).apply {
-            text = ru("Через сервер только подключиться, дальше напрямую")
+            text = ru("Сменить регион через сервер, а трафик пускать напрямую")
             minHeight = dp(48)
             isChecked = form?.handshakeOnly ?: false
         }
-        val handshakeNote = note(ru("Сайты увидят регион сервера, а трафик пойдёт напрямую. Сервер должен пропускать UDP."), 34)
+        val handshakeNote = note("")
         fun mode() = kinds.findViewById<View>(kinds.checkedRadioButtonId)?.tag as? String ?: WarpClient.MODE_AUTO
         lateinit var serverRow: TextView
         fun showServer() {
@@ -528,8 +528,20 @@ class WarpSettingsFragment : SettingsScreenFragment(R.xml.settings_warp) {
             chain.visibility = if (server > 0) View.VISIBLE else View.GONE
             val masque = if (server > 0 && mode() == WarpClient.TUNNEL_MASQUE) View.VISIBLE else View.GONE
             handshakeOnly.visibility = masque
-            handshakeNote.visibility = masque
+            val direct = masque == View.VISIBLE && handshakeOnly.isChecked
+            // Only a connection that starts at the server changes the region.
+            if (direct) chain.isChecked = true
+            chain.isEnabled = !direct
+            handshakeNote.text = ru(
+                when {
+                    server <= 0 -> "Регион останется вашим. Чтобы сменить его, выберите сервер в нужной стране."
+                    direct -> "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения и должен пропускать UDP. Подключайтесь к готовой цепочке."
+                    masque == View.VISIBLE -> "Регион станет как у сервера, но весь трафик пойдёт через него. Включите галку выше, чтобы трафик шёл напрямую."
+                    else -> "Регион станет как у сервера, но весь трафик пойдёт через него. Менять регион и пускать трафик напрямую умеет только MASQUE."
+                }
+            )
         }
+        handshakeOnly.setOnCheckedChangeListener { _, _ -> showServer() }
         kinds.setOnCheckedChangeListener { _, _ -> showServer() }
         serverRow = link {
             val choices = arrayListOf(ru("Напрямую, без сервера"))

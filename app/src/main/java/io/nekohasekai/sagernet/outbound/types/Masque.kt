@@ -217,7 +217,7 @@ class Masque : Outbound("masque") {
         if (address.isEmpty()) return BuildResult(JsonObject(), "${displayTypeAndName()}: no address is set")
         if (detour_handshake_only && http_version == 2) return BuildResult(
             JsonObject(), "${displayTypeAndName()}: перейти на прямое подключение умеет только HTTP/3. Поставьте в WARP HTTP/3 и сервер, " +
-                "который пропускает UDP, или выключите «Через сервер только подключиться».",
+                "который пропускает UDP, или выключите «Сменить регион через сервер».",
         )
 
         tls.enabled = true
