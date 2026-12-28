@@ -5,7 +5,7 @@ set -euo pipefail
 ABI=${1:?Android ABI is required}
 ROOT=$(pwd)
 MRTT=7cee745b6a270e4fdc814335a317ce960a13dcdb
-RAWLINE=a5c7107f20a039db201d5caeb9efa7cd2c9fcccf
+RAWLINE=3efa94df389731568f3853f9e63664a21f332493
 case "$ABI" in
   arm64-v8a) ARCH=arm64; CLANG=aarch64-linux-android ;;
   armeabi-v7a) ARCH=arm; export GOARM=7; CLANG=armv7a-linux-androideabi ;;
