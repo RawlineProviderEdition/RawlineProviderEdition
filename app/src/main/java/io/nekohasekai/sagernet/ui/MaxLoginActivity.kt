@@ -190,7 +190,7 @@ class MaxLoginActivity : ThemedActivity() {
             status.text = ru("Токен получен. Группа найдена — сохраняем привязку…")
             showLoading(true)
             lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { runCatching { MaxAccount.save(MaxAccount.Binding(token,group,device,agent),slot) } }
+                val saved = withContext(Dispatchers.IO) { runCatching { app.rawline.mobile.bg.carrier.AccountLab.beforeBinding("max");MaxAccount.save(MaxAccount.Binding(token,group,device,agent),slot) } }
                 showLoading(false)
                 if(saved.isSuccess) {
                     CookieManager.getInstance().flush()

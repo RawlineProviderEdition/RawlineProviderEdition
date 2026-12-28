@@ -139,6 +139,7 @@ open class VkAccountStore(val slot: String) {
         synchronized(AccountLab) {
             val ids = AccountLab.linkedVk().associateWith { AccountLab.vk(it).uiInfo().displayName }
             AccountLab.checkVkIdentity(slot,id,ids)?.let { return it }
+            AccountLab.beforeBinding("vk")
             locked {
                 check(previous.toString() == read().toString())
                 if (ids[slot] == id && previous.has("deviceId")) candidate.put("deviceId",previous.getString("deviceId"))

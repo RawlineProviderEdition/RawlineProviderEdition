@@ -6,7 +6,7 @@ import android.widget.Toast
 import app.rawline.mobile.bg.carrier.AccountLab
 import app.rawline.mobile.utils.ru
 
-/** "Добавить аккаунт VK" and "Добавить аккаунт MAX", in the account lab and in a profile's own settings. */
+/** Binding a VK or MAX account, from the account lab and from a profile's own settings. */
 object AccountLogin {
     /** [open] gets the first free slot of [provider] ("vk" or "max") and the screen that binds an account to it. */
     fun start(context: Context, provider: String, open: (slot: String, login: Intent) -> Unit) {

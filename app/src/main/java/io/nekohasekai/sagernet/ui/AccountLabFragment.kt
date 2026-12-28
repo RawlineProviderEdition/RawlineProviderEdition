@@ -135,11 +135,11 @@ class AccountLabFragment : PreferenceFragmentCompat() {
                 .setMessage(row.summary).setPositiveButton(ru("Войти заново")) { _, _ -> vkLogin(row.slot, true) }
                 .setNegativeButton(android.R.string.cancel, null).show() }) { unlinkVk(row.slot) } }
             add(preferenceScreen, if (vk.isEmpty()) ru("Привязать аккаунт VK") else ru("Добавить аккаунт VK"), R.drawable.ic_mobile_vk) { login("vk") }
-            note(ru("Профили берут TURN у первого аккаунта VK. В самом профиле можно выбрать другой аккаунт, MAX или VK Teams без аккаунта."))
+            note(ru("Привязка не меняет источник TURN в профилях: выберите аккаунт в самом профиле. Что берут новые профили, задаётся в «Режимах TURN протоколов»."))
         } else {
             max.forEach { row -> account(preferenceScreen, row, R.drawable.ic_mobile_max, { maxLogin(row.slot, false) }) { unlinkMax(row.slot) } }
             add(preferenceScreen, if (max.isEmpty()) ru("Привязать аккаунт MAX") else ru("Добавить аккаунт MAX"), R.drawable.ic_mobile_max) { login("max") }
-            note(ru("Аккаунт MAX даёт TURN профилям, в которых он выбран."))
+            note(ru("Привязка не меняет источник TURN в профилях: выберите аккаунт в самом профиле. Что берут новые профили, задаётся в «Режимах TURN протоколов»."))
         }
 
         view?.let { MobileSettingsStyle.apply(this, it) }

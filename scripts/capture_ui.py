@@ -350,7 +350,10 @@ for index,(name,link,slots) in enumerate(native_links):
     capture('33-native-editor-'+str(slots))
     if slots:
         value = screen_xml()
-        assert 'TURN source' in value and 'Add VK account' in value and 'Add MAX account' in value and 'test_hash_' not in value
+        assert 'TURN source' in value and 'Bind VK account' not in value and 'test_hash_' not in value
+        tap_text('Show account binding')
+        value = screen_xml()
+        assert 'Bind VK account' in value and 'Bind MAX account' in value, 'The arrow did not open the binding buttons'
         tap_text('TURN source')
         dialog = screen_xml()
         assert 'VK Teams (no account)' in dialog

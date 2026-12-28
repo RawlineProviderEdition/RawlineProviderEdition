@@ -54,6 +54,21 @@ class AccountLabTest {
         assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "on-max"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
     }
 
+    @Test fun bindingAnAccountLeavesGuestProfilesOnTeams() {
+        val vk = listOf("account"); val max = listOf("max")
+        val follows = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p" }
+        val first = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = AccountLab.FIRST }
+        val onMax = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = AccountLab.ANY_MAX }
+        val freeturn = app.rawline.mobile.outbound.types.Freeturn().apply { server = "vpn.example.com"; serverPort = 56000 }
+        for (profile in listOf(follows, first, onMax, freeturn)) {
+            AccountLab.nameTeams(profile)
+            assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.choice(profile), vk, max))
+        }
+        val mrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "p"; provider = "vk" }
+        AccountLab.nameTeams(mrtt)
+        assertEquals("teams", mrtt.provider)
+    }
+
     @Test fun copiesOfOneServerKeepTheirOwnSources() {
         fun copy(source: String) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = source }
         val vk = copy("account-2"); val max = copy("max"); val teams = copy(AccountLab.TEAMS); val first = copy(AccountLab.FIRST); val none = copy("")

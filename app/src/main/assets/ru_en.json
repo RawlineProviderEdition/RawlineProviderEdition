@@ -1,4 +1,8 @@
 {
+"Привязка не меняет источник TURN в профилях: выберите аккаунт в самом профиле. Что берут новые профили, задаётся в «Режимах TURN протоколов».": "Binding does not change the TURN source of your profiles: choose the account in the profile itself. What new profiles take is set in “TURN protocol modes”.",
+"Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».": "Account bound. To work through it, choose it in “TURN source”.",
+"Показать привязку аккаунтов": "Show account binding",
+"Скрыть привязку аккаунтов": "Hide account binding",
 "Приложения напрямую": "Apps, direct",
 "Приложения через прокси": "Apps through the proxy",
 "Заблокированные приложения": "Blocked apps",

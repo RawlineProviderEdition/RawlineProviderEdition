@@ -856,6 +856,14 @@ class UiTourTest {
             press(app.rawline.mobile.utils.ru("Другой сервер"))
             check(centerOf(app.rawline.mobile.utils.ru("Выберите сервер")) != null) { "The server window did not open" }
         },
+        // The arrow of the TURN source opens the binding buttons.
+        "new-mrtt-binding" to {
+            fixtures(); open(settingsActivityFor("mrtt")) { putExtra("qmobileProfileType", "mrtt"); putExtra("qmobileGroupId", fixtures().first.id) }
+            check(centerOf(app.rawline.mobile.utils.ru("Привязать аккаунт VK")) == null) { "The binding buttons are open from the start" }
+            instrumentation.runOnMainSync { resumed().findViewById<android.view.View>(R.id.turn_source_expand).performClick() }
+            Thread.sleep(1200)
+            check(centerOf(app.rawline.mobile.utils.ru("Привязать аккаунт VK")) != null) { "The arrow did not open the binding buttons" }
+        },
     )
 
     /** Made-up connections; the long-press menu of the app or of its first connection open. */

@@ -160,6 +160,34 @@ object AccountLab {
         }
     }
 
+    /** The source of [outbound] named as VK Teams; MRTT names its service in a field of its own. */
+    internal fun nameTeams(outbound: app.rawline.mobile.outbound.Outbound) {
+        when (outbound) {
+            is app.rawline.mobile.outbound.types.Mrtt -> outbound.provider = TEAMS
+            is app.rawline.mobile.outbound.types.Freeturn -> outbound.turnSource = TEAMS
+            is app.rawline.mobile.outbound.types.Qwdtt -> outbound.turnSource = TEAMS
+        }
+    }
+
+    /**
+     * An account of [provider] is about to be stored. Binding changes no profile's TURN source: those that worked through
+     * VK Teams for want of an account stay there, and the account is chosen in the profile. Reads the database.
+     */
+    fun beforeBinding(provider: String) {
+        if (if (provider == "max") maxSlots().any(MaxAccount::stored) else vkSlots().any { vk(it).stored() }) return
+        val dao = app.rawline.mobile.database.SagerDatabase.proxyDao
+        val groups = mutableSetOf<Long>()
+        for (profile in dao.getAll()) {
+            val outbound = profile.outbound
+            if (onFirst(provider, sequenceOf(outbound), ::profileAccount).none()) continue
+            nameTeams(outbound)
+            profile.putOutbound(outbound)
+            dao.updateOutbound(profile.id, profile.type, profile.name, profile.outboundJson)
+            groups.add(profile.groupId)
+        }
+        if (groups.isNotEmpty()) app.rawline.mobile.ktx.runOnDefaultDispatcher { groups.forEach { app.rawline.mobile.database.GroupRepo.postReload(it) } }
+    }
+
     @Synchronized internal fun keep(keys: List<String>, provider: String) {
         if (keys.isEmpty()) return
         val all = runCatching { JSONObject(DataStore.configurationStore.getString(SELECTION, "{}").orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
