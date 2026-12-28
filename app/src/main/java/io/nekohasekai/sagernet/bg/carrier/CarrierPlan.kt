@@ -29,9 +29,7 @@ class CarrierPlan private constructor(
          * [interactive] false (tests) never waits for a VK sign-in.
          */
         fun qwdtt(profileId:Long, profile:NativeCarrier, withAccount:Boolean=true, interactive:Boolean=true):CarrierPlan {
-            val identity=(profile as app.rawline.mobile.outbound.Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
-            val selection=if(withAccount) AccountLab.choice(profile) else "validation"
-            val key=java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+            val key=keyOf(profile,if(withAccount) AccountLab.choice(profile as Outbound) else "validation")
             CarrierPool.activePlan(key)?.let { return it }
             var vkSlot: String? = null
             val runtimeProfile = if(withAccount) withLabAccount(profile, interactive) { vkSlot = it } else forValidation(profile)
@@ -43,6 +41,23 @@ class CarrierPlan private constructor(
                         if(profile is Qwdtt && profile.type=="qwdtt" && !it.contains("vk_auth") && profile.hashSource=="auto" && !it.contains("turn_account")) it["vk_auth"]="account"
                     }.toCompact(), vkSlot)
             } }
+        }
+
+        private fun keyOf(profile:NativeCarrier, selection:String):String {
+            val identity=(profile as Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
+            return java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+
+        /**
+         * The connected tunnel of the same server, device and password when [profile] differs from it only in its other
+         * settings. A second session would take that tunnel over, so tests go through it.
+         */
+        fun connectedWithOtherSettings(profile:NativeCarrier):CarrierPlan? {
+            if(profile.carrierKind !in NativeSessionPolicy.SHARED_KINDS) return null
+            if(CarrierPool.activePlan(keyOf(profile,AccountLab.choice(profile as Outbound)))!=null) return null
+            // A configuration that cannot be written is the build's error to report.
+            val config=runCatching { forValidation(profile).privateConfig(1,1,CarrierBridgeCredentials.fresh()).toCompact() }.getOrNull() ?: return null
+            return CarrierPool.connectedPlan(profile.carrierKind,config)
         }
 
         private fun copyOf(profile: Qwdtt): Qwdtt = (OutboundFactory.newByType(profile.type) as Qwdtt).also { check(it.parseFromJson(profile.exportToJson())) }

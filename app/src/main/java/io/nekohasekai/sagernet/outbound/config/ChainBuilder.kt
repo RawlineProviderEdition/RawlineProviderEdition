@@ -241,7 +241,11 @@ internal class ChainBuilder(
             }
             val outbound = if(stored is app.rawline.mobile.bg.carrier.NativeCarrier) {
                 try {
-                    state.carrierPlans.getOrPut(id) { app.rawline.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored,interactive=!state.forTest) }.outbound()
+                    state.carrierPlans.getOrPut(id) {
+                        // While connected to the same server a test goes through that tunnel instead of taking it over.
+                        (if(state.forTest) app.rawline.mobile.bg.carrier.CarrierPlan.connectedWithOtherSettings(stored) else null)
+                            ?: app.rawline.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored,interactive=!state.forTest)
+                    }.outbound()
                 } catch (e: app.rawline.mobile.outbound.types.MrttConfigError) {
                     return e.message ?: "MRTT: проверьте параметры профиля."
                 } catch(_:IllegalArgumentException) { return "Native transport: invalid configuration" }

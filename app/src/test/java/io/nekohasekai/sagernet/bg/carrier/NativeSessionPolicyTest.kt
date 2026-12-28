@@ -59,6 +59,18 @@ class NativeSessionPolicyTest {
         assertFalse(NativeSessionPolicy.sharesRemoteSession(CarrierKind.CSQTT,"{}",CarrierKind.CSQTT,"{}"))
     }
 
+    @Test fun testsGoThroughTheConnectedTunnelOnlyWithTheSamePassword() {
+        for(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT)) {
+            val active="""{"peer":"server.example:46000","password":"shared","device_id":"phone","workers":36}"""
+            assertTrue(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("36","100")))
+            assertFalse(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("shared","other")))
+            assertFalse(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("server.example","other.example")))
+        }
+        val plus="""{"args":["-peer","server.example:56000","-device-id","phone","-n","36"],"start":{"connection_password":"shared"}}"""
+        assertTrue(NativeSessionPolicy.sameAccess(CarrierKind.WDTTPLUS,plus,CarrierKind.WDTTPLUS,plus.replace("36","9")))
+        assertFalse(NativeSessionPolicy.sameAccess(CarrierKind.WDTTPLUS,plus,CarrierKind.WDTTPLUS,plus.replace("shared","other")))
+    }
+
     @Test fun mrttProbeAndVpnUseTheSameServerEpoch() {
         val kind = CarrierKind.MRTT
         val active = """{"peer":"Server.example:46000","password":"shared","device_id":"phone"}"""

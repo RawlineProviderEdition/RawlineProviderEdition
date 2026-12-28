@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
  * one TURN allocation and DTLS handshake with the server. No tunnel, worker group or device session is created,
  * so a sweep over a subscription cannot run into VK's credential limits or displace the connected VPN.
  */
+// MRTT's client has the same probe, for profiles of the server the VPN is connected to.
 object QwdttPing {
     class Outcome(val latency: Int, val error: String = "")
 
@@ -30,7 +31,7 @@ object QwdttPing {
     /** The client's log line once VK gave credentials: the handshake budget starts there. */
     private fun authorized(line: String) = line.contains("[VK Auth] Success") || line.contains("[VK Auth] Using cached credentials")
 
-    suspend fun measure(profileId: Long, profile: NativeCarrier, authBudgetMs: Long, handshakeMs: Long): Outcome = withContext(Dispatchers.IO) {
+    suspend fun measure(profileId: Long, profile: NativeCarrier, authBudgetMs: Long, handshakeMs: Long, connected: CarrierPlan? = null): Outcome = withContext(Dispatchers.IO) {
         val authDeadline = System.nanoTime() + authBudgetMs * 1_000_000
         // Automatic hashes come from VK over blocking calls: a stop interrupts them, the VK budget bounds them,
         // and a ping never waits for a sign-in.
@@ -40,11 +41,13 @@ object QwdttPing {
             return@withContext Outcome(0, "VK не выдал хеши звонков вовремя")
         }
         val json = JsonInput.parseObject(
-            NativeSessionPolicy.probeConfig(CarrierKind.QWDTT, plan.privateJson, interactive = false, latencyProbe = true)).also { config ->
+            NativeSessionPolicy.probeConfig(profile.carrierKind, plan.privateJson, interactive = false, latencyProbe = true)).also { config ->
             // The handshake is DTLS; the RAW port speaks without it. The original app pings the DTLS port in every mode.
             (profile as? Qwdtt)?.let { config["peer"] = Hosts.displayAddress(it.server, it.serverPort) }
+            // A server that shares out workers counts them per device: the ping must not ask for another number.
+            connected?.let { running -> JsonInput.parseObject(running.privateJson).int("workers").takeIf { it > 0 }?.let { config["workers"] = it } }
         }.toCompact()
-        val binary = File(app.applicationInfo.nativeLibraryDir, CarrierKind.QWDTT.executable)
+        val binary = File(app.applicationInfo.nativeLibraryDir, profile.carrierKind.executable)
         check(binary.canExecute()) { "Transport client is not installed" }
         val root = File(app.cacheDir, "carriers")
         check(root.isDirectory || root.mkdirs()) { "Private transport directory unavailable" }
