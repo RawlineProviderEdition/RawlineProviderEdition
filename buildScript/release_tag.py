@@ -8,6 +8,52 @@ from pathlib import Path
 from release_assets import embedded_manifest
 
 PROVIDER_TAG_PREFIX = "provider-v"
+DOCUMENTATION_SUFFIXES = (".md", ".markdown", ".mdown", ".mkd")
+DOCUMENTATION_ROOTS = ("docs/",)
+NON_RELEASE_FILES = {
+    ".gitignore",
+    ".gitattributes",
+    ".editorconfig",
+    "copying",
+    "licence",
+    "license",
+    "notice",
+}
+
+
+def is_release_relevant_path(path):
+    """Return False for documentation and repository housekeeping files that do not change the app."""
+    normalized = path.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    lower = normalized.lower()
+    if not lower:
+        return False
+    if lower.endswith(DOCUMENTATION_SUFFIXES) or lower.startswith(DOCUMENTATION_ROOTS):
+        return False
+    name = lower.rsplit("/", 1)[-1]
+    if name in NON_RELEASE_FILES or name.startswith(("license.", "licence.", "copying.", "notice.")):
+        return False
+    return True
+
+
+def has_release_relevant_changes(paths):
+    return any(is_release_relevant_path(path) for path in paths)
+
+
+def previous_provider_release_sha(releases):
+    for release in releases:
+        if release.get("draft"):
+            continue
+        if not (release.get("tag_name") or "").startswith(PROVIDER_TAG_PREFIX):
+            continue
+        manifest = release.get("_manifest")
+        if manifest is None:
+            manifest = embedded_manifest(release.get("body") or "")
+        sha = ((manifest or {}).get("sourceCommitSha") or "").strip()
+        if sha:
+            return sha
+    return ""
 
 
 def version_key(value):

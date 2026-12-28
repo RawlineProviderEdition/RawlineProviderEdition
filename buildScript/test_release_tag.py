@@ -1,5 +1,11 @@
 import unittest
-from release_tag import provider_release_plan, release_build_number, validate_release_code
+from release_tag import (
+    has_release_relevant_changes,
+    previous_provider_release_sha,
+    provider_release_plan,
+    release_build_number,
+    validate_release_code,
+)
 
 
 class ReleaseCodeTest(unittest.TestCase):
@@ -58,6 +64,37 @@ class ReleaseCodeTest(unittest.TestCase):
         floored = provider_release_plan("1.1.7", 113, "8888888abcdef000", [], min_version_code=113004)
         self.assertEqual(floored["version_code"], 113004)
         self.assertEqual(floored["build"], 4)
+
+    def test_documentation_and_housekeeping_changes_do_not_trigger_release(self):
+        docs_only = [
+            "AGENTS.md",
+            "HANDOFF.md",
+            "docs/APK_SIGNING.md",
+            "app/src/main/README.MD",
+            ".gitignore",
+            "LICENSE",
+            ".github/pull_request_template.md",
+        ]
+        self.assertFalse(has_release_relevant_changes(docs_only))
+        self.assertFalse(has_release_relevant_changes([]))
+        for path in (
+            "app/src/main/java/App.kt",
+            "nb4a.properties",
+            ".github/workflows/release.yml",
+            ".github/actions/android-build/action.yml",
+            "buildScript/release_tag.py",
+            "snapshot.png",
+        ):
+            self.assertTrue(has_release_relevant_changes(["AGENTS.md", path]), path)
+
+    def test_previous_provider_release_sha_uses_newest_provider_manifest(self):
+        releases = [
+            {"tag_name": "rawline-1.2.6", "draft": False, "_manifest": {"sourceCommitSha": "upstream"}},
+            {"tag_name": "provider-v1.2.6-bbbbbbb", "draft": False, "_manifest": {"sourceCommitSha": "latest"}},
+            {"tag_name": "provider-v1.2.5-aaaaaaa", "draft": False, "_manifest": {"sourceCommitSha": "old"}},
+        ]
+        self.assertEqual(previous_provider_release_sha(releases), "latest")
+        self.assertEqual(previous_provider_release_sha(releases[:1]), "")
 
 
 if __name__ == "__main__":
