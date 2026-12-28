@@ -1,0 +1,26 @@
+name: Retry failed release builds
+run-name: Retry ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.id }}
+# Runs only the jobs that failed again, three attempts in all; what is published still waits for every check.
+on:
+  workflow_run:
+    workflows: [RawlineMobile CI, RawlineMobile release]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  retry:
+    if: >-
+      contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.head_branch == 'stable' || github.event.workflow_run.event == 'workflow_run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          sleep 60
+          gh run rerun "$RUN_ID" --failed
