@@ -457,25 +457,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.ownOr(lab.own(editingOutbound)) { if(csqttOwn)
             lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
             if(accountType in TEAMS_TYPES) lab.defaultSource(editingOutbound) else "") }
-        val addAccounts=listOf(Triple("vk",ru("Привязать аккаунт VK"),R.drawable.ic_mobile_vk),Triple("max",ru("Привязать аккаунт MAX"),R.drawable.ic_mobile_max)).associate { (provider,text,icon) ->
-            provider to Preference(requireContext()).apply { key="bind_$provider";isPersistent=false;title=text;setIcon(icon);isVisible=false }
-        }
-        // The row chooses the source; the arrow at its right end opens the binding buttons under it.
-        val accountPick=object: Preference(requireContext()) {
-            override fun onBindViewHolder(holder: PreferenceViewHolder) {
-                super.onBindViewHolder(holder)
-                (holder.findViewById(R.id.turn_source_expand) as? android.widget.ImageView)?.apply {
-                    rotation=if(bindingOpen) -90f else 90f
-                    contentDescription=if(bindingOpen) ru("Скрыть привязку аккаунтов") else ru("Показать привязку аккаунтов")
-                    setOnClickListener {
-                        bindingOpen=!bindingOpen
-                        animate().rotation(if(bindingOpen) -90f else 90f).setDuration(180).start()
-                        contentDescription=if(bindingOpen) ru("Скрыть привязку аккаунтов") else ru("Показать привязку аккаунтов")
-                        addAccounts.values.forEach { it.isVisible=bindingOpen }
-                    }
-                }
-            }
-        }.apply { key="turn_source_pick";isPersistent=false;setIcon(R.drawable.ic_mobile_people);widgetLayoutResource=R.layout.turn_source_expand;isVisible=accountChoice!=null }
+        var bindAccount: (String) -> Unit = {}
+        // The row chooses the source; the arrow at its right end opens the binding rows inside the same card.
+        val accountPick=TurnSourcePreference(requireContext(),bindingOpen,{ bindingOpen=it }) { bindAccount(it) }
+            .apply { key="turn_source_pick";isVisible=accountChoice!=null }
         val mrtt=editingOutbound as? app.rawline.mobile.outbound.types.Mrtt
         /** The services this MRTT profile has the server's own account for (MDTT or pinned HTTPS). */
         val serverServices=if(mrtt?.hasServerBinding()==true) listOf("vk","max").filter { runCatching { mrtt.serverBinding(it) }.isSuccess } else emptyList()
@@ -521,7 +506,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             accountPick.title=ru("Источник TURN")
             val choice=currentAccount()
             accountPick.summary=accountOptions().firstOrNull { it.first==choice }?.second ?: ru("Аккаунт отвязан. Выберите другой в профиле")
-            addAccounts.values.forEach { it.isVisible=bindingOpen && accountPick.isVisible }
         }
         fun refreshEditors() {
             val source=DataStore.profileCacheStore.getString(cache("hash_source"))
@@ -739,7 +723,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             }
             editors[path]=preference
             preferenceScreen.addPreference(preference)
-            if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) { preferenceScreen.addPreference(accountPick);addAccounts.values.forEach(preferenceScreen::addPreference) }
+            if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) preferenceScreen.addPreference(accountPick)
         }
         fun chooseAccount(picked:String) {
             if(accountType=="mrtt") {
@@ -770,7 +754,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 }
             }
         }
-        for((provider,row) in addAccounts) row.setOnPreferenceClickListener {
+        bindAccount={ provider ->
             app.rawline.mobile.ui.AccountLogin.start(requireContext(),provider) { slot,login ->
                 // With no account of the service the default works through VK Teams, and binding does not change that.
                 val current=currentAccount()
@@ -779,7 +763,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 DataStore.profileCacheStore.putString(cache("account_guest"),(follows && !stored).toString())
                 DataStore.profileCacheStore.putString(cache("account_adding"),slot);startActivity(login)
             }
-            true
         }
         accountPick.setOnPreferenceClickListener {
             val options=accountOptions()

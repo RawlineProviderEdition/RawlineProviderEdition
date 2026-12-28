@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:minHeight="52dp" android:focusable="true">
+    <ImageView android:id="@+id/turn_source_bind_icon"
+        android:layout_width="38dp" android:layout_height="38dp"
+        android:layout_marginStart="1dp" android:layout_marginEnd="13dp"
+        android:padding="8dp" android:scaleType="centerInside"
+        android:importantForAccessibility="no" />
+    <TextView android:id="@+id/turn_source_bind_title"
+        android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:textSize="16sp" android:textStyle="bold" />
+</LinearLayout>

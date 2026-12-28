@@ -100,7 +100,9 @@ object MobileSettingsStyle {
             val warning=preference?.key == "updateCurrentVersion" || preference?.key == "sharingInstructions" || preference?.key == "vkRelayAutoWarning" || preference?.key == "providerJsonWarning" || preference?.key?.startsWith("providerWarning") == true
             if(category || note) {
                 view.minimumHeight=0
-                view.setPadding(view.paddingLeft,(4*density).toInt(),view.paddingRight,(2*density).toInt())
+                // A note's text starts where the headings do, not at the edge of the cards.
+                val side=if(note) (16*density).toInt() else 0
+                view.setPaddingRelative(if(note) side else view.paddingStart,(4*density).toInt(),if(note) side else view.paddingEnd,(2*density).toInt())
             } else {
                 view.minimumHeight=(56*density).toInt()
                 view.setPaddingRelative((14*density).toInt(),(8*density).toInt(),(12*density).toInt(),(8*density).toInt())
