@@ -109,7 +109,8 @@ class SwitchActivity : ThemedActivity(R.layout.layout_current_connections) {
         load?.cancel()
         val opening = load == null
         val loading = lifecycleScope.launch {
-            profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id) }
+            // The names are parsed here: the list asks for every one of them on the UI thread.
+            profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id).onEach { it.displayName() } }
             render()
         }
         load = loading

@@ -1993,13 +1993,15 @@ class MobileHomeFragment : ToolbarFragment() {
         val results=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL }
         body.addView(results,LinearLayout.LayoutParams(-1,-2))
         var profiles=emptyList<ProxyEntity>()
+        var filling: kotlinx.coroutines.Job?=null
         fun show() {
+            filling?.cancel()
             val query=field.text.toString().trim()
             val found=if(query.isEmpty()) profiles else profiles.filter { it.displayName().contains(query,true) || it.outbound.displayAddress().contains(query,true) }
             results.removeAllViews()
             if(found.isEmpty()) { results.addView(text(getString(R.string.qmobile_search_nothing),15f,muted).apply { setPadding(dp(4),dp(16),dp(4),dp(8)) }); return }
             // A few hundred rows keep the sheet quick; the query narrows the rest.
-            for(profile in found.take(SEARCH_LIMIT)) {
+            fun addResult(profile: ProxyEntity) {
                 val row=LinearLayout(requireContext()).apply {
                     orientation=LinearLayout.VERTICAL; background=tile(profile.id==DataStore.selectedProxy); isFocusable=true
                     setPadding(dp(16),dp(10),dp(16),dp(10)); minimumHeight=dp(56); gravity=Gravity.CENTER_VERTICAL; contentDescription=profile.displayName()
@@ -2016,7 +2018,17 @@ class MobileHomeFragment : ToolbarFragment() {
                 row.addView(text(profile.outbound.displayAddress(),12f,muted).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(2),0,0) })
                 results.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
             }
-            if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) })
+            val shown=found.take(SEARCH_LIMIT)
+            shown.take(FIRST_ROWS).forEach { addResult(it) }
+            fun addMore() { if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) }) }
+            if(shown.size<=FIRST_ROWS) addMore()
+            else filling=viewLifecycleOwner.lifecycleScope.launch {
+                for(batch in shown.drop(FIRST_ROWS).chunked(ROWS_PER_FRAME)) {
+                    kotlinx.coroutines.android.awaitFrame()
+                    batch.forEach { addResult(it) }
+                }
+                addMore()
+            }
         }
         field.addTextChangedListener(object: android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -2031,7 +2043,7 @@ class MobileHomeFragment : ToolbarFragment() {
         dialog.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         dialog.show()
         viewLifecycleOwner.lifecycleScope.launch {
-            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id) }
+            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id).onEach { it.displayName() } }
             show()
             field.requestFocus()
         }
