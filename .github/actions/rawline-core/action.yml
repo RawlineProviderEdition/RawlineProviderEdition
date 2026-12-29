@@ -1,33 +1,24 @@
 name: Build RawlineCore AAR
 description: >-
   Builds app/libs/RawlineCore.aar and generates app/src/main/assets/schema/sing-box.json (with the Android build tags)
-  from throneproj/Rawline at the THRONE_CORE_REF pinned in nb4a.properties. Both are cached on the resolved commit and
-  the core build script.
+  from ttrroyy/Rawline at the THRONE_CORE_REF pinned in nb4a.properties. Cache is checked before cloning Rawline so
+  warm builds do zero upstream git fetches.
 runs:
   using: composite
   steps:
-    - name: Checkout Rawline
+    - name: Resolve RawlineCore pin and target ABIs
       shell: bash
       run: |
         set -euo pipefail
         REF=$(sed -n 's/^THRONE_AAR_REF=//p' nb4a.properties | tr -d '\r[:space:]')
         if [ -z "$REF" ]; then REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]'); fi
         test -n "$REF"
-        CORE_DIR="$(dirname "$GITHUB_WORKSPACE")/Rawline"
-        rm -rf "$CORE_DIR"
-        git init -q "$CORE_DIR"
-        git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
-        git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"
-        git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
+        ABIS="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}"
         {
           echo "THRONE_CORE_REF=$REF"
-          echo "CORE_DIR=$CORE_DIR"
-          echo "CORE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)"
-          echo "CORE_SCRIPT_SHA=$(sha256sum "$CORE_DIR/script/build_android.sh" | cut -d' ' -f1)"
+          echo "CORE_TARGET_ABIS=$ABIS"
+          echo "CORE_DIR=$(dirname "$GITHUB_WORKSPACE")/Rawline"
         } >> "$GITHUB_ENV"
-    - name: Apply mobile core dependency pins
-      shell: bash
-      run: python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
     - name: RawlineCore cache
       id: cache
       uses: actions/cache/restore@v6
@@ -35,7 +26,29 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
+        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
+    - name: Checkout Rawline (cache miss only)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        rm -rf "$CORE_DIR"
+        git init -q "$CORE_DIR"
+        git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
+        git -C "$CORE_DIR" fetch -q --depth 1 origin "$THRONE_CORE_REF"
+        git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
+        echo "CORE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)" >> "$GITHUB_ENV"
+    - name: Apply mobile core dependency pins and patches
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
+        python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
+        python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
+        python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
+        python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
+        python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
     - name: Install Golang
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7
@@ -50,24 +63,6 @@ runs:
         key: go-mod-rawline-${{ runner.os }}-${{ env.CORE_SHA }}
         restore-keys: |
           go-mod-rawline-${{ runner.os }}-
-    - name: Verify shared TrustTunnel fallback and stage mobile helpers
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
-    - name: Bind authenticated local SOCKS UDP sessions to their client ports
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
-        python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
-    - name: WireGuard obfuscators, Phobos SOCKS5, IPsec and OpenConnect URL support
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
-    - name: WARP registration through the active tunnel
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
     - name: Setup Java
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/setup-java@v6
@@ -89,49 +84,50 @@ runs:
         go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
         go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
         echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-    - name: Verify Android protocol dependencies
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: ${{ env.CORE_DIR }}/core
-      run: |
-        set -euo pipefail
-        TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
-        test -n "$TAGS"
-        for ARCH in arm64 arm amd64; do
-          GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 go list -mod=readonly -deps -tags "$TAGS" ./mobile > /dev/null
-        done
-    - name: Build RawlineCore AAR
+    - name: Verify Android protocol dependencies and build RawlineCore AAR
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ env.CORE_DIR }}
       run: |
-        sed -i -e 's/ThroneCore.aar/RawlineCore.aar/g' -e 's/-javapkg=io.throneproj/-javapkg=app.rawline.core/g' -e 's/-libname=throne/-libname=rawline/g' script/build_android.sh
+        set -euo pipefail
+        IFS=',' read -r -a TARGET_ABIS <<< "$CORE_TARGET_ABIS"
+        GOMOBILE_TARGETS=""
+        GOARCH_LIST=()
+        for abi in "${TARGET_ABIS[@]}"; do
+          case "$abi" in
+            arm64-v8a) t="android/arm64"; a="arm64" ;;
+            armeabi-v7a) t="android/arm"; a="arm" ;;
+            x86_64) t="android/amd64"; a="amd64" ;;
+            *) echo "Unsupported ABI: $abi"; exit 2 ;;
+          esac
+          GOMOBILE_TARGETS="${GOMOBILE_TARGETS:+${GOMOBILE_TARGETS},}${t}"
+          GOARCH_LIST+=("$a")
+        done
+        TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' script/build_android.sh)
+        test -n "$TAGS"
+        (
+          cd core
+          for ARCH in "${GOARCH_LIST[@]}"; do
+            GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 go list -mod=readonly -deps -tags "$TAGS" ./mobile > /dev/null
+          done
+        )
+        sed -i \
+          -e 's/ThroneCore.aar/RawlineCore.aar/g' \
+          -e 's/-javapkg=io.throneproj/-javapkg=app.rawline.core/g' \
+          -e 's/-libname=throne/-libname=rawline/g' \
+          -e "s#^TARGET=\".*\"#TARGET=\"${GOMOBILE_TARGETS}\"#" \
+          script/build_android.sh
         DEST="$GITHUB_WORKSPACE/app/libs" bash script/build_android.sh
-    - name: TrustTunnel connection regression
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: ${{ env.CORE_DIR }}/core
-      run: CGO_ENABLED=0 go test -tags with_quic,with_utls,with_purego github.com/sagernet/sing-box/transport/trusttunnel ./mobile ./internal/warp -count=1
-    - name: Local SOCKS UDP source isolation regression
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: ${{ env.CORE_DIR }}/core
-      run: CGO_ENABLED=0 go test github.com/sagernet/sing/protocol/socks github.com/xtls/xray-core/proxy/socks -count=1
-    - name: Obfuscator wire compatibility
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: ${{ env.CORE_DIR }}/core
-      run: CGO_ENABLED=0 go test -tags with_purego ./internal/obfs ./internal/juicity ./internal/ssr ./internal/providergeo -count=1
-    # Same registries as the AAR: the Android TAGS of script/build_android.sh (cf. script/gen_schema.sh). with_purego and
-    # CGO_ENABLED=0 only keep cronet-go from linking its static library; option registration does not depend on them.
-    - name: Generate sing-box schema
+    - name: Core Go regression tests and sing-box schema generation
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ env.CORE_DIR }}/core
       run: |
         set -euo pipefail
+        CGO_ENABLED=0 go test -tags with_quic,with_utls,with_purego github.com/sagernet/sing-box/transport/trusttunnel ./mobile ./internal/warp -count=1
+        CGO_ENABLED=0 go test github.com/sagernet/sing/protocol/socks github.com/xtls/xray-core/proxy/socks -count=1
+        CGO_ENABLED=0 go test -tags with_purego ./internal/obfs ./internal/juicity ./internal/ssr ./internal/providergeo -count=1
         TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
-        test -n "$TAGS"
         OUT="$GITHUB_WORKSPACE/app/src/main/assets/schema/sing-box.json"
         mkdir -p "$(dirname "$OUT")"
         CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
@@ -139,6 +135,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        IFS=',' read -r -a TARGET_ABIS <<< "$CORE_TARGET_ABIS"
         test -s app/libs/RawlineCore.aar
         unzip -l app/libs/RawlineCore.aar > "$RUNNER_TEMP/rawline-core-aar.txt"
         unzip -p app/libs/RawlineCore.aar classes.jar > "$RUNNER_TEMP/rawline-core-classes.jar"
@@ -150,8 +147,7 @@ runs:
         grep -q 'resolveDomains(' "$RUNNER_TEMP/rawline-core-api.txt"
         grep -q 'validateGeoFile(' "$RUNNER_TEMP/rawline-core-api.txt"
         grep -q 'go/Seq.class' "$RUNNER_TEMP/rawline-core-classes.txt"
-        # the APK splits (buildSrc Helpers.kt) must match the core targets
-        for abi in arm64-v8a armeabi-v7a x86_64; do
+        for abi in "${TARGET_ABIS[@]}"; do
           grep -q "jni/$abi/librawline.so" "$RUNNER_TEMP/rawline-core-aar.txt" \
             || { echo "::error::RawlineCore.aar has no jni/$abi/librawline.so"; exit 1; }
         done
@@ -163,4 +159,4 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-${{ env.THRONE_CORE_REF }}-${{ env.CORE_SHA }}-${{ env.CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
+        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}

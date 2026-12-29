@@ -18,7 +18,29 @@ import subprocess
 import sys
 from pathlib import Path
 
-ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"]
+DEFAULT_ABIS = ["arm64-v8a", "armeabi-v7a"]
+
+
+def configured_abis():
+    raw = os.environ.get("RAWLINE_ABIS", "").strip()
+    if not raw:
+        return list(DEFAULT_ABIS)
+    abis = [abi.strip() for abi in raw.split(",") if abi.strip()]
+    if not abis:
+        fail("RAWLINE_ABIS is empty")
+    return abis
+
+
+def include_universal():
+    return os.environ.get("RAWLINE_UNIVERSAL_APK", "false").strip().lower() in ("1", "true", "yes")
+
+
+def expected_targets():
+    abis = configured_abis()
+    return abis + (["universal"] if include_universal() and len(abis) > 1 else [])
+
+
+ABIS = configured_abis()
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_START = "<!-- rawline-update\n"
 MANIFEST_END = "\n-->"
@@ -153,13 +175,15 @@ def main():
     for element in metadata["elements"]:
         abi = next((f["value"] for f in element.get("filters", []) if f["filterType"] == "ABI"), None)
         by_abi[abi or "universal"] = element
-    if sorted(by_abi) != sorted(ABIS + ["universal"]):
-        fail(f"expected APKs for {ABIS + ['universal']}, output-metadata.json lists {sorted(by_abi)}")
+    abis = configured_abis()
+    targets = expected_targets()
+    if sorted(by_abi) != sorted(targets):
+        fail(f"expected APKs for {targets}, output-metadata.json lists {sorted(by_abi)}")
 
     dist.mkdir(parents=True, exist_ok=True)
     manifest = None
     assets = {}
-    for abi in ABIS + ["universal"]:
+    for abi in targets:
         element = by_abi[abi]
         apk = apk_dir / element["outputFile"]
         if apk.name.endswith("-unsigned.apk"):
@@ -177,7 +201,7 @@ def main():
             fail(f"{apk.name}: version {info['versionName']} ({info['versionCode']}) differs from output-metadata.json")
         if info["packageName"] != metadata["applicationId"]:
             fail(f"{apk.name}: package {info['packageName']} differs from {metadata['applicationId']}")
-        expected_abis = ABIS if abi == "universal" else [abi]
+        expected_abis = abis if abi == "universal" else [abi]
         if sorted(info["abis"]) != sorted(expected_abis):
             fail(f"{apk.name}: native code {info['abis']}, expected {expected_abis}")
         if ("-pre." in info["versionName"]) != (channel == "preview"):

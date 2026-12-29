@@ -1,8 +1,8 @@
 name: Android build
 description: >-
-  Shared build steps of ci.yml, preview.yml and release.yml: JDK 17, RawlineCore AAR + sing-box schema, routeprofiles
-  snapshot, sing-box dashboard, Gradle, then ./gradlew <tasks>. With sign=true, release builds are signed with the
-  SIGNING_* secrets from the job environment; the build fails without them.
+  Shared build steps for manual GitHub Actions fallback builds: JDK 17, cached RawlineCore AAR + sing-box schema,
+  cached staged native transports & carriers (Go installed only on cache miss), routeprofiles, sing-box dashboard,
+  Gradle build cache, and a single ./gradlew invocation.
 inputs:
   tasks:
     description: Gradle tasks to run
@@ -22,9 +22,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Verify and stage native transports
-      shell: bash
-      run: python3 scripts/stage_native_transports.py
     - name: Setup Java
       uses: actions/setup-java@v6
       with:
@@ -32,74 +29,67 @@ runs:
         java-version: '17'
     - name: RawlineCore AAR and schema
       uses: ./.github/actions/rawline-core
-    - name: Install Go for native transports
+    - name: Resolve carrier pin refs
+      shell: bash
+      run: |
+        set -euo pipefail
+        QWDTT_REF=$(sed -n 's/^THRONE_QWDTT_REF=//p' nb4a.properties | tr -d '\r[:space:]')
+        echo "CARRIER_QWDTT_REF=${QWDTT_REF}" >> "$GITHUB_ENV"
+    - name: Cache all staged native transports and carriers
+      id: carriers-cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          deployment/carriers
+          app/src/main/assets/carrier-licenses
+        key: staged-carriers-v2-${{ env.RAWLINE_ABIS || 'arm64-v8a,armeabi-v7a' }}-${{ env.CARRIER_QWDTT_REF }}-${{ hashFiles('native-transports.lock.json', 'scripts/stage_native_transports.py', 'scripts/build_qwdtt145.sh', 'scripts/build_freeturn.sh', 'scripts/build_olcrtc.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_android_qwdtt.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/qwdtt/*.go', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
+    - name: Install Go for native transports (cache miss only)
+      if: steps.carriers-cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7
       with:
         go-version: '1.27.4'
         cache: false
-    - name: Cache Rawline qWDTT clients with VK Teams
-      id: qwdtt-cache
-      uses: actions/cache@v6
-      with:
-        path: deployment/qwdtt145
-        key: qwdtt145-${{ hashFiles('nb4a.properties', 'scripts/build_qwdtt145.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'scripts/prepare_android_qwdtt.py', 'carriers/qwdtt/*.go') }}
-    - name: Build Rawline qWDTT clients with VK Teams from pinned source
-      if: steps.qwdtt-cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: bash scripts/build_qwdtt145.sh
-    - name: Stage Rawline qWDTT clients with VK Teams
+    - name: Stage native transports and build qWDTT, FreeTurn, olcRTC (cache miss only)
+      if: steps.carriers-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        for ABI in arm64-v8a armeabi-v7a x86_64; do
+        set -euo pipefail
+        ABIS_CSV="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}"
+        IFS=',' read -r -a TARGET_ABIS <<< "$ABIS_CSV"
+        export RAWLINE_ABIS="$ABIS_CSV"
+        python3 scripts/stage_native_transports.py
+        NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
+        if [ ! -d "$NDK_DIR" ]; then
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' > /dev/null || test -d "$NDK_DIR"
+        fi
+        export ANDROID_NDK_HOME="$NDK_DIR"
+        bash scripts/build_qwdtt145.sh "${TARGET_ABIS[@]}" &
+        PID_QWDTT=$!
+        bash scripts/build_olcrtc.sh "${TARGET_ABIS[@]}" &
+        PID_OLC=$!
+        FT_PIDS=()
+        for ABI in "${TARGET_ABIS[@]}"; do
+          bash scripts/build_freeturn.sh "$ABI" &
+          FT_PIDS+=($!)
+        done
+        wait "$PID_QWDTT"
+        wait "$PID_OLC"
+        for pid in "${FT_PIDS[@]}"; do
+          wait "$pid"
+        done
+        rm -f rawline-freeturn-*.tar.gz
+        for ABI in "${TARGET_ABIS[@]}"; do
           test -s "deployment/qwdtt145/$ABI/libqwdtt.so"
           cp "deployment/qwdtt145/$ABI/libqwdtt.so" "deployment/carriers/$ABI/libqwdtt.so"
           cp "deployment/qwdtt145/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt"
-        done
-    - name: Cache FreeTurn clients
-      id: freeturn-cache
-      uses: actions/cache@v6
-      with:
-        path: deployment/freeturn
-        key: freeturn-ndk28-${{ hashFiles('scripts/build_freeturn.sh', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py') }}
-    - name: Build FreeTurn clients from pinned source
-      if: steps.freeturn-cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
-        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-        for ABI in arm64-v8a armeabi-v7a x86_64; do bash scripts/build_freeturn.sh "$ABI"; done
-    - name: Stage FreeTurn clients
-      shell: bash
-      run: |
-        for ABI in arm64-v8a armeabi-v7a x86_64; do
-          source="deployment/freeturn/$ABI"
-          (cd "$source"; sha256sum -c SHA256SUMS)
-          cp "$source/libfreeturn.so" "deployment/carriers/$ABI/"
-          cp "$source/FreeTurn-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
-          cp "$source/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt"
-        done
-    - name: Cache olcRTC clients
-      id: olcrtc-cache
-      uses: actions/cache@v6
-      with:
-        path: deployment/olcrtc
-        key: olcrtc-ndk28-${{ hashFiles('scripts/build_olcrtc.sh', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
-    - name: Build olcRTC clients from pinned source
-      if: steps.olcrtc-cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
-        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-        bash scripts/build_olcrtc.sh
-    - name: Stage olcRTC clients
-      shell: bash
-      run: |
-        for ABI in arm64-v8a armeabi-v7a x86_64; do
-          source="deployment/olcrtc/$ABI"
-          (cd "$source"; sha256sum -c SHA256SUMS)
-          cp "$source/libolcrtc.so" "deployment/carriers/$ABI/"
-          cp "$source/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
-          cp "$source/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
+          (cd "deployment/freeturn/$ABI"; sha256sum -c SHA256SUMS)
+          cp "deployment/freeturn/$ABI/libfreeturn.so" "deployment/carriers/$ABI/"
+          cp "deployment/freeturn/$ABI/FreeTurn-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+          cp "deployment/freeturn/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt"
+          (cd "deployment/olcrtc/$ABI"; sha256sum -c SHA256SUMS)
+          cp "deployment/olcrtc/$ABI/libolcrtc.so" "deployment/carriers/$ABI/"
+          cp "deployment/olcrtc/$ABI/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+          cp "deployment/olcrtc/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
         done
     - name: Fetch routeprofiles snapshot
       uses: ./.github/actions/routeprofiles
@@ -148,7 +138,9 @@ runs:
           unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
                 SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
         fi
-        # Room variants export the same schema file; never run their KSP workers together.
-        for task in ${{ inputs.tasks }}; do
-          ./gradlew --stacktrace "$task"
-        done
+        # Single Gradle invocation with build cache enabled (tasks target one flavor/variant at a time).
+        # shellcheck disable=SC2086
+        ./gradlew --stacktrace --build-cache --parallel --no-daemon \
+          -PrawlineAbis="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}" \
+          -PrawlineUniversalApk="${RAWLINE_UNIVERSAL_APK:-false}" \
+          ${{ inputs.tasks }}

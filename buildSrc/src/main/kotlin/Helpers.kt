@@ -56,6 +56,7 @@ fun Project.buildCommitHash(): String {
         ?: System.getenv("TARGET_SHA")?.trim()?.takeIf { it.isNotEmpty() }
         ?: System.getenv("SOURCE_COMMIT_SHA")?.trim()?.takeIf { it.isNotEmpty() }
         ?: System.getenv("GITHUB_SHA")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("CIRCLE_SHA1")?.trim()?.takeIf { it.isNotEmpty() }
         ?: runCatching {
             val proc = ProcessBuilder("git", "rev-parse", "--short=7", "HEAD")
                 .directory(rootProject.projectDir)
@@ -207,17 +208,20 @@ fun Project.setupApp() {
             }
         }
 
-        // RawlineCore is built for android/arm64, android/arm and android/amd64 only.
-        // -PrawlineAbis=arm64-v8a builds just that split and skips the universal APK.
-        val abis = (findProperty("rawlineAbis") as String?)
+        // Default to real Android device ABIs (armeabi-v7a, arm64-v8a) without a universal APK.
+        // Override with -PrawlineAbis=... (or RAWLINE_ABIS) and -PrawlineUniversalApk=true (or RAWLINE_UNIVERSAL_APK).
+        val abis = buildOption("rawlineAbis", "RAWLINE_ABIS")
             ?.split(',')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
-            ?: listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf("armeabi-v7a", "arm64-v8a")
+        val universalApk = buildOption("rawlineUniversalApk", "RAWLINE_UNIVERSAL_APK")
+            ?.lowercase() in setOf("1", "true", "yes")
         splits.abi {
             reset()
             isEnable = true
-            isUniversalApk = abis.size > 1
+            isUniversalApk = universalApk && abis.size > 1
             abis.forEach { include(it) }
         }
 

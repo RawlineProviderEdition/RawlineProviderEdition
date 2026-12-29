@@ -1,7 +1,9 @@
 """Install the pinned native binaries; Actions retention does not affect builds."""
+import concurrent.futures
 import hashlib
 import io
 import json
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -9,6 +11,12 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+TARGET_ABIS = {
+    abi.strip()
+    for abi in os.environ.get('RAWLINE_ABIS', 'arm64-v8a,armeabi-v7a').split(',')
+    if abi.strip()
+}
 
 # Verified signed provider-v1.2.6-ceae008 per-ABI APKs built from the exact pinned lockfile below.
 # Used only when upstream's v1.0.0 transport release returns HTTP 404 and the lockfile is unchanged.
@@ -138,7 +146,12 @@ def _stage_from_verified_provider_apks():
         'DNS-SOURCES.txt': _sources_by_abi(dns),
     }
 
-    for abi, (url, expected_sha256) in VERIFIED_FALLBACK_APKS.items():
+    selected_fallbacks = [
+        (abi, info) for abi, info in VERIFIED_FALLBACK_APKS.items() if abi in TARGET_ABIS
+    ]
+    assert selected_fallbacks, f'No verified fallback APKs match TARGET_ABIS={sorted(TARGET_ABIS)}'
+
+    def _stage_one_fallback(abi, url, expected_sha256):
         print(f'Upstream v1.0.0 returned 404; staging verified {abi} transports from signed Provider release...')
         with tempfile.NamedTemporaryFile(suffix='.apk') as tmp:
             req = urllib.request.Request(url, headers={'User-Agent': 'RawlineProviderBuild/1.0'})
@@ -181,6 +194,11 @@ def _stage_from_verified_provider_apks():
             assert found_lics == EXPECTED_LICENSE_FILES, f'Missing carrier licenses for {abi}: {EXPECTED_LICENSE_FILES - found_lics}'
             print(f'Verified mirrored native transports from signed APK: {abi}')
 
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(selected_fallbacks)) as pool:
+        futures = [pool.submit(_stage_one_fallback, abi, url, sha) for abi, (url, sha) in selected_fallbacks]
+        for future in futures:
+            future.result()
+
 
 if _upstream_archive_missing(lock['archives'][0]['url']):
     _stage_from_verified_provider_apks()
@@ -188,6 +206,8 @@ if _upstream_archive_missing(lock['archives'][0]['url']):
 
 # OpenFlux comes from the engines archive. olcRTC is built separately in the Android build action.
 for item in lock['archives']:
+    if item['abi'] not in TARGET_ABIS:
+        continue
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
     assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'Native archive checksum mismatch'
@@ -226,6 +246,8 @@ if secure:
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild secure SOCKS clients after changing ' + name
     assert {item['abi'] for item in secure['archives']} == {item['abi'] for item in lock['archives']}
     for item in secure['archives']:
+        if item['abi'] not in TARGET_ABIS:
+            continue
         with urllib.request.urlopen(item['url'], timeout=60) as response:
             archive = response.read()
         assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'Secure SOCKS archive checksum mismatch'
@@ -258,6 +280,8 @@ if compat:
     assert compat['inputs'] == input_hashes(root), 'Rebuild CSQTT compatibility after changing its inputs'
     assert {item['abi'] for item in compat['archives']} == {item['abi'] for item in lock['archives']}
     for item in compat['archives']:
+        if item['abi'] not in TARGET_ABIS:
+            continue
         with urllib.request.urlopen(item['url'], timeout=60) as response:
             archive = response.read()
         assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'CSQTT compatibility archive checksum mismatch'
@@ -281,6 +305,8 @@ for name, expected in sstp['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild SSTP after changing ' + name
 assert {item['abi'] for item in sstp['archives']} == {item['abi'] for item in lock['archives']}
 for item in sstp['archives']:
+    if item['abi'] not in TARGET_ABIS:
+        continue
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
     assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'SSTP archive checksum mismatch'
@@ -311,6 +337,8 @@ for name, expected in mrtt['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild MRTT after changing ' + name
 assert {item['abi'] for item in mrtt['archives']} == {item['abi'] for item in lock['archives']}
 for item in mrtt['archives']:
+    if item['abi'] not in TARGET_ABIS:
+        continue
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
     assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'MRTT archive checksum mismatch'
@@ -339,6 +367,8 @@ for name, expected in csqttr['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() == expected, name
 assert sorted(item['abi'] for item in csqttr['archives']) == sorted(item['abi'] for item in lock['archives'])
 for item in csqttr['archives']:
+    if item['abi'] not in TARGET_ABIS:
+        continue
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
     assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'CSQTTR archive checksum mismatch'
@@ -368,6 +398,8 @@ if True:
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild AIVPN after changing ' + name
     assert {item['abi'] for item in aivpn['archives']} == {item['abi'] for item in lock['archives']}
     for item in aivpn['archives']:
+        if item['abi'] not in TARGET_ABIS:
+            continue
         with urllib.request.urlopen(item['url'], timeout=60) as response:
             archive = response.read()
         assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'AIVPN archive checksum mismatch'
@@ -403,6 +435,8 @@ for name, expected in dns['inputs'].items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, 'Rebuild the DNS engines after changing ' + name
 assert {item['abi'] for item in dns['archives']} == {item['abi'] for item in lock['archives']}
 for item in dns['archives']:
+    if item['abi'] not in TARGET_ABIS:
+        continue
     with urllib.request.urlopen(item['url'], timeout=60) as response:
         archive = response.read()
     assert hashlib.sha256(archive).hexdigest() == item['sha256'], 'DNS engine archive checksum mismatch'

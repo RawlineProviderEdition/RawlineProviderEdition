@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from release_assets import ABIS, release_notes, sha256
+from release_assets import expected_targets, release_notes, sha256
 
 
 def gh(*args, check=True):
@@ -15,7 +15,7 @@ def gh(*args, check=True):
 def validate_assets(dist, manifest):
     if manifest["packageName"] != "app.rawline.mobile" or manifest["channel"] != "stable":
         raise ValueError("Unexpected release package or channel")
-    if set(manifest["assets"]) != set(ABIS + ["universal"]):
+    if set(manifest["assets"]) != set(expected_targets()):
         raise ValueError("Missing APK architecture")
     names = {entry["name"] for entry in manifest["assets"].values()}
     if names != {p.name for p in dist.glob("*.apk")}:
@@ -58,7 +58,7 @@ def format_provider_notes(base_notes, manifest, tag):
     lines.append(f"- **Signing Certificate SHA-256**: `{manifest['signerSha256']}`")
     lines.append("")
     lines.append("### Verified Per-ABI APKs (`SHA-256`)")
-    for abi in ABIS + ["universal"]:
+    for abi in expected_targets():
         entry = manifest["assets"][abi]
         lines.append(f"- `{abi}`: `{entry['name']}` (`{entry['sha256']}`)")
     return "\n".join(lines) + "\n"

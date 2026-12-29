@@ -128,7 +128,8 @@ if __name__ == "__main__":
         if plan["already_released"] and os.environ.get("PUBLISH") == "true":
             raise SystemExit(f"Commit {commit_sha[:10]} is already published as {plan['tag']}; refusing duplicate release")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            output.write(f"tag={plan['tag']}\nname={plan['name']}\nbuild={plan['build']}\nversion_code={plan['version_code']}\n")
+            already = "true" if plan["already_released"] else "false"
+            output.write(f"tag={plan['tag']}\nname={plan['name']}\nbuild={plan['build']}\nversion_code={plan['version_code']}\nalready_released={already}\n")
     else:
         key = version_key(version)
         build = release_build_number(version)

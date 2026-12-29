@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from release_assets import ABIS, embedded_manifest, release_notes, sha256
+import os
+from release_assets import ABIS, embedded_manifest, release_notes, sha256, expected_targets
 from release_assets import core_ref
 from publish_release import publish, validate_assets, validate_bridge
 
@@ -23,7 +24,7 @@ class ReleaseMetadataTest(unittest.TestCase):
 
     def manifest(self, directory):
         assets = {}
-        for abi in ABIS + ["universal"]:
+        for abi in expected_targets():
             apk = directory / ("RawlineMobile-2.4.2-" + abi + ".apk")
             apk.write_bytes(("signed APK " + abi).encode())
             assets[abi] = dict(name=apk.name, size=apk.stat().st_size, sha256=sha256(apk))
@@ -121,6 +122,16 @@ class ReleaseMetadataTest(unittest.TestCase):
             self.assertIn("deadbeef12345678", notes)
             self.assertIn("arm64-v8a", notes)
             self.assertIn("original-key", notes)
+
+
+
+    def test_default_targets_are_arm64_and_armv7_with_optional_universal(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RAWLINE_ABIS", None)
+            os.environ.pop("RAWLINE_UNIVERSAL_APK", None)
+            self.assertEqual(expected_targets(), ["arm64-v8a", "armeabi-v7a"])
+        with patch.dict(os.environ, {"RAWLINE_ABIS": "arm64-v8a,armeabi-v7a", "RAWLINE_UNIVERSAL_APK": "true"}):
+            self.assertEqual(expected_targets(), ["arm64-v8a", "armeabi-v7a", "universal"])
 
 
 if __name__ == "__main__":

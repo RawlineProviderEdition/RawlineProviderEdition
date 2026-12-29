@@ -1,0 +1,604 @@
+version: 2.1
+
+executors:
+  linux-go:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+  linux-android:
+    docker:
+      - image: cimg/android:2026.12.1
+    resource_class: xlarge
+    environment:
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      JDK_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      JRE_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      RUNNER_TEMP: /tmp
+      RAWLINE_ABIS: arm64-v8a,armeabi-v7a
+      RAWLINE_UNIVERSAL_APK: "false"
+      RAWLINE_APK_PREFIX: RawlineProvider
+      RELEASE_NAMESPACE: provider
+      GITHUB_REPOSITORY: RawlineProviderEdition/RawlineProviderEdition
+      GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false -Dkotlin.daemon.jvm.options=-Xmx4g"
+  linux-release:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+
+commands:
+  checkout-public:
+    parameters:
+      depth:
+        type: string
+        default: "1"
+    steps:
+      - run:
+          name: Checkout repository over HTTPS
+          command: |
+            set -euo pipefail
+            export GIT_TERMINAL_PROMPT=0
+            REPO_URL=""
+            if [ -n "${CIRCLE_REPOSITORY_URL:-}" ]; then
+              CANDIDATE="$(printf '%s' "${CIRCLE_REPOSITORY_URL}" | sed -E 's#^git@github\.com:#https://github.com/#')"
+              case "${CANDIDATE}" in
+                https://github.com/*/*) REPO_URL="${CANDIDATE}" ;;
+              esac
+            fi
+            REPO_URL="${REPO_URL:-https://github.com/RawlineProviderEdition/RawlineProviderEdition.git}"
+            SHA="${CIRCLE_SHA1:-<< pipeline.git.revision >>}"
+            git init -q .
+            git remote add origin "${REPO_URL}"
+            git fetch -q --depth << parameters.depth >> origin "${SHA}"
+            git checkout -q --detach FETCH_HEAD
+            IS_STABLE="false"
+            if [ "${CIRCLE_BRANCH:-}" = "stable" ] && [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
+              IS_STABLE="true"
+            fi
+            {
+              echo "export TARGET_SHA='${SHA}'"
+              echo "export IS_STABLE='${IS_STABLE}'"
+              echo "export PATH=\"\$JAVA_HOME/bin:\$PATH\""
+            } >> "$BASH_ENV"
+            git rev-parse --short=7 HEAD
+
+jobs:
+  sstp-tests:
+    executor: linux-go
+    steps:
+      - checkout-public:
+          depth: "1"
+      - restore_cache:
+          keys:
+            - go-sdk-1.27.2-linux-amd64-v1
+      - restore_cache:
+          keys:
+            - go-mod-sstp-{{ checksum "carriers/sstp/go.sum" }}
+            - go-mod-sstp-
+      - run:
+          name: Ensure Go 1.27.2
+          command: |
+            set -euo pipefail
+            if [ ! -x "$HOME/go-sdk/1.27.2/bin/go" ]; then
+              mkdir -p "$HOME/go-sdk/1.27.2"
+              curl -fsSL --retry 3 "https://go.dev/dl/go1.27.2.linux-amd64.tar.gz" \
+                | tar -C "$HOME/go-sdk/1.27.2" --strip-components=1 -xzf -
+            fi
+            echo 'export PATH="$HOME/go-sdk/1.27.2/bin:$HOME/go/bin:$PATH"' >> "$BASH_ENV"
+            "$HOME/go-sdk/1.27.2/bin/go" version
+      - save_cache:
+          key: go-sdk-1.27.2-linux-amd64-v1
+          paths:
+            - ~/go-sdk/1.27.2
+      - run:
+          name: Test and vet SSTP with race detector
+          command: |
+            set -euo pipefail
+            cd carriers/sstp
+            go test -race -count=1 ./...
+            go vet ./...
+      - save_cache:
+          key: go-mod-sstp-{{ checksum "carriers/sstp/go.sum" }}
+          paths:
+            - ~/go/pkg/mod
+
+  build-and-test:
+    executor: linux-android
+    steps:
+      - checkout-public:
+          depth: "50"
+      - run:
+          name: Preflight checks, release plan, and Python regression tests
+          command: |
+            set -euo pipefail
+            if [ "$IS_STABLE" = "true" ]; then
+              KS_B64="${ANDROID_KEYSTORE_BASE64:-${SIGNING_KEYSTORE_B64:-}}"
+              KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
+              KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
+              if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
+                echo "ERROR: Missing persistent APK signing environment variables on CircleCI."
+                echo "Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD in CircleCI Project Settings -> Environment Variables."
+                exit 1
+              fi
+              if [ -z "${GH_TOKEN:-}" ]; then
+                echo "ERROR: Missing GH_TOKEN environment variable on CircleCI for uploading GitHub Releases."
+                echo "Configure GH_TOKEN (GitHub PAT with contents:write / repo scope) in CircleCI Project Settings -> Environment Variables."
+                exit 1
+              fi
+              python3 -c "import json; assert 'csqtt_compat' in json.load(open('native-transports.lock.json')), 'Build and pin CSQTT compatibility before releasing'"
+              rm -f /tmp/release-version.out
+              PUBLISH=false GITHUB_OUTPUT=/tmp/release-version.out python3 buildScript/release_tag.py
+              while IFS='=' read -r k v; do
+                case "$k" in
+                  tag) echo "export RELEASE_TAG='${v}'" >> "$BASH_ENV" ;;
+                  name) echo "export RELEASE_NAME='${v}'" >> "$BASH_ENV" ;;
+                  build) echo "export RAWLINE_BUILD='${v}'" >> "$BASH_ENV" ;;
+                  version_code) echo "export RELEASE_VERSION_CODE='${v}'" >> "$BASH_ENV" ;;
+                  already_released) echo "export ALREADY_RELEASED='${v}'" >> "$BASH_ENV" ;;
+                esac
+              done < /tmp/release-version.out
+              cat /tmp/release-version.out
+            else
+              {
+                echo "export RAWLINE_BUILD='0'"
+                echo "export ALREADY_RELEASED='false'"
+              } >> "$BASH_ENV"
+            fi
+            python3 buildScript/test_release_tag.py
+            python3 buildScript/test_release_metadata.py
+            python3 scripts/test_csqtt_compat_archive.py
+            python3 scripts/test_log_redactor_icu.py
+            python3 scripts/check_settings_keys.py
+      - run:
+          name: Compute deterministic cache keys
+          command: |
+            set -euo pipefail
+            {
+              grep -E '^(THRONE_AAR_REF|THRONE_CORE_REF)=' nb4a.properties || true
+              printf 'RAWLINE_ABIS=%s\n' "$RAWLINE_ABIS"
+              find core-dependencies.json scripts/prepare_mobile_core.py scripts/patch_*.py core-patches -type f 2>/dev/null \
+                | sort | xargs sha256sum
+            } > /tmp/core-key.txt
+            {
+              grep -E '^(THRONE_CORE_REF|THRONE_QWDTT_REF)=' nb4a.properties || true
+              printf 'RAWLINE_ABIS=%s\n' "$RAWLINE_ABIS"
+              find native-transports.lock.json \
+                scripts/stage_native_transports.py \
+                scripts/build_qwdtt145.sh \
+                scripts/build_freeturn.sh \
+                scripts/build_olcrtc.sh \
+                scripts/prepare_qwdtt145.py \
+                scripts/prepare_android_qwdtt.py \
+                scripts/prepare_csqtt_compat_bridge.py \
+                core-patches/carrier-socks/qwdtt \
+                carriers/qwdtt \
+                carriers/freeturn \
+                carriers/olcrtc \
+                -type f 2>/dev/null | sort | xargs sha256sum
+            } > /tmp/carriers-key.txt
+            {
+              find build.gradle.kts app/build.gradle.kts settings.gradle.kts repositories.gradle.kts \
+                gradle.properties gradle/wrapper/gradle-wrapper.properties buildSrc -type f 2>/dev/null \
+                | sort | xargs sha256sum
+            } > /tmp/gradle-deps-key.txt
+      - restore_cache:
+          name: Restore RawlineCore AAR & schema cache
+          keys:
+            - rawline-core-v2-{{ checksum "/tmp/core-key.txt" }}
+      - restore_cache:
+          name: Restore staged native carriers cache
+          keys:
+            - staged-carriers-v2-{{ checksum "/tmp/carriers-key.txt" }}
+      - restore_cache:
+          name: Restore Android Build Tools 35.0.1 cache
+          keys:
+            - android-build-tools-35.0.1-v1
+      - restore_cache:
+          name: Restore Gradle dependencies & transforms cache
+          keys:
+            - gradle-deps-v2-{{ checksum "/tmp/gradle-deps-key.txt" }}
+            - gradle-deps-v2-
+      - restore_cache:
+          name: Restore Gradle build cache
+          keys:
+            - gradle-build-cache-v2-{{ .Branch }}-{{ .Revision }}
+            - gradle-build-cache-v2-{{ .Branch }}-
+            - gradle-build-cache-v2-
+      - run:
+          name: Fetch routeprofiles + sing-box dashboard + ensure build-tools 35.0.1 (parallel)
+          command: |
+            set -euo pipefail
+            (
+              DEST=app/src/main/assets/routeprofiles
+              rm -rf "$DEST"
+              mkdir -p "$DEST/profile"
+              curl -fsSL --retry 3 -o "$DEST/srslist.h" \
+                https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
+              test -s "$DEST/srslist.h"
+              curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile \
+                | tar -xz --strip-components=1 -C "$DEST/profile"
+            ) &
+            PID_RP=$!
+
+            (
+              DEST=app/src/main/assets/sb-dashboard
+              rm -rf "$DEST"
+              mkdir -p "$DEST"
+              curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages \
+                | tar -xz --strip-components=1 -C "$DEST"
+              find "$DEST" -type f -name '.*' -delete
+              if [ -n "$(find "$DEST" -type d -name '_*')" ]; then
+                echo "ERROR: sing-box dashboard has directories starting with _"
+                exit 1
+              fi
+              test -s "$DEST/index.html"
+              python3 buildScript/dashboard_css.py "$DEST"
+            ) &
+            PID_DASH=$!
+
+            (
+              if [ ! -d "$ANDROID_HOME/build-tools/35.0.1" ]; then
+                yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.1" > /dev/null || test -d "$ANDROID_HOME/build-tools/35.0.1"
+              fi
+            ) &
+            PID_BT=$!
+
+            wait "$PID_RP"
+            wait "$PID_DASH"
+            wait "$PID_BT"
+            echo "Prepared routeprofiles, sing-box dashboard, and build-tools 35.0.1"
+      - run:
+          name: Ensure RawlineCore AAR and sing-box schema (zero-fetch on cache hit)
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            IFS=',' read -r -a TARGET_ABIS <<< "$RAWLINE_ABIS"
+
+            REPO_ROOT="$PWD"
+            if [ ! -s app/libs/RawlineCore.aar ] || [ ! -s app/src/main/assets/schema/sing-box.json ]; then
+              echo "Cache miss: building RawlineCore.aar and sing-box.json..."
+              REF=$(sed -n 's/^THRONE_AAR_REF=//p' nb4a.properties | tr -d '\r[:space:]')
+              if [ -z "$REF" ]; then REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]'); fi
+              test -n "$REF"
+
+              CORE_DIR="/tmp/Rawline-core"
+              rm -rf "$CORE_DIR"
+              git init -q "$CORE_DIR"
+              git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
+              git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"
+              git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
+
+              python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
+              python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
+              python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
+              python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
+              python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
+              python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
+
+              if [ ! -x /tmp/go-1.27.2/bin/go ]; then
+                mkdir -p /tmp/go-1.27.2
+                curl -fsSL --retry 3 "https://go.dev/dl/go1.27.2.linux-amd64.tar.gz" \
+                  | tar -C /tmp/go-1.27.2 --strip-components=1 -xzf -
+              fi
+              export PATH="/tmp/go-1.27.2/bin:$HOME/go/bin:$PATH"
+
+              NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
+              if [ ! -d "$NDK_DIR" ]; then
+                yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || test -d "$NDK_DIR"
+              fi
+              export ANDROID_NDK_HOME="$NDK_DIR"
+
+              go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+              go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+
+              GOMOBILE_TARGETS=""
+              GOARCH_LIST=()
+              for abi in "${TARGET_ABIS[@]}"; do
+                case "$abi" in
+                  arm64-v8a) t="android/arm64"; a="arm64" ;;
+                  armeabi-v7a) t="android/arm"; a="arm" ;;
+                  x86_64) t="android/amd64"; a="amd64" ;;
+                  *) echo "Unsupported ABI: $abi"; exit 2 ;;
+                esac
+                GOMOBILE_TARGETS="${GOMOBILE_TARGETS:+${GOMOBILE_TARGETS},}${t}"
+                GOARCH_LIST+=("$a")
+              done
+
+              (
+                cd "$CORE_DIR/core"
+                TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
+                test -n "$TAGS"
+                for ARCH in "${GOARCH_LIST[@]}"; do
+                  GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 go list -mod=readonly -deps -tags "$TAGS" ./mobile > /dev/null
+                done
+              )
+
+              (
+                cd "$CORE_DIR"
+                sed -i \
+                  -e 's/ThroneCore.aar/RawlineCore.aar/g' \
+                  -e 's/-javapkg=io.throneproj/-javapkg=app.rawline.core/g' \
+                  -e 's/-libname=throne/-libname=rawline/g' \
+                  -e "s#^TARGET=\".*\"#TARGET=\"${GOMOBILE_TARGETS}\"#" \
+                  script/build_android.sh
+                DEST="$REPO_ROOT/app/libs" bash script/build_android.sh
+              )
+
+              (
+                cd "$CORE_DIR/core"
+                CGO_ENABLED=0 go test -tags with_quic,with_utls,with_purego github.com/sagernet/sing-box/transport/trusttunnel ./mobile ./internal/warp -count=1
+                CGO_ENABLED=0 go test github.com/sagernet/sing/protocol/socks github.com/xtls/xray-core/proxy/socks -count=1
+                CGO_ENABLED=0 go test -tags with_purego ./internal/obfs ./internal/juicity ./internal/ssr ./internal/providergeo -count=1
+                TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
+                OUT="$REPO_ROOT/app/src/main/assets/schema/sing-box.json"
+                mkdir -p "$(dirname "$OUT")"
+                CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
+              )
+              rm -rf "$CORE_DIR"
+            else
+              echo "Restored app/libs/RawlineCore.aar and sing-box.json from cache"
+            fi
+
+            # Always verify AAR exports, target ABIs, and schema JSON
+            test -s app/libs/RawlineCore.aar
+            unzip -l app/libs/RawlineCore.aar > /tmp/rawline-core-aar.txt
+            unzip -p app/libs/RawlineCore.aar classes.jar > /tmp/rawline-core-classes.jar
+            unzip -l /tmp/rawline-core-classes.jar > /tmp/rawline-core-classes.txt
+            grep -q 'app/rawline/core/mobile/Mobile.class' /tmp/rawline-core-classes.txt
+            grep -q 'app/rawline/core/mobile/ResolveRequest.class' /tmp/rawline-core-classes.txt
+            javap -classpath /tmp/rawline-core-classes.jar app.rawline.core.mobile.Mobile > /tmp/rawline-core-api.txt
+            grep -q 'fetchThroughProxy(' /tmp/rawline-core-api.txt
+            grep -q 'resolveDomains(' /tmp/rawline-core-api.txt
+            grep -q 'validateGeoFile(' /tmp/rawline-core-api.txt
+            grep -q 'go/Seq.class' /tmp/rawline-core-classes.txt
+            for abi in "${TARGET_ABIS[@]}"; do
+              grep -q "jni/$abi/librawline.so" /tmp/rawline-core-aar.txt \
+                || { echo "ERROR: RawlineCore.aar has no jni/$abi/librawline.so"; exit 1; }
+            done
+            python3 -c 'import json, sys; json.load(open(sys.argv[1]))' app/src/main/assets/schema/sing-box.json
+      - run:
+          name: Ensure all staged native carriers (skip downloads & builds on cache hit)
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            IFS=',' read -r -a TARGET_ABIS <<< "$RAWLINE_ABIS"
+
+            CACHE_OK=true
+            for ABI in "${TARGET_ABIS[@]}"; do
+              for f in \
+                "deployment/carriers/$ABI/libqwdtt.so" \
+                "deployment/carriers/$ABI/libfreeturn.so" \
+                "deployment/carriers/$ABI/libolcrtc.so" \
+                "deployment/carriers/$ABI/libaivpn.so" \
+                "deployment/carriers/$ABI/libsstp.so" \
+                "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt" \
+                "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt" \
+                "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"; do
+                if [ ! -s "$f" ]; then
+                  CACHE_OK=false
+                  break 2
+                fi
+              done
+            done
+
+            if [ "$CACHE_OK" = "true" ]; then
+              echo "Restored all staged native transports and carriers from cache (${RAWLINE_ABIS})"
+              exit 0
+            fi
+
+            echo "Cache miss: staging native transports and building qWDTT, FreeTurn, and olcRTC in parallel..."
+            python3 scripts/stage_native_transports.py
+
+            if [ ! -x /tmp/go-1.27.4/bin/go ]; then
+              mkdir -p /tmp/go-1.27.4
+              curl -fsSL --retry 3 "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" \
+                | tar -C /tmp/go-1.27.4 --strip-components=1 -xzf -
+            fi
+            export PATH="/tmp/go-1.27.4/bin:$HOME/go/bin:$PATH"
+
+            NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
+            if [ ! -d "$NDK_DIR" ]; then
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || test -d "$NDK_DIR"
+            fi
+            export ANDROID_NDK_HOME="$NDK_DIR"
+
+            bash scripts/build_qwdtt145.sh "${TARGET_ABIS[@]}" &
+            PID_QWDTT=$!
+
+            bash scripts/build_olcrtc.sh "${TARGET_ABIS[@]}" &
+            PID_OLC=$!
+
+            FT_PIDS=()
+            for ABI in "${TARGET_ABIS[@]}"; do
+              bash scripts/build_freeturn.sh "$ABI" &
+              FT_PIDS+=($!)
+            done
+
+            wait "$PID_QWDTT"
+            wait "$PID_OLC"
+            for pid in "${FT_PIDS[@]}"; do
+              wait "$pid"
+            done
+            rm -f rawline-freeturn-*.tar.gz
+
+            for ABI in "${TARGET_ABIS[@]}"; do
+              test -s "deployment/qwdtt145/$ABI/libqwdtt.so"
+              cp "deployment/qwdtt145/$ABI/libqwdtt.so" "deployment/carriers/$ABI/libqwdtt.so"
+              cp "deployment/qwdtt145/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt"
+
+              (cd "deployment/freeturn/$ABI"; sha256sum -c SHA256SUMS)
+              cp "deployment/freeturn/$ABI/libfreeturn.so" "deployment/carriers/$ABI/"
+              cp "deployment/freeturn/$ABI/FreeTurn-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+              cp "deployment/freeturn/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt"
+
+              (cd "deployment/olcrtc/$ABI"; sha256sum -c SHA256SUMS)
+              cp "deployment/olcrtc/$ABI/libolcrtc.so" "deployment/carriers/$ABI/"
+              cp "deployment/olcrtc/$ABI/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+              cp "deployment/olcrtc/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
+            done
+      - save_cache:
+          name: Save RawlineCore AAR & schema cache
+          key: rawline-core-v2-{{ checksum "/tmp/core-key.txt" }}
+          paths:
+            - app/libs/RawlineCore.aar
+            - app/src/main/assets/schema/sing-box.json
+      - save_cache:
+          name: Save staged native carriers cache
+          key: staged-carriers-v2-{{ checksum "/tmp/carriers-key.txt" }}
+          paths:
+            - deployment/carriers
+            - app/src/main/assets/carrier-licenses
+      - save_cache:
+          name: Save Android Build Tools 35.0.1 cache
+          key: android-build-tools-35.0.1-v1
+          paths:
+            - ~/android-sdk/build-tools/35.0.1
+      - run:
+          name: Single-pass Gradle unit tests and APK build
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            export RAWLINE_CHANNEL="stable"
+            GRADLE_ARGS=(
+              --stacktrace
+              --build-cache
+              --parallel
+              --max-workers=8
+              --no-daemon
+              -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+              -PrawlineAbis="$RAWLINE_ABIS"
+              -PrawlineUniversalApk="$RAWLINE_UNIVERSAL_APK"
+            )
+            if [ "$IS_STABLE" = "true" ]; then
+              KS_B64="${ANDROID_KEYSTORE_BASE64:-${SIGNING_KEYSTORE_B64:-}}"
+              KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
+              KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
+              KS_KEY_PASS="${ANDROID_KEY_PASSWORD:-${SIGNING_KEY_PASSWORD:-$KS_PASS}}"
+              KS="/tmp/release-signing.keystore"
+              printf '%s' "$KS_B64" | base64 --decode --ignore-garbage > "$KS"
+              UPDATE_SIGNER_SHA256=$(keytool -exportcert -keystore "$KS" -storepass "$KS_PASS" \
+                -alias "$KS_ALIAS" | sha256sum | cut -d' ' -f1)
+              rm -f "$KS"
+              if [ -n "${ANDROID_SIGNING_CERT_SHA256:-}" ]; then
+                EXPECTED_SHA=$(printf '%s' "$ANDROID_SIGNING_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+                if [ "$UPDATE_SIGNER_SHA256" != "$EXPECTED_SHA" ]; then
+                  echo "ERROR: Signing certificate SHA-256 mismatch: got $UPDATE_SIGNER_SHA256, expected $EXPECTED_SHA"
+                  exit 1
+                fi
+              fi
+              export UPDATE_SIGNER_SHA256
+              export ANDROID_KEYSTORE_BASE64="$KS_B64"
+              export ANDROID_KEYSTORE_PASSWORD="$KS_PASS"
+              export ANDROID_KEY_ALIAS="$KS_ALIAS"
+              export ANDROID_KEY_PASSWORD="$KS_KEY_PASS"
+              echo "Signing release APKs with persistent certificate SHA-256: $UPDATE_SIGNER_SHA256"
+              ./gradlew "${GRADLE_ARGS[@]}" app:testOssReleaseUnitTest app:assembleOssRelease
+            else
+              unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
+                    SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
+              ./gradlew "${GRADLE_ARGS[@]}" app:testOssDebugUnitTest app:assembleOssDebug
+            fi
+      - run:
+          name: Verify release APKs, signatures, and prepare workspace
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/release-workspace
+            if [ "$IS_STABLE" = "true" ]; then
+              python3 buildScript/check_release_ssh.py app/build/outputs/apk/oss/release
+              UPSTREAM_STABLE_SHA=$(git log --format=%H --grep='^Merge' -n 1 || true)
+              export UPSTREAM_STABLE_SHA
+              export SOURCE_COMMIT_SHA="$TARGET_SHA"
+              python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist stable
+              cp -a dist /tmp/release-workspace/dist
+              cp -a buildScript /tmp/release-workspace/buildScript
+              cp -a RELEASE_NOTES.md /tmp/release-workspace/RELEASE_NOTES.md
+              {
+                printf 'export TAG=%q\n' "$RELEASE_TAG"
+                printf 'export TARGET=%q\n' "$TARGET_SHA"
+                printf 'export RELEASE_NAME=%q\n' "$RELEASE_NAME"
+                printf 'export ALREADY_RELEASED=%q\n' "$ALREADY_RELEASED"
+                printf 'export RAWLINE_ABIS=%q\n' "$RAWLINE_ABIS"
+                printf 'export RAWLINE_UNIVERSAL_APK=%q\n' "$RAWLINE_UNIVERSAL_APK"
+              } > /tmp/release-workspace/release-meta.env
+            fi
+      - run:
+          name: Prune transient Gradle locks and stale build-cache entries
+          when: always
+          command: |
+            set -euo pipefail
+            rm -f ~/.gradle/caches/modules-2/modules-2.lock || true
+            find ~/.gradle/caches/ -name "gc.properties" -delete 2>/dev/null || true
+            find ~/.gradle/caches/ -name "*.lock" -delete 2>/dev/null || true
+            find ~/.gradle/caches/build-cache-1 -type f -mtime +7 -delete 2>/dev/null || true
+      - save_cache:
+          name: Save Gradle dependencies & transforms cache
+          key: gradle-deps-v2-{{ checksum "/tmp/gradle-deps-key.txt" }}
+          paths:
+            - ~/.gradle/wrapper
+            - ~/.gradle/caches/modules-2
+            - ~/.gradle/caches/8.10.2
+            - ~/.gradle/caches/transforms-4
+      - save_cache:
+          name: Save Gradle build cache
+          key: gradle-build-cache-v2-{{ .Branch }}-{{ .Revision }}
+          paths:
+            - ~/.gradle/caches/build-cache-1
+      - store_test_results:
+          path: app/build/test-results
+      - store_artifacts:
+          path: dist
+          destination: release-apks
+      - persist_to_workspace:
+          root: /tmp/release-workspace
+          paths:
+            - .
+
+  publish-release:
+    executor: linux-release
+    steps:
+      - attach_workspace:
+          at: /tmp/release-workspace
+      - restore_cache:
+          keys:
+            - gh-cli-2.69.0-linux-amd64-v1
+      - run:
+          name: Ensure GitHub CLI (gh)
+          command: |
+            set -euo pipefail
+            if [ ! -x "$HOME/bin/gh" ]; then
+              mkdir -p "$HOME/bin" /tmp/gh-dl
+              curl -fsSL --retry 3 "https://github.com/cli/cli/releases/download/v2.69.0/gh_2.69.0_linux_amd64.tar.gz" \
+                | tar -C /tmp/gh-dl --strip-components=1 -xzf -
+              mv /tmp/gh-dl/bin/gh "$HOME/bin/gh"
+              rm -rf /tmp/gh-dl
+            fi
+            echo 'export PATH="$HOME/bin:$PATH"' >> "$BASH_ENV"
+            "$HOME/bin/gh" --version
+      - save_cache:
+          key: gh-cli-2.69.0-linux-amd64-v1
+          paths:
+            - ~/bin/gh
+      - run:
+          name: Publish signed GitHub Release
+          command: |
+            set -euo pipefail
+            cd /tmp/release-workspace
+            source ./release-meta.env
+            if [ "${ALREADY_RELEASED:-false}" = "true" ]; then
+              echo "Commit ${TARGET:0:10} is already published as ${TAG}: skipping duplicate release."
+              exit 0
+            fi
+            export GH_REPO="RawlineProviderEdition/RawlineProviderEdition"
+            python3 buildScript/publish_release.py
+
+workflows:
+  android-ci-and-release:
+    jobs:
+      - sstp-tests
+      - build-and-test
+      - publish-release:
+          requires:
+            - sstp-tests
+            - build-and-test
+          filters:
+            branches:
+              only: stable

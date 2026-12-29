@@ -3,7 +3,8 @@ set -euo pipefail
 ROOT=$(pwd)
 REF=$(sed -n 's/^THRONE_QWDTT_REF=//p' nb4a.properties | tr -d '\r[:space:]')
 [[ "$REF" =~ ^[0-9a-f]{40}$ ]]
-SOURCE=$(mktemp -d "${RUNNER_TEMP:?}/qwdtt145.XXXXXX")
+SOURCE=$(mktemp -d "${RUNNER_TEMP:-/tmp}/qwdtt145.XXXXXX")
+trap 'rm -rf -- "$SOURCE"' EXIT
 git init -q "$SOURCE"
 git -C "$SOURCE" fetch -q --depth=1 https://github.com/ttrroyy/Rawline.git "$REF"
 git -C "$SOURCE" checkout -q --detach FETCH_HEAD
@@ -16,7 +17,14 @@ NDK="$ANDROID_HOME/ndk/28.2.13676358"
 if [ ! -d "$NDK" ]; then
   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' > /dev/null || test -d "$NDK"
 fi
-for ABI in arm64-v8a armeabi-v7a x86_64; do
+if (( $# > 0 )); then
+  ABIS=("$@")
+elif [ -n "${RAWLINE_ABIS:-}" ]; then
+  IFS=',' read -r -a ABIS <<< "$RAWLINE_ABIS"
+else
+  ABIS=(arm64-v8a armeabi-v7a)
+fi
+for ABI in "${ABIS[@]}"; do
   case "$ABI" in
     arm64-v8a) ARCH=arm64; CLANG=aarch64-linux-android ;;
     armeabi-v7a) ARCH=arm; CLANG=armv7a-linux-androideabi ;;
