@@ -222,7 +222,8 @@ def main():
         shutil.copy2(apk, dist / apk.name)
         assets[abi] = {"name": apk.name, "size": apk.stat().st_size, "sha256": sha256(apk)}
 
-    (dist / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in assets.values()), newline="\n")
+    with (dist / "SHA256SUMS").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write("".join(f"{a['sha256']}  {a['name']}\n" for a in assets.values()))
     if channel != "stable":
         print(f"channel {channel}: skipped rawline-update.json")
         return
@@ -244,7 +245,8 @@ def main():
         update["sourceCommitSha"] = source_sha
     if upstream_sha:
         update["upstreamStableSha"] = upstream_sha
-    (dist / "rawline-update.json").write_text(json.dumps(update, indent=2) + "\n", newline="\n")
+    with (dist / "rawline-update.json").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(update, indent=2) + "\n")
     print(json.dumps(update, indent=2))
 
 
