@@ -1,0 +1,27 @@
+- Repo: `RawlineProviderEdition/RawlineProviderEdition`, Android fork of `ttrroyy/RawlineMobile`; default/integration branch `stable`.
+- Stack: Kotlin/Java, AndroidX/ViewBinding/Material, Room + KSP, OkHttp, Coroutines, JDK 17, NDK `28.2.13676358`, `RawlineCore.aar` + staged native carrier `.so` files.
+- Core refs are pinned in `nb4a.properties` (`THRONE_CORE_REF`, `THRONE_AAR_REF`, `THRONE_QWDTT_REF`); do not float them.
+- Prepare local build: `python3 scripts/stage_native_transports.py`.
+- Unit tests + debug APK: `./gradlew app:testOssDebugUnitTest app:assembleOssDebug app:assembleOssDebugAndroidTest`.
+- Release build check: `./gradlew app:testOssDebugUnitTest app:assembleOssRelease`.
+- Never run Room variant KSP workers together; run one Gradle task per `./gradlew` invocation (CI loops tasks sequentially for this reason).
+- Go SSTP/core-patch tests: `go test ./...` (from `carriers/sstp`; use `go test -race -count=1 ./...`); vet with `go vet ./...`.
+- Non-negotiable: permanent `hide-url: 1` managed mode via durable `groups.provider_managed` latch; never downgrade on missing/`hide-url: 0` headers, failed refresh, edits, restores, or restarts.
+- Managed state must fail closed on corrupted ledger/options JSON; never fall back to unmanaged mode.
+- Zero managed URL/host/config leaks in UI, share/QR/copy, diagnostics, or logs.
+- Backups must exclude managed groups/profiles/policies on export and preserve/strip/remap them safely on restore via `ManagedBackupPolicy`.
+- Logs/exports must pass through `LogRedactor`; never weaken URL/domain/credential/IP redaction or `CarrierLogRedactor`.
+- Managed subscriptions require valid INCY/Happ provider routing; fail closed before tunnel start if routing is missing or invalid.
+- Provider routing is read-only in UI; never allow editing/disabling it or switching it off while a managed server is active.
+- Managed mode enforces provider per-app policy unconditionally and fails closed on invalid initial policy.
+- `ProviderGeoAssets` downloads/validates provider GeoSite/GeoIP assets over HTTPS with redirect/size/validation guards; keep last-known-good on failure.
+- `VpnAppGuard` must enforce per-app UID selection inside generated core config as well as Android VPN routing.
+- `BootstrapDohResolver` must resolve pre-tunnel bootstrap addresses via an explicit `okhttp3.Dns` object and preserve original SNI/Host headers; never bypass it with system DNS.
+- `RequestIdentity` is locked in Provider Edition: Provider Edition UA/HWID enabled, strict TLS (`allowInsecureRequests = false`), no UI override or downgrade.
+- Keep locked runtime protections (`block_quic`, `bypass_lan`, `strict_route`, loopback-only inbound, no LAN sharing/API exposure) intact in managed mode.
+- Self-updater must verify APK Signature Scheme v2/v3 and signer pin through `ApkSignatureV2Verifier`; never trust unsigned/unverified APKs.
+- Pushes to `stable` auto-trigger `.github/workflows/ci.yml`; green CI on `stable` triggers `release.yml` signed per-ABI GitHub Releases.
+- Never push unrequested commits or force-push `stable`; use `[skip ci]` in commits/messages for docs-only changes.
+- Never auto-merge upstream `ttrroyy/RawlineMobile` changes unless explicitly asked.
+- Keep Provider Edition code modular/isolated (dedicated files/helpers) so `upstream-sync.yml` syncs stay low-conflict.
+- Never commit, log, or expose secrets, keystores, signing certificates/keys, tokens, or live subscription URLs.
