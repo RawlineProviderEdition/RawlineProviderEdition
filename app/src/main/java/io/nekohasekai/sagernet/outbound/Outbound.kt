@@ -251,6 +251,7 @@ abstract class Outbound(@JvmField var type: String) {
     open fun hasMux(): Boolean = false
     open fun hasTransport(): Boolean = false
     open fun hasTls(): Boolean = false
+    open fun dropsReality(): Boolean = false
     open fun mustTls(): Boolean = false
     open fun limitedTls(): Boolean = false
     open fun hasQuic(): Boolean = false

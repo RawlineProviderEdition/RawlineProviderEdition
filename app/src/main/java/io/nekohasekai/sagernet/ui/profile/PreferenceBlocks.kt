@@ -44,6 +44,20 @@ fun PreferenceFragmentCompat.passwordSummary(vararg keys: String) {
         ProfileSettingsActivity.PasswordSummaryProvider
 }
 
+fun PreferenceFragmentCompat.passwordSummary(key: String, @androidx.annotation.StringRes empty: Int) {
+    findPreference<EditTextPreference>(key)?.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
+        if (it.text.isNullOrEmpty()) it.context.getString(empty)
+        else ProfileSettingsActivity.PasswordSummaryProvider.provideSummary(it)
+    }
+}
+
+fun writeTunnelDns(value: String) {
+    DataStore.profileCacheStore.putString("tunnel_dns", value.ifEmpty { "prefer" })
+}
+
+fun commaItems(items: List<String>): ArrayList<String> =
+    ArrayList(items.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() })
+
 fun PreferenceFragmentCompat.portInput(vararg keys: String) {
     for (key in keys) findPreference<EditTextPreference>(key)?.setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
 }
@@ -211,6 +225,10 @@ fun PreferenceFragmentCompat.presetMenuSummary(key: String, preset: String) {
 
 /** The sing-box TLS block (`tls.*`), shared by every type with `hasTls()`. */
 object TlsBlock {
+    fun setQuic(pf: PreferenceFragmentCompat, quic: Boolean, prefix: String = "tls") = with(pf) {
+        setVisible(!quic, "$prefix.reality.enabled", "$prefix.reality.public_key", "$prefix.reality.short_id", "$prefix.fragment", "$prefix.fragment_fallback_delay", "$prefix.record_fragment")
+    }
+
     fun bind(pbm: PreferenceBindingManager, prefix: String = "tls") {
         pbm.bool("$prefix.enabled")
         pbm.bool("$prefix.disable_sni")

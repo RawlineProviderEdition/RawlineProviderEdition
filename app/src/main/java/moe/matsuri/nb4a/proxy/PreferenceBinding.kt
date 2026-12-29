@@ -53,6 +53,8 @@ class PreferenceBinding(
 
     var cacheName = fieldName
     var disable = false
+    var raw = false
+    var blankZero = false
     var customRows: CustomRows<Any?>? = null
 
     fun readStringFromCache(): String {
@@ -146,7 +148,11 @@ class PreferenceBinding(
         val target = resolve(fieldName) ?: return
         val value = target.field.get(target.owner)
         when (type) {
-            Type.Text, Type.TextToInt -> DataStore.profileCacheStore.putString(cacheName, valueToText(value))
+            Type.Text -> DataStore.profileCacheStore.putString(cacheName, valueToText(value))
+            Type.TextToInt -> {
+                val text = if (blankZero && (value == 0 || value == 0L)) "" else valueToText(value)
+                DataStore.profileCacheStore.putString(cacheName, text)
+            }
             Type.Int -> when (value) {
                 is Int -> DataStore.profileCacheStore.putInt(cacheName, value)
                 is Long -> DataStore.profileCacheStore.putInt(cacheName, value.toInt())

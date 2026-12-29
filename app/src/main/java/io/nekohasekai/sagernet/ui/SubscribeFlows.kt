@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.bg.carrier.AccountTransfer
 import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.group.InlineSubscriptions
 import app.rawline.mobile.group.ProviderLinks
@@ -63,7 +64,7 @@ object SubscribeFlows {
     fun importText(activity: FragmentActivity, text: String, gid: Long = -1L) {
         val content = text.trim()
         if (content.isEmpty()) return
-        if (content.startsWith(app.rawline.mobile.bg.carrier.AccountTransfer.PREFIX)) {
+        if (content.startsWith(AccountTransfer.PREFIX)) {
             val input = android.widget.EditText(activity).apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
                 hint = ru("Пароль шифрования")
@@ -76,7 +77,7 @@ object SubscribeFlows {
                 .setPositiveButton(ru("Импортировать")) { _, _ ->
                     val pass = input.text?.toString().orEmpty()
                     runOnDefaultDispatcher {
-                        val res = runCatching { app.rawline.mobile.bg.carrier.AccountTransfer.importAccounts(content, pass) }
+                        val res = runCatching { AccountTransfer.importAccounts(content, pass) }
                         onMainDispatcher {
                             if (activity.isFinishing || activity.isDestroyed) return@onMainDispatcher
                             res.onSuccess { count -> notify(activity, ru("Импортировано аккаунтов: $count")) }
