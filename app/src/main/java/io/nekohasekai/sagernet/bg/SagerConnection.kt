@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.RemoteException
 import app.rawline.mobile.Action
 import app.rawline.mobile.Key
+import app.rawline.mobile.SagerNet
 import app.rawline.mobile.aidl.ISagerNetService
 import app.rawline.mobile.aidl.ISagerNetServiceCallback
 import app.rawline.mobile.aidl.SpeedDisplayData
