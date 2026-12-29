@@ -8,7 +8,7 @@ from unittest.mock import patch
 import os
 from release_assets import ABIS, embedded_manifest, release_notes, sha256, expected_targets
 from release_assets import core_ref
-from publish_release import publish, validate_assets, validate_bridge
+from publish_release import cleanup_draft, finalize_draft, publish, stage_draft, validate_assets, validate_bridge
 
 
 class ReleaseMetadataTest(unittest.TestCase):
@@ -95,8 +95,10 @@ class ReleaseMetadataTest(unittest.TestCase):
             with patch("publish_release.gh", side_effect=gh):
                 publish(directory, "Notes", "v2.4.2", "commit", "2.4.2")
             uploads = [c for c in calls if c[:2] == ("release", "upload")]
-            self.assertEqual([c[2] for c in uploads], ["v2.4.2", "v2.4.1", "v2.4.1"])
-            self.assertTrue(all(str(p).endswith(".apk") for p in uploads[0][3:-1]))
+            expected_apk_count = len(expected_targets())
+            self.assertEqual([c[2] for c in uploads[:expected_apk_count]], ["v2.4.2"] * expected_apk_count)
+            self.assertEqual([c[2] for c in uploads[expected_apk_count:]], ["v2.4.1"] * (expected_apk_count + 1))
+            self.assertTrue(all(str(p).endswith(".apk") for u in uploads[:-1] for p in u[3:-1]))
             self.assertEqual(Path(uploads[-1][3]).name, "rawline-update.json")
             self.assertEqual(calls[-1][:3], ("release", "edit", "v2.4.2"))
             next(iter(directory.glob("*.apk"))).write_bytes(b"tampered")
@@ -133,6 +135,59 @@ class ReleaseMetadataTest(unittest.TestCase):
         with patch.dict(os.environ, {"RAWLINE_ABIS": "arm64-v8a,armeabi-v7a", "RAWLINE_UNIVERSAL_APK": "true"}):
             self.assertEqual(expected_targets(), ["arm64-v8a", "armeabi-v7a", "universal"])
 
+
+    def test_two_phase_stage_draft_finalize_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            manifest = dict(self.manifest(directory), versionName="1.2.6", sourceCommitSha="deadbeef12345678")
+            (directory / "rawline-update.json").write_text(json.dumps(manifest), encoding="utf-8")
+            created = {}
+            calls = []
+
+            def gh(*args, **kwargs):
+                calls.append(args)
+                if args[:2] == ("release", "view"):
+                    if not created:
+                        return subprocess.CompletedProcess(args, 1, "", "release not found")
+                    return subprocess.CompletedProcess(args, 0, json.dumps(created), "")
+                if args[:2] == ("release", "create"):
+                    body = Path(args[args.index("--notes-file") + 1]).read_text(encoding="utf-8")
+                    created.update(isDraft=True, targetCommitish="deadbeef12345678", body=body, assets=[])
+                if args[:2] == ("release", "upload"):
+                    for p in args[3:]:
+                        if str(p) == "--clobber":
+                            continue
+                        fp = Path(p)
+                        created["assets"].append({"name": fp.name, "size": fp.stat().st_size})
+                if args[:2] == ("release", "edit") and "--draft=false" in args:
+                    created["isDraft"] = False
+                if args[:2] == ("release", "delete"):
+                    created.clear()
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with patch("publish_release.gh", side_effect=gh):
+                stage_draft(directory, "Notes", "provider-v1.2.6-deadbee", "deadbeef12345678", "Provider 1.2.6")
+                self.assertTrue(created["isDraft"])
+                self.assertEqual(len(created["assets"]), len(expected_targets()))
+
+                # Tampered asset size in draft must fail closed
+                created["assets"][0]["size"] += 1
+                with self.assertRaises(ValueError):
+                    finalize_draft("provider-v1.2.6-deadbee", "deadbeef12345678", "Provider 1.2.6")
+                created["assets"][0]["size"] -= 1
+
+                # Valid draft finalizes cleanly without re-uploading
+                finalize_draft("provider-v1.2.6-deadbee", "deadbeef12345678", "Provider 1.2.6")
+                self.assertFalse(created["isDraft"])
+
+                # cleanup_draft must never delete an already published release
+                cleanup_draft("provider-v1.2.6-deadbee", "deadbeef12345678")
+                self.assertTrue(bool(created))
+
+                # cleanup_draft deletes a matching draft
+                created["isDraft"] = True
+                cleanup_draft("provider-v1.2.6-deadbee", "deadbeef12345678")
+                self.assertEqual(created, {})
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,6 +74,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       name: ${{ steps.version.outputs.name }}
       already_released: ${{ steps.version.outputs.already_released }}
+      draft_staged: ${{ steps.stage-draft.outcome == 'success' && 'true' || 'false' }}
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -168,8 +169,25 @@ jobs:
           UPSTREAM_STABLE_SHA=$(git log --format=%H --grep='^Merge' -n 1 || true)
           export UPSTREAM_STABLE_SHA
           python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist stable
-      - name: Upload verified signed release bundle (zero-recompression for fast transfer)
-        if: steps.mode.outputs.is_release == 'true'
+      - name: Stage draft GitHub Release with parallel APK uploads (overlaps with Lint Vital)
+        id: stage-draft
+        if: >-
+          steps.mode.outputs.is_release == 'true' &&
+          steps.mode.outputs.publish == 'true' &&
+          steps.version.outputs.already_released != 'true'
+        env:
+          PUBLISH_MODE: stage-draft
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TARGET: ${{ github.sha }}
+          RELEASE_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          python3 buildScript/publish_release.py
+      - name: Upload verified signed release bundle (dry-run / non-publish dispatch only)
+        if: >-
+          steps.mode.outputs.is_release == 'true' &&
+          (steps.mode.outputs.publish != 'true' || steps.version.outputs.already_released == 'true')
         uses: actions/upload-artifact@v7
         with:
           name: RawlineProvider-${{ steps.version.outputs.tag }}
@@ -199,18 +217,15 @@ jobs:
     if: >-
       needs.build.outputs.is_release == 'true' &&
       needs.build.outputs.publish == 'true' &&
-      needs.build.outputs.already_released != 'true'
+      needs.build.outputs.already_released != 'true' &&
+      needs.build.outputs.draft_staged == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout release scripts and notes
+      - name: Checkout release scripts
         uses: actions/checkout@v7
-      - name: Download verified signed release bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: RawlineProvider-${{ needs.build.outputs.tag }}
-          path: dist
-      - name: Publish signed GitHub Release
+      - name: Finalize and publish verified draft GitHub Release
         env:
+          PUBLISH_MODE: finalize
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
@@ -218,5 +233,26 @@ jobs:
           RELEASE_NAME: ${{ needs.build.outputs.name }}
           RAWLINE_ABIS: arm64-v8a,armeabi-v7a
           RAWLINE_UNIVERSAL_APK: 'false'
+        run: |
+          python3 buildScript/publish_release.py
+
+  cleanup-failed-draft:
+    name: Clean up staged draft on failure
+    needs: [sstp-tests, lint-vital, build]
+    if: >-
+      always() &&
+      needs.build.outputs.draft_staged == 'true' &&
+      (needs.sstp-tests.result != 'success' || needs.lint-vital.result != 'success' || needs.build.result != 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@v7
+      - name: Delete unpublished draft release
+        env:
+          PUBLISH_MODE: cleanup-draft
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          TARGET: ${{ github.sha }}
         run: |
           python3 buildScript/publish_release.py
