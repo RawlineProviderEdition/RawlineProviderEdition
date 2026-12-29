@@ -266,11 +266,16 @@ class ProviderRoutingActivity : ThemedActivity() {
                     val file = ProviderGeoAssets.file(document,kind)
                     text = ProviderGeoAssets.url(document,kind)
                     summary = text + if (file.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) + ", " + TrafficFormat.format(file.length()) else ""
-                    isSelectable = !fullJson
+                    isSelectable = true
                     setOnPreferenceChangeListener { _, next ->
-                        val value = next as String
+                        val value = (next as String).trim()
                         if (!value.startsWith("https://") && !value.startsWith("http://")) return@setOnPreferenceChangeListener false
-                        document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value; summary = value; update(); true
+                        document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value
+                        text = value
+                        val updatedFile = ProviderGeoAssets.file(document, kind)
+                        summary = value + if (updatedFile.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(updatedFile.lastModified())) + ", " + TrafficFormat.format(updatedFile.length()) else ""
+                        update()
+                        true
                     }
                 })
             }
