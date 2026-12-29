@@ -172,24 +172,27 @@ class UpdateActivity : ThemedActivity() {
     }
 
     private fun renderOffer(offer: UpdateChecker.Offer) {
-        val message = buildString {
+        val message = android.text.SpannableStringBuilder().apply {
             val newVersion = if (offer.release.prerelease) R.string.update_new_version_pre else R.string.update_new_version
-            appendLine(getString(newVersion, offer.versionName))
-            offer.expected?.let { appendLine(getString(R.string.update_size, Formatter.formatShortFileSize(this@UpdateActivity, it.size))) }
-            offer.browserReason?.let {
-                appendLine()
-                appendLine(getString(R.string.update_browser_only, it))
+            append(getString(newVersion, offer.versionName))
+            offer.expected?.let {
+                append('\n')
+                append(getString(R.string.update_size, Formatter.formatShortFileSize(this@UpdateActivity, it.size)))
             }
-            val notes = UpdateReleaseNotes.visible(offer.release.body)
+            offer.browserReason?.let {
+                append("\n\n")
+                append(getString(R.string.update_browser_only, it))
+            }
+            val notes = UpdateReleaseNotes.formatted(offer.release.body, offer.versionName)
             if (notes.isNotEmpty()) {
-                appendLine()
-                appendLine(notes.take(4000))
+                append("\n\n")
+                append(if (notes.length > 4000) notes.subSequence(0, 4000) else notes)
             }
             if (offer.installable) {
-                appendLine()
+                append("\n\n")
                 append(getString(R.string.update_restart_note))
             }
-        }.trim()
+        }
         show(getString(R.string.update_dialog_title), message)
         val later = getString(R.string.update_action_later) to {
             UpdateManager.dismiss()
@@ -248,10 +251,10 @@ class UpdateActivity : ThemedActivity() {
     }
 
     /** [progress]: null hides the bar, true is indeterminate. */
-    private fun show(title: String, message: String?, progress: Boolean? = null) {
+    private fun show(title: String, message: CharSequence?, progress: Boolean? = null) {
         progressBar(progress)
         binding.title.text = title
-        binding.message.text = message.orEmpty()
+        binding.message.text = message ?: ""
         binding.messageScroll.visibility = if (message.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
