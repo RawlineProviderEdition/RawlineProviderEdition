@@ -26,7 +26,10 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
      * every byte lands on the WARP `proxy`, which then accounts for the selector alone.
      */
     val trafficMap: Map<String, List<ProxyEntity>>
-        get() = selectorTraffic ?: mapOf(CoreConfig.TAG_PROXY to listOf(profile))
+        get() = selectorTraffic ?: mapOf(
+            CoreConfig.TAG_PROXY to listOf(profile),
+            "proxy-rules" to listOf(profile),
+        )
 
     @Volatile
     private var selectorTraffic: Map<String, List<ProxyEntity>>? = null
