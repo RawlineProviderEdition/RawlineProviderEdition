@@ -19,7 +19,7 @@ func (i *Instance) OpenConnectAuth() (string, error) {
 
 func pendingOpenConnectAuth(manager adapter.EndpointManager) (string, error) {
 	for _, endpoint := range manager.Endpoints() {
-		client, ok := endpoint.(adapter.VPNAuthEndpoint)
+		client, ok := endpoint.(adapter.VPNAuthResponder)
 		if !ok {
 			continue
 		}
@@ -50,7 +50,7 @@ func replyOpenConnectAuth(manager adapter.EndpointManager, tag, challengeID, val
 	if !loaded {
 		return E.New("OpenConnect endpoint no longer exists")
 	}
-	client, ok := endpoint.(adapter.VPNAuthEndpoint)
+	client, ok := endpoint.(adapter.VPNAuthResponder)
 	if !ok || client.VPNStatus().ProtocolName != C.VPNOpenConnect {
 		return E.New("endpoint is not OpenConnect")
 	}

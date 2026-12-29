@@ -8,7 +8,8 @@ import (
 )
 
 type authTestEndpoint struct {
-	adapter.VPNAuthEndpoint
+	adapter.Endpoint
+	adapter.VPNAuthResponder
 	challenge *adapter.VPNAuthChallenge
 	response  *adapter.VPNAuthResponse
 	cancelled bool
