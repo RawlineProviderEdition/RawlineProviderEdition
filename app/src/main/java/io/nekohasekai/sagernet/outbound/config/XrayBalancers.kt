@@ -45,11 +45,18 @@ object XrayBalancers {
             )
         }
         // Before the first check, or with every server down, such a balancer names nothing and Xray takes the config's
-        // first outbound, often a direct one. A server of the balancer itself is what the user chose.
+        // first outbound (or a blackhole fallbackTag like "block"), breaking URL tests and initial traffic.
+        val outbounds = objects(config.array("outbounds"))
+        fun isBlackholeTag(tag: String): Boolean {
+            if (tag.isEmpty()) return true
+            val target = outbounds.firstOrNull { it.string("tag") == tag } ?: return false
+            val proto = target.string("protocol").lowercase()
+            return proto == "blackhole" || proto == "block"
+        }
         for (balancer in observed) {
-            if (balancer.string("fallbackTag").isNotEmpty()) continue
+            if (!isBlackholeTag(balancer.string("fallbackTag"))) continue
             val selectors = selectors(balancer)
-            val first = objects(config.array("outbounds")).firstOrNull { out ->
+            val first = outbounds.firstOrNull { out ->
                 val tag = out.string("tag")
                 tag.isNotEmpty() && !isInfra(out) && selectors.any(tag::startsWith)
             } ?: continue
