@@ -57,7 +57,7 @@ commands:
             {
               echo "export TARGET_SHA='${SHA}'"
               echo "export IS_STABLE='${IS_STABLE}'"
-              echo "export PATH=\"\$JAVA_HOME/bin:\$PATH\""
+              [ -n "${JAVA_HOME:-}" ] && echo "export PATH=\"${JAVA_HOME}/bin:\$PATH\"" || true
             } >> "$BASH_ENV"
             git rev-parse --short=7 HEAD
 
@@ -115,13 +115,11 @@ jobs:
               KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
               KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
               if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
-                echo "ERROR: Missing persistent APK signing environment variables on CircleCI."
-                echo "Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD in CircleCI Project Settings -> Environment Variables."
+                echo "ERROR: Missing ANDROID_KEYSTORE_BASE64/PASSWORD/ALIAS env vars in CircleCI."
                 exit 1
               fi
               if [ -z "${GH_TOKEN:-}" ]; then
-                echo "ERROR: Missing GH_TOKEN environment variable on CircleCI for uploading GitHub Releases."
-                echo "Configure GH_TOKEN (GitHub PAT with contents:write / repo scope) in CircleCI Project Settings -> Environment Variables."
+                echo "ERROR: Missing GH_TOKEN env var in CircleCI for GitHub Releases."
                 exit 1
               fi
               python3 -c "import json; assert 'csqtt_compat' in json.load(open('native-transports.lock.json')), 'Build and pin CSQTT compatibility before releasing'"
@@ -155,13 +153,14 @@ jobs:
             {
               grep -E '^(THRONE_AAR_REF|THRONE_CORE_REF)=' nb4a.properties || true
               printf 'RAWLINE_ABIS=%s\n' "$RAWLINE_ABIS"
-              find core-dependencies.json scripts/prepare_mobile_core.py scripts/patch_*.py core-patches -type f 2>/dev/null \
+              find core-dependencies.json scripts/ci_ensure_core.sh scripts/prepare_mobile_core.py scripts/patch_*.py core-patches -type f 2>/dev/null \
                 | sort | xargs sha256sum
             } > /tmp/core-key.txt
             {
               grep -E '^(THRONE_CORE_REF|THRONE_QWDTT_REF)=' nb4a.properties || true
               printf 'RAWLINE_ABIS=%s\n' "$RAWLINE_ABIS"
               find native-transports.lock.json \
+                scripts/ci_ensure_carriers.sh \
                 scripts/stage_native_transports.py \
                 scripts/build_qwdtt145.sh \
                 scripts/build_freeturn.sh \
@@ -249,192 +248,11 @@ jobs:
       - run:
           name: Ensure RawlineCore AAR and sing-box schema (zero-fetch on cache hit)
           no_output_timeout: 30m
-          command: |
-            set -euo pipefail
-            IFS=',' read -r -a TARGET_ABIS <<< "$RAWLINE_ABIS"
-
-            REPO_ROOT="$PWD"
-            if [ ! -s app/libs/RawlineCore.aar ] || [ ! -s app/src/main/assets/schema/sing-box.json ]; then
-              echo "Cache miss: building RawlineCore.aar and sing-box.json..."
-              REF=$(sed -n 's/^THRONE_AAR_REF=//p' nb4a.properties | tr -d '\r[:space:]')
-              if [ -z "$REF" ]; then REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]'); fi
-              test -n "$REF"
-
-              CORE_DIR="/tmp/Rawline-core"
-              rm -rf "$CORE_DIR"
-              git init -q "$CORE_DIR"
-              git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
-              git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"
-              git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
-
-              python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
-              python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
-              python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
-              python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
-              python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
-              python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
-
-              if [ ! -x /tmp/go-1.27.2/bin/go ]; then
-                mkdir -p /tmp/go-1.27.2
-                curl -fsSL --retry 3 "https://go.dev/dl/go1.27.2.linux-amd64.tar.gz" \
-                  | tar -C /tmp/go-1.27.2 --strip-components=1 -xzf -
-              fi
-              export PATH="/tmp/go-1.27.2/bin:$HOME/go/bin:$PATH"
-
-              NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
-              if [ ! -d "$NDK_DIR" ]; then
-                yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || test -d "$NDK_DIR"
-              fi
-              export ANDROID_NDK_HOME="$NDK_DIR"
-
-              go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
-              go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
-
-              GOMOBILE_TARGETS=""
-              GOARCH_LIST=()
-              for abi in "${TARGET_ABIS[@]}"; do
-                case "$abi" in
-                  arm64-v8a) t="android/arm64"; a="arm64" ;;
-                  armeabi-v7a) t="android/arm"; a="arm" ;;
-                  x86_64) t="android/amd64"; a="amd64" ;;
-                  *) echo "Unsupported ABI: $abi"; exit 2 ;;
-                esac
-                GOMOBILE_TARGETS="${GOMOBILE_TARGETS:+${GOMOBILE_TARGETS},}${t}"
-                GOARCH_LIST+=("$a")
-              done
-
-              (
-                cd "$CORE_DIR/core"
-                TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
-                test -n "$TAGS"
-                for ARCH in "${GOARCH_LIST[@]}"; do
-                  GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 go list -mod=readonly -deps -tags "$TAGS" ./mobile > /dev/null
-                done
-              )
-
-              (
-                cd "$CORE_DIR"
-                sed -i \
-                  -e 's/ThroneCore.aar/RawlineCore.aar/g' \
-                  -e 's/-javapkg=io.throneproj/-javapkg=app.rawline.core/g' \
-                  -e 's/-libname=throne/-libname=rawline/g' \
-                  -e "s#^TARGET=\".*\"#TARGET=\"${GOMOBILE_TARGETS}\"#" \
-                  script/build_android.sh
-                DEST="$REPO_ROOT/app/libs" bash script/build_android.sh
-              )
-
-              (
-                cd "$CORE_DIR/core"
-                CGO_ENABLED=0 go test -tags with_quic,with_utls,with_purego github.com/sagernet/sing-box/transport/trusttunnel ./mobile ./internal/warp -count=1
-                CGO_ENABLED=0 go test github.com/sagernet/sing/protocol/socks github.com/xtls/xray-core/proxy/socks -count=1
-                CGO_ENABLED=0 go test -tags with_purego ./internal/obfs ./internal/juicity ./internal/ssr ./internal/providergeo -count=1
-                TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
-                OUT="$REPO_ROOT/app/src/main/assets/schema/sing-box.json"
-                mkdir -p "$(dirname "$OUT")"
-                CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
-              )
-              rm -rf "$CORE_DIR"
-            else
-              echo "Restored app/libs/RawlineCore.aar and sing-box.json from cache"
-            fi
-
-            # Always verify AAR exports, target ABIs, and schema JSON
-            test -s app/libs/RawlineCore.aar
-            unzip -l app/libs/RawlineCore.aar > /tmp/rawline-core-aar.txt
-            unzip -p app/libs/RawlineCore.aar classes.jar > /tmp/rawline-core-classes.jar
-            unzip -l /tmp/rawline-core-classes.jar > /tmp/rawline-core-classes.txt
-            grep -q 'app/rawline/core/mobile/Mobile.class' /tmp/rawline-core-classes.txt
-            grep -q 'app/rawline/core/mobile/ResolveRequest.class' /tmp/rawline-core-classes.txt
-            javap -classpath /tmp/rawline-core-classes.jar app.rawline.core.mobile.Mobile > /tmp/rawline-core-api.txt
-            grep -q 'fetchThroughProxy(' /tmp/rawline-core-api.txt
-            grep -q 'resolveDomains(' /tmp/rawline-core-api.txt
-            grep -q 'validateGeoFile(' /tmp/rawline-core-api.txt
-            grep -q 'go/Seq.class' /tmp/rawline-core-classes.txt
-            for abi in "${TARGET_ABIS[@]}"; do
-              grep -q "jni/$abi/librawline.so" /tmp/rawline-core-aar.txt \
-                || { echo "ERROR: RawlineCore.aar has no jni/$abi/librawline.so"; exit 1; }
-            done
-            python3 -c 'import json, sys; json.load(open(sys.argv[1]))' app/src/main/assets/schema/sing-box.json
+          command: bash scripts/ci_ensure_core.sh
       - run:
           name: Ensure all staged native carriers (skip downloads & builds on cache hit)
           no_output_timeout: 30m
-          command: |
-            set -euo pipefail
-            IFS=',' read -r -a TARGET_ABIS <<< "$RAWLINE_ABIS"
-
-            CACHE_OK=true
-            for ABI in "${TARGET_ABIS[@]}"; do
-              for f in \
-                "deployment/carriers/$ABI/libqwdtt.so" \
-                "deployment/carriers/$ABI/libfreeturn.so" \
-                "deployment/carriers/$ABI/libolcrtc.so" \
-                "deployment/carriers/$ABI/libaivpn.so" \
-                "deployment/carriers/$ABI/libsstp.so" \
-                "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt" \
-                "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt" \
-                "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"; do
-                if [ ! -s "$f" ]; then
-                  CACHE_OK=false
-                  break 2
-                fi
-              done
-            done
-
-            if [ "$CACHE_OK" = "true" ]; then
-              echo "Restored all staged native transports and carriers from cache (${RAWLINE_ABIS})"
-              exit 0
-            fi
-
-            echo "Cache miss: staging native transports and building qWDTT, FreeTurn, and olcRTC in parallel..."
-            python3 scripts/stage_native_transports.py
-
-            if [ ! -x /tmp/go-1.27.4/bin/go ]; then
-              mkdir -p /tmp/go-1.27.4
-              curl -fsSL --retry 3 "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" \
-                | tar -C /tmp/go-1.27.4 --strip-components=1 -xzf -
-            fi
-            export PATH="/tmp/go-1.27.4/bin:$HOME/go/bin:$PATH"
-
-            NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
-            if [ ! -d "$NDK_DIR" ]; then
-              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || test -d "$NDK_DIR"
-            fi
-            export ANDROID_NDK_HOME="$NDK_DIR"
-
-            bash scripts/build_qwdtt145.sh "${TARGET_ABIS[@]}" &
-            PID_QWDTT=$!
-
-            bash scripts/build_olcrtc.sh "${TARGET_ABIS[@]}" &
-            PID_OLC=$!
-
-            FT_PIDS=()
-            for ABI in "${TARGET_ABIS[@]}"; do
-              bash scripts/build_freeturn.sh "$ABI" &
-              FT_PIDS+=($!)
-            done
-
-            wait "$PID_QWDTT"
-            wait "$PID_OLC"
-            for pid in "${FT_PIDS[@]}"; do
-              wait "$pid"
-            done
-            rm -f rawline-freeturn-*.tar.gz
-
-            for ABI in "${TARGET_ABIS[@]}"; do
-              test -s "deployment/qwdtt145/$ABI/libqwdtt.so"
-              cp "deployment/qwdtt145/$ABI/libqwdtt.so" "deployment/carriers/$ABI/libqwdtt.so"
-              cp "deployment/qwdtt145/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/qWDTT-SOURCES.txt"
-
-              (cd "deployment/freeturn/$ABI"; sha256sum -c SHA256SUMS)
-              cp "deployment/freeturn/$ABI/libfreeturn.so" "deployment/carriers/$ABI/"
-              cp "deployment/freeturn/$ABI/FreeTurn-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
-              cp "deployment/freeturn/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/FreeTurn-SOURCES.txt"
-
-              (cd "deployment/olcrtc/$ABI"; sha256sum -c SHA256SUMS)
-              cp "deployment/olcrtc/$ABI/libolcrtc.so" "deployment/carriers/$ABI/"
-              cp "deployment/olcrtc/$ABI/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
-              cp "deployment/olcrtc/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
-            done
+          command: bash scripts/ci_ensure_carriers.sh
       - save_cache:
           name: Save RawlineCore AAR & schema cache
           key: rawline-core-v2-{{ checksum "/tmp/core-key.txt" }}
