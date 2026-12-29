@@ -8,7 +8,7 @@ executors:
   linux-android:
     docker:
       - image: cimg/android:2026.12.1
-    resource_class: xlarge
+    resource_class: large
     environment:
       JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
       JDK_HOME: /usr/lib/jvm/java-17-openjdk-amd64
@@ -19,7 +19,7 @@ executors:
       RAWLINE_APK_PREFIX: RawlineProvider
       RELEASE_NAMESPACE: provider
       GITHUB_REPOSITORY: RawlineProviderEdition/RawlineProviderEdition
-      GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false -Dkotlin.daemon.jvm.options=-Xmx4g"
+      GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false -Dkotlin.daemon.jvm.options=-Xmx2g"
   linux-release:
     docker:
       - image: cimg/base:stable
@@ -280,9 +280,9 @@ jobs:
               --stacktrace
               --build-cache
               --parallel
-              --max-workers=8
+              --max-workers=4
               --no-daemon
-              -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
               -PrawlineAbis="$RAWLINE_ABIS"
               -PrawlineUniversalApk="$RAWLINE_UNIVERSAL_APK"
             )
