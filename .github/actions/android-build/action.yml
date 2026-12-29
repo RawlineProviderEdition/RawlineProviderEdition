@@ -34,7 +34,11 @@ runs:
       run: |
         set -euo pipefail
         QWDTT_REF=$(sed -n 's/^THRONE_QWDTT_REF=//p' nb4a.properties | tr -d '\r[:space:]')
-        echo "CARRIER_QWDTT_REF=${QWDTT_REF}" >> "$GITHUB_ENV"
+        ABIS_CSV="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}"
+        {
+          echo "CARRIER_QWDTT_REF=${QWDTT_REF}"
+          echo "CARRIER_ABIS_KEY=${ABIS_CSV//,/-}"
+        } >> "$GITHUB_ENV"
     - name: Cache all staged native transports and carriers
       id: carriers-cache
       uses: actions/cache@v6
@@ -42,7 +46,7 @@ runs:
         path: |
           deployment/carriers
           app/src/main/assets/carrier-licenses
-        key: staged-carriers-v2-${{ env.RAWLINE_ABIS || 'arm64-v8a,armeabi-v7a' }}-${{ env.CARRIER_QWDTT_REF }}-${{ hashFiles('native-transports.lock.json', 'scripts/stage_native_transports.py', 'scripts/build_qwdtt145.sh', 'scripts/build_freeturn.sh', 'scripts/build_olcrtc.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_android_qwdtt.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/qwdtt/*.go', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
+        key: staged-carriers-v2-${{ env.CARRIER_ABIS_KEY }}-${{ env.CARRIER_QWDTT_REF }}-${{ hashFiles('native-transports.lock.json', 'scripts/stage_native_transports.py', 'scripts/build_qwdtt145.sh', 'scripts/build_freeturn.sh', 'scripts/build_olcrtc.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_android_qwdtt.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/qwdtt/*.go', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
     - name: Install Go for native transports (cache miss only)
       if: steps.carriers-cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7

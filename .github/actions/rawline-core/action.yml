@@ -17,6 +17,7 @@ runs:
         {
           echo "THRONE_CORE_REF=$REF"
           echo "CORE_TARGET_ABIS=$ABIS"
+          echo "CORE_TARGET_ABIS_KEY=${ABIS//,/-}"
           echo "CORE_DIR=$(dirname "$GITHUB_WORKSPACE")/Rawline"
         } >> "$GITHUB_ENV"
     - name: RawlineCore cache
@@ -26,7 +27,7 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
+        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS_KEY }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
     - name: Checkout Rawline (cache miss only)
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -159,4 +160,4 @@ runs:
         path: |
           app/libs/RawlineCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
+        key: rawline-core-v2-${{ env.THRONE_CORE_REF }}-${{ env.CORE_TARGET_ABIS_KEY }}-${{ hashFiles('.github/actions/rawline-core/action.yml', 'core-dependencies.json', 'scripts/prepare_mobile_core.py', 'scripts/patch_*.py', 'core-patches/*.patch', 'core-patches/*/*.go') }}
