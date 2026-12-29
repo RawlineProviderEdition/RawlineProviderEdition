@@ -38,6 +38,12 @@ runs:
         git -C "$CORE_DIR" fetch -q --depth 1 origin "$THRONE_CORE_REF"
         git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
         echo "CORE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)" >> "$GITHUB_ENV"
+    - name: Install Golang
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/setup-go@v7
+      with:
+        go-version: '1.27.2'
+        cache: false
     - name: Apply mobile core dependency pins and patches
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -49,12 +55,6 @@ runs:
         python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
         python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
         python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
-    - name: Install Golang
-      if: steps.cache.outputs.cache-hit != 'true'
-      uses: actions/setup-go@v7
-      with:
-        go-version: '1.27.2'
-        cache: false
     - name: Go module cache
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache@v6

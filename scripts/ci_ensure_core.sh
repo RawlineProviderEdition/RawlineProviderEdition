@@ -20,19 +20,19 @@ if [ ! -s app/libs/RawlineCore.aar ] || [ ! -s app/src/main/assets/schema/sing-b
   git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"
   git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
 
-  python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
-  python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
-  python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
-  python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
-  python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
-  python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
-
   if [ ! -x /tmp/go-1.27.2/bin/go ]; then
     mkdir -p /tmp/go-1.27.2
     curl -fsSL --retry 3 "https://go.dev/dl/go1.27.2.linux-amd64.tar.gz" \
       | tar -C /tmp/go-1.27.2 --strip-components=1 -xzf -
   fi
   export PATH="/tmp/go-1.27.2/bin:$HOME/go/bin:$PATH"
+
+  python3 scripts/prepare_mobile_core.py "$CORE_DIR/core"
+  python3 scripts/patch_mobile_trusttunnel.py "$CORE_DIR/core"
+  python3 scripts/patch_mobile_socks.py "$CORE_DIR/core"
+  python3 scripts/patch_mobile_xray_socks.py "$CORE_DIR/core"
+  python3 scripts/patch_mobile_obfs.py "$CORE_DIR/core"
+  python3 scripts/patch_mobile_warp.py "$CORE_DIR/core"
 
   NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
   if [ ! -d "$NDK_DIR" ]; then
