@@ -1,17 +1,30 @@
-name: RawlineMobile CI
-run-name: RawlineMobile CI (manual GitHub fallback)
+name: RawlineMobile CI & Release
+run-name: Rawline Provider Edition CI & Release
 
-# Primary CI & Release now runs on CircleCI (.circleci/config.yml).
-# Kept as workflow_dispatch fallback so GitHub Actions does not duplicate CircleCI builds.
 on:
+  push:
+    branches:
+      - '**'
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed per-ABI GitHub Release for this commit (false = build, sign & verify artifacts only)
+        type: boolean
+        default: true
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/stable' }}
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -32,8 +45,11 @@ jobs:
         working-directory: carriers/sstp
         run: go vet ./...
 
-  build:
-    name: Tests and APK
+  lint-vital:
+    name: Release Lint Vital
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/stable') ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       RAWLINE_ABIS: arm64-v8a,armeabi-v7a
@@ -41,34 +57,166 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Release numbering regression
+      - name: Run Android Lint Vital in parallel with APK build
+        uses: ./.github/actions/android-build
+        with:
+          tasks: app:lintVitalOssRelease
+          channel: stable
+          build-number: '0'
+          sign: 'false'
+
+  build:
+    name: Tests and APK
+    runs-on: ubuntu-latest
+    outputs:
+      is_release: ${{ steps.mode.outputs.is_release }}
+      publish: ${{ steps.mode.outputs.publish }}
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+      already_released: ${{ steps.version.outputs.already_released }}
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+      RAWLINE_APK_PREFIX: RawlineProvider
+      RAWLINE_ABIS: arm64-v8a,armeabi-v7a
+      RAWLINE_UNIVERSAL_APK: 'false'
+      RELEASE_NAMESPACE: provider
+      TARGET_SHA: ${{ github.sha }}
+    steps:
+      - name: Determine CI vs Release mode
+        id: mode
+        run: |
+          set -euo pipefail
+          IS_RELEASE="false"
+          SHOULD_PUBLISH="false"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/stable" ]; then
+            IS_RELEASE="true"
+            SHOULD_PUBLISH="true"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            IS_RELEASE="true"
+            SHOULD_PUBLISH="${{ inputs.publish }}"
+          fi
+          {
+            echo "is_release=${IS_RELEASE}"
+            echo "publish=${SHOULD_PUBLISH}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Verify persistent signing credentials (fail-closed on release)
+        if: steps.mode.outputs.is_release == 'true'
+        run: |
+          set -euo pipefail
+          KS_B64="${ANDROID_KEYSTORE_BASE64:-${SIGNING_KEYSTORE_B64:-}}"
+          KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${SIGNING_STORE_PASSWORD:-}}"
+          KS_ALIAS="${ANDROID_KEY_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
+            echo "::error::Persistent APK signing secrets are not configured. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD (see docs/APK_SIGNING.md)."
+            exit 1
+          fi
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 50
+      - name: Release numbering, metadata, and settings contract tests
         run: |
           python3 buildScript/test_release_tag.py
           python3 buildScript/test_release_metadata.py
           python3 scripts/test_csqtt_compat_archive.py
           python3 scripts/test_log_redactor_icu.py
-      - name: Settings screens name only their own preferences
-        run: python3 scripts/check_settings_keys.py
-      - name: Build
+          python3 scripts/check_settings_keys.py
+      - name: Require pinned compatibility transport
+        if: steps.mode.outputs.is_release == 'true'
+        run: python3 -c "import json; assert 'csqtt_compat' in json.load(open('native-transports.lock.json')), 'Build and pin CSQTT compatibility before releasing'"
+      - name: Compute Provider Edition version, tag, and monotonic versionCode
+        id: version
+        if: steps.mode.outputs.is_release == 'true'
+        env:
+          PUBLISH: 'false'
+          GH_TOKEN: ${{ github.token }}
+          MIN_PROVIDER_VERSION_CODE: ${{ vars.MIN_PROVIDER_VERSION_CODE }}
+        run: |
+          set -euo pipefail
+          python3 buildScript/release_tag.py
+      - name: Build & sign per-ABI release APKs + run release unit tests (lint runs in parallel)
+        if: steps.mode.outputs.is_release == 'true'
         uses: ./.github/actions/android-build
         with:
-          tasks: app:testOssDebugUnitTest app:assembleOssDebug app:assembleOssDebugAndroidTest
+          tasks: app:testOssReleaseUnitTest app:assembleOssRelease -x lintVitalAnalyzeOssRelease -x lintVitalReportOssRelease -x lintVitalOssRelease
+          channel: stable
+          build-number: ${{ steps.version.outputs.build }}
+          sign: 'true'
+      - name: Build debug APKs + run debug unit tests (PR / feature branch)
+        if: steps.mode.outputs.is_release != 'true'
+        uses: ./.github/actions/android-build
+        with:
+          tasks: app:testOssDebugUnitTest app:assembleOssDebug
+          channel: stable
+          build-number: '0'
+          sign: 'false'
+      - name: Verify release SSH classes and cryptographic APK signatures
+        if: steps.mode.outputs.is_release == 'true'
+        env:
+          SOURCE_COMMIT_SHA: ${{ env.TARGET_SHA }}
+        run: |
+          set -euo pipefail
+          python3 buildScript/check_release_ssh.py app/build/outputs/apk/oss/release
+          UPSTREAM_STABLE_SHA=$(git log --format=%H --grep='^Merge' -n 1 || true)
+          export UPSTREAM_STABLE_SHA
+          python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist stable
+      - name: Upload verified signed release bundle (zero-recompression for fast transfer)
+        if: steps.mode.outputs.is_release == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: RawlineProvider-${{ steps.version.outputs.tag }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload debug APK
+        if: steps.mode.outputs.is_release != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: RawlineMobile-debug
           path: app/build/outputs/apk/oss/debug/*.apk
+          compression-level: 0
           if-no-files-found: error
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: RawlineMobile-test-reports
+          name: RawlineProvider-test-reports
           path: app/build/reports/tests/
           if-no-files-found: ignore
-      - name: Upload regression test APK
-        uses: actions/upload-artifact@v7
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [sstp-tests, lint-vital, build]
+    if: >-
+      needs.build.outputs.is_release == 'true' &&
+      needs.build.outputs.publish == 'true' &&
+      needs.build.outputs.already_released != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release scripts and notes
+        uses: actions/checkout@v7
+      - name: Download verified signed release bundle
+        uses: actions/download-artifact@v8
         with:
-          name: RawlineMobile-security-tests
-          path: app/build/outputs/apk/androidTest/oss/debug/*.apk
-          if-no-files-found: error
+          name: RawlineProvider-${{ needs.build.outputs.tag }}
+          path: dist
+      - name: Publish signed GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          TARGET: ${{ github.sha }}
+          RELEASE_NAME: ${{ needs.build.outputs.name }}
+          RAWLINE_ABIS: arm64-v8a,armeabi-v7a
+          RAWLINE_UNIVERSAL_APK: 'false'
+        run: |
+          python3 buildScript/publish_release.py

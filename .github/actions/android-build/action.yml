@@ -1,11 +1,11 @@
 name: Android build
 description: >-
-  Shared build steps for manual GitHub Actions fallback builds: JDK 17, cached RawlineCore AAR + sing-box schema,
-  cached staged native transports & carriers (Go installed only on cache miss), routeprofiles, sing-box dashboard,
-  Gradle build cache, and a single ./gradlew invocation.
+  Shared build steps for ci.yml and preview.yml: JDK 17, zero-fetch cached RawlineCore AAR + sing-box schema,
+  unified cached staged native transports & carriers (Go installed only on cache miss), parallel routeprofiles +
+  sing-box dashboard fetch, Gradle build cache, and a single high-memory ./gradlew invocation.
 inputs:
   tasks:
-    description: Gradle tasks to run
+    description: Gradle tasks and flags to pass to ./gradlew
     required: true
   channel:
     description: stable or preview (BuildConfig.PREVIEW, versionName suffix -pre.<build-number>)
@@ -91,10 +91,40 @@ runs:
           cp "deployment/olcrtc/$ABI/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
           cp "deployment/olcrtc/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
         done
-    - name: Fetch routeprofiles snapshot
-      uses: ./.github/actions/routeprofiles
-    - name: Fetch sing-box dashboard
-      uses: ./.github/actions/sing-box-dashboard
+    - name: Fetch routeprofiles and sing-box dashboard in parallel
+      shell: bash
+      run: |
+        set -euo pipefail
+        (
+          DEST=app/src/main/assets/routeprofiles
+          rm -rf "$DEST"
+          mkdir -p "$DEST/profile"
+          curl -fsSL --retry 3 -o "$DEST/srslist.h" \
+            https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
+          test -s "$DEST/srslist.h"
+          curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile \
+            | tar -xz --strip-components=1 -C "$DEST/profile"
+        ) &
+        PID_RP=$!
+
+        (
+          DEST=app/src/main/assets/sb-dashboard
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages \
+            | tar -xz --strip-components=1 -C "$DEST"
+          find "$DEST" -type f -name '.*' -delete
+          if [ -n "$(find "$DEST" -type d -name '_*')" ]; then
+            echo "::error::the sing-box dashboard has directories starting with _, which the APK would lack"
+            exit 1
+          fi
+          test -s "$DEST/index.html"
+          python3 buildScript/dashboard_css.py "$DEST"
+        ) &
+        PID_DASH=$!
+
+        wait "$PID_RP"
+        wait "$PID_DASH"
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v6
       with:
@@ -105,6 +135,7 @@ runs:
         RAWLINE_CHANNEL: ${{ inputs.channel }}
         RAWLINE_BUILD: ${{ inputs.build-number }}
         RAWLINE_SIGN: ${{ inputs.sign }}
+        GRADLE_OPTS: -Dorg.gradle.vfs.watch=false -Dkotlin.daemon.jvm.options=-Xmx4g
       run: |
         set -euo pipefail
         if [ "$RAWLINE_SIGN" = "true" ]; then
@@ -138,9 +169,10 @@ runs:
           unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
                 SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
         fi
-        # Single Gradle invocation with build cache enabled (tasks target one flavor/variant at a time).
+        # Single high-memory Gradle invocation tuned for ubuntu-latest (4 vCPU / 16 GB RAM).
         # shellcheck disable=SC2086
-        ./gradlew --stacktrace --build-cache --parallel --no-daemon \
+        ./gradlew --stacktrace --build-cache --parallel --max-workers=4 --no-daemon \
+          -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
           -PrawlineAbis="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}" \
           -PrawlineUniversalApk="${RAWLINE_UNIVERSAL_APK:-false}" \
           ${{ inputs.tasks }}
