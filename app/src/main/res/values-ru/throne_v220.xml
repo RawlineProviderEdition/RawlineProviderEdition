@@ -9,8 +9,13 @@
     <string name="sudoku_padding_rate_hint">От 0 до 1; рекомендуется не больше 0.2.</string>
     <string name="sudoku_table_type">Тип таблицы</string>
     <string name="vpn_tunnel_dns">DNS туннеля</string>
+    <string name="vpn_tunnel_dns_none">Выкл.</string>
+    <string name="vpn_tunnel_dns_prefer">Предпочтительно</string>
+    <string name="vpn_tunnel_dns_strict">Строго</string>
     <string name="ikev2_auth_psk">Общий ключ (PSK)</string>
     <string name="ikev2_post_quantum">Постквантовый обмен</string>
+    <string name="ikev2_post_quantum_preferred">Предпочтительно</string>
+    <string name="ikev2_post_quantum_required">Обязательно</string>
     <string name="tailscale_control_url">URL сервера управления</string>
     <string name="tailscale_auth_key">Ключ авторизации</string>
     <string name="vpn_browser_sign_in">Вход через браузер</string>

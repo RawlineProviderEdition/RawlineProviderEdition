@@ -9,8 +9,13 @@
     <string name="sudoku_padding_rate_hint">From 0 to 1; at most 0.2 is recommended.</string>
     <string name="sudoku_table_type">Table type</string>
     <string name="vpn_tunnel_dns">Tunnel DNS</string>
+    <string name="vpn_tunnel_dns_none">Off</string>
+    <string name="vpn_tunnel_dns_prefer">Prefer</string>
+    <string name="vpn_tunnel_dns_strict">Strict</string>
     <string name="ikev2_auth_psk">Pre-shared key</string>
     <string name="ikev2_post_quantum">Post-quantum</string>
+    <string name="ikev2_post_quantum_preferred">Preferred</string>
+    <string name="ikev2_post_quantum_required">Required</string>
     <string name="tailscale_control_url">Control URL</string>
     <string name="tailscale_auth_key">Auth key</string>
     <string name="vpn_browser_sign_in">Sign in through the browser</string>
