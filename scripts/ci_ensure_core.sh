@@ -87,7 +87,8 @@ if [ ! -s app/libs/RawlineCore.aar ] || [ ! -s app/src/main/assets/schema/sing-b
     mkdir -p "$(dirname "$OUT")"
     CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
   )
-  rm -rf "$CORE_DIR"
+  chmod -R u+w "$CORE_DIR" 2>/dev/null || true
+  rm -rf "$CORE_DIR" || true
 else
   echo "Restored app/libs/RawlineCore.aar and sing-box.json from cache"
 fi
