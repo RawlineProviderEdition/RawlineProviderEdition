@@ -139,7 +139,7 @@ runs:
         RAWLINE_CHANNEL: ${{ inputs.channel }}
         RAWLINE_BUILD: ${{ inputs.build-number }}
         RAWLINE_SIGN: ${{ inputs.sign }}
-        GRADLE_OPTS: -Dorg.gradle.vfs.watch=false -Dkotlin.daemon.jvm.options=-Xmx4g
+        GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
       run: |
         set -euo pipefail
         if [ "$RAWLINE_SIGN" = "true" ]; then
@@ -173,10 +173,33 @@ runs:
           unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD \
                 SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD
         fi
-        # Single high-memory Gradle invocation tuned for ubuntu-latest (4 vCPU / 16 GB RAM).
+        # Dynamically tune Gradle/Kotlin heaps and worker count for host CPU & RAM (supports Blacksmith 16/32 vCPU & GHA 4 vCPU).
+        CPUS=$(nproc)
+        MEM_GB=$(awk '/MemTotal:/ {printf "%d", $2/1024/1024}' /proc/meminfo)
+        WORKERS=$CPUS
+        if [ "$WORKERS" -gt 16 ]; then WORKERS=16; fi
+        if [ "$MEM_GB" -ge 96 ]; then
+          GRADLE_XMX="24g"
+          GRADLE_META="2g"
+          KOTLIN_XMX="12g"
+        elif [ "$MEM_GB" -ge 48 ]; then
+          GRADLE_XMX="16g"
+          GRADLE_META="2g"
+          KOTLIN_XMX="8g"
+        elif [ "$MEM_GB" -ge 14 ]; then
+          GRADLE_XMX="8g"
+          GRADLE_META="1g"
+          KOTLIN_XMX="4g"
+        else
+          GRADLE_XMX="4g"
+          GRADLE_META="1g"
+          KOTLIN_XMX="2g"
+        fi
+        echo "Gradle runner resources: ${CPUS} vCPU / ${MEM_GB} GB RAM -> max-workers=${WORKERS}, gradle=-Xmx${GRADLE_XMX}, kotlin=-Xmx${KOTLIN_XMX}"
+        export GRADLE_OPTS="${GRADLE_OPTS:-} -Dkotlin.daemon.jvm.options=-Xmx${KOTLIN_XMX}"
         # shellcheck disable=SC2086
-        ./gradlew --stacktrace --build-cache --parallel --max-workers=4 --no-daemon \
-          -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+        ./gradlew --stacktrace --build-cache --parallel --max-workers="${WORKERS}" --no-daemon \
+          -Dorg.gradle.jvmargs="-Xmx${GRADLE_XMX} -XX:MaxMetaspaceSize=${GRADLE_META} -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
           -PrawlineAbis="${RAWLINE_ABIS:-arm64-v8a,armeabi-v7a}" \
           -PrawlineUniversalApk="${RAWLINE_UNIVERSAL_APK:-false}" \
           ${{ inputs.tasks }}

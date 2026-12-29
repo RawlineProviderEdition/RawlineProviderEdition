@@ -50,7 +50,7 @@ jobs:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/stable') ||
       github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-16vcpu-ubuntu-2404
     env:
       RAWLINE_ABIS: arm64-v8a,armeabi-v7a
       RAWLINE_UNIVERSAL_APK: 'false'
@@ -67,7 +67,7 @@ jobs:
 
   build:
     name: Tests and APK
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-32vcpu-ubuntu-2404
     outputs:
       is_release: ${{ steps.mode.outputs.is_release }}
       publish: ${{ steps.mode.outputs.publish }}
