@@ -182,7 +182,7 @@ class RootTunOptions private constructor(
         private fun uidsOf(packages: List<String>, users: List<Int>): List<Int> {
             val snapshot = PackageCache.snapshot()
             val appIds = packages.mapNotNullTo(sortedSetOf()) { name ->
-                (snapshot.packageMap[name] ?: snapshot.installedPackages[name]?.applicationInfo?.uid)
+                (snapshot.packageMap[name] ?: snapshot.installedApps[name]?.uid)
                     ?.rem(PackageCache.PER_USER_RANGE)
             }
             return users.flatMap { user -> appIds.map { base(user) + it } }

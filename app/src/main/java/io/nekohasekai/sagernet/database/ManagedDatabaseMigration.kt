@@ -115,4 +115,31 @@ object ManagedDatabaseMigration {
         migrate18To19(db)
         ensureServiceChecksColumn(db)
     }
+
+    /** Idempotently adds upstream 1.2.9's `profiles.endpoint_json` column when absent. */
+    fun ensureEndpointJsonColumn(db: SupportSQLiteDatabase) {
+        var hasColumn = false
+        db.query("PRAGMA table_info(`profiles`)").use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) {
+                if (nameIdx >= 0 && c.getString(nameIdx) == "endpoint_json") {
+                    hasColumn = true
+                    break
+                }
+            }
+        }
+        if (!hasColumn) {
+            db.execSQL("ALTER TABLE `profiles` ADD COLUMN `endpoint_json` TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
+
+    /**
+     * Reconciles schema 20 -> 21 after both Provider Edition (v1.2.6 reconciliation) and upstream 1.2.9
+     * (adding `profiles.endpoint_json` and the IP list / scanner tables) independently used schema version 20.
+     */
+    fun migrate20To21(db: SupportSQLiteDatabase) {
+        migrate19To20(db)
+        ensureEndpointJsonColumn(db)
+        IpListSchema.create(db)
+    }
 }

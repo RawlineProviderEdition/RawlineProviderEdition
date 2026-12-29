@@ -255,6 +255,14 @@ class SagerNet : Application(),
             }
         }
 
+        fun isSelectedProfileManaged(): Boolean = runCatching {
+            val id = DataStore.selectedProxy
+            if (id <= 0L) return false
+            val profile = app.rawline.mobile.database.SagerDatabase.proxyDao.getById(id) ?: return false
+            val group = app.rawline.mobile.database.SagerDatabase.groupDao.getById(profile.groupId)
+            app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
+        }.getOrDefault(false)
+
         fun startService() {
             val selected = DataStore.selectedProxy
             if (selected > 0L) {

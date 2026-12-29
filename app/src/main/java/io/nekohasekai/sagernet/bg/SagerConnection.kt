@@ -25,20 +25,13 @@ class SagerConnection(
     companion object {
         val serviceClass
             get() = when {
-                isSelectedProfileManaged() -> VpnService::class
+                SagerNet.isSelectedProfileManaged() -> VpnService::class
                 DataStore.serviceMode == Key.MODE_PROXY -> ProxyService::class
                 DataStore.serviceMode == Key.MODE_VPN -> VpnService::class
                 DataStore.serviceMode == Key.MODE_ROOT -> RootTunService::class
                 else -> throw UnknownError()
             }.java
 
-        private fun isSelectedProfileManaged(): Boolean = runCatching {
-            val id = DataStore.selectedProxy
-            if (id <= 0L) return false
-            val profile = app.rawline.mobile.database.SagerDatabase.proxyDao.getById(id) ?: return false
-            val group = app.rawline.mobile.database.SagerDatabase.groupDao.getById(profile.groupId)
-            app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(group)
-        }.getOrDefault(false)
 
         const val CONNECTION_ID_SHORTCUT = 0
         const val CONNECTION_ID_TILE = 1

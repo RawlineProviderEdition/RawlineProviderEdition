@@ -90,15 +90,10 @@ class VpnService : BaseVpnService(),
 
     /** Set before the core is configured: Xray dials as soon as it starts, and its sockets need protect() already. */
     override suspend fun preInit() {
-        rootRedirect = DataStore.rootVpnRedirect
+        rootRedirect = DataStore.rootVpnRedirect && !SagerNet.isSelectedProfileManaged()
         if (rootRedirect) Logs.i("root: ${rootSupport.requireRoot()}")
         super.preInit()
         DataStore.vpnService = this
-    }
-
-    override suspend fun lateInit() {
-        super.lateInit()
-        if (rootRedirect) rootSupport.lockPorts(listOf(Process.myUid() / PackageCache.PER_USER_RANGE))
     }
 
     override val trafficBlocked: Boolean get() = blockConn != null
@@ -219,6 +214,7 @@ class VpnService : BaseVpnService(),
 
     override suspend fun lateInit() {
         super.lateInit()
+        if (rootRedirect) rootSupport.lockPorts(listOf(Process.myUid() / PackageCache.PER_USER_RANGE))
         val deferred = synchronized(deferredAddedLock) {
             if (deferredAddedPackages.isEmpty()) {
                 emptySet()

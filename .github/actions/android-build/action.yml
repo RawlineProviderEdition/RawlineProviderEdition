@@ -39,9 +39,9 @@ runs:
           echo "CARRIER_QWDTT_REF=${QWDTT_REF}"
           echo "CARRIER_ABIS_KEY=${ABIS_CSV//,/-}"
         } >> "$GITHUB_ENV"
-    - name: Cache all staged native transports and carriers
+    - name: Restore staged native transports and carriers cache
       id: carriers-cache
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: |
           deployment/carriers
@@ -112,6 +112,14 @@ runs:
           cp "deployment/csqtt26/$ABI/CSQTT26-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
           cp "deployment/csqtt26/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/CSQTT26-SOURCES.txt"
         done
+    - name: Save staged native transports and carriers cache
+      if: steps.carriers-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          deployment/carriers
+          app/src/main/assets/carrier-licenses
+        key: ${{ steps.carriers-cache.outputs.cache-primary-key }}
     - name: Fetch routeprofiles and sing-box dashboard in parallel
       shell: bash
       run: |

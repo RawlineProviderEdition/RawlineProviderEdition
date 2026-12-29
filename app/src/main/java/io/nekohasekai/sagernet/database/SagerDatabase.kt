@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
         ProxyGroup::class, ProxyEntity::class, RouteProfileEntity::class, RouteRuleEntity::class,
         SettingEntry::class, MarkerEntity::class, IpListEntity::class, IpListEntryEntity::class, IpScanEntity::class,
     ],
-    version = 20,
+    version = 21,
     autoMigrations = [
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 12, to = 13),
@@ -201,11 +201,13 @@ abstract class SagerDatabase : RoomDatabase() {
             }
         }
 
-        /** 19 -> 20: a profile can take its address from an IP list; the scanner's IP list tables. */
-        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+        /**
+         * 20 -> 21: reconciles existing Provider Edition v20 installs (missing `profiles.endpoint_json` and the
+         * IP list / scanner tables) and upstream 1.2.9 v20 installs (missing `groups.provider_managed`).
+         */
+        val MIGRATION_20_21: Migration = object : Migration(20, 21) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `profiles` ADD COLUMN `endpoint_json` TEXT NOT NULL DEFAULT '{}'")
-                IpListSchema.create(db)
+                ManagedDatabaseMigration.migrate20To21(db)
             }
         }
 
@@ -245,7 +247,7 @@ abstract class SagerDatabase : RoomDatabase() {
                             .name(config.name).callback(safe).noBackupDirectory(config.useNoBackupDirectory).build()
                     )
                 }
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
                 .addCallback(callback)
                 // both processes use the file: WAL lets readers in either one run while the other writes
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
