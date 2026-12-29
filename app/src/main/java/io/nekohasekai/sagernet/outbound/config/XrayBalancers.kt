@@ -119,13 +119,28 @@ object XrayBalancers {
     fun pool(config: JsonObject): List<JsonObject> {
         val list = balancers(config)
         if (list.isEmpty()) return emptyList()
+        val outbounds = objects(config.array("outbounds"))
+        val internal = buildSet {
+            add(config.obj("dns").string("tag")); add(config.obj("api").string("tag"))
+            outbounds.filter { it.string("protocol") == "loopback" }.forEach { add(it.obj("settings").string("inboundTag")) }
+            objects(config.obj("reverse").array("bridges")).forEach { add(it.string("tag")) }
+            remove("")
+        }
         for (rule in objects(config.obj("routing").array("rules"))) {
             if (!catchAll(rule)) continue
+            if (rule.contains("inboundTag")) {
+                val inTags = when (val value = rule["inboundTag"]) {
+                    is String -> listOf(value)
+                    is JsonArray -> value.strings()
+                    else -> emptyList()
+                }.filter { it.isNotEmpty() }
+                if (inTags.isNotEmpty() && inTags.all { it in internal }) continue
+            }
             val tag = rule.string("balancerTag")
             val balancer = list.firstOrNull { tag.isNotEmpty() && it.string("tag") == tag }
             if (balancer != null) {
                 val selectors = selectors(balancer)
-                return objects(config.array("outbounds")).filter { out -> !isInfra(out) && selectors.any(out.string("tag")::startsWith) }
+                return outbounds.filter { out -> !isInfra(out) && selectors.any(out.string("tag")::startsWith) }
             }
             // Without an inbound condition this rule already takes everything, so a later balancer gets nothing.
             if (!rule.contains("inboundTag")) return emptyList()

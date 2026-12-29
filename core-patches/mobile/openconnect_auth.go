@@ -59,7 +59,11 @@ func replyOpenConnectAuth(manager adapter.EndpointManager, tag, challengeID, val
 		return E.New("OpenConnect authentication request has expired")
 	}
 	if cancel {
-		return client.CancelAuthChallenge(challengeID)
+		canceler, ok := endpoint.(interface{ CancelAuthChallenge(string) error })
+		if !ok {
+			return E.New("OpenConnect endpoint cannot cancel authentication")
+		}
+		return canceler.CancelAuthChallenge(challengeID)
 	}
 	if challenge.Form == nil || challenge.Browser != nil {
 		return E.New("this authentication request requires a browser")
