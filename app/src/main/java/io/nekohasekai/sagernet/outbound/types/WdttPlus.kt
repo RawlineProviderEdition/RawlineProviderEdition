@@ -28,7 +28,7 @@ class WdttPlus : Qwdtt() {
     var legacy = false
     /** A plain WDTT link names no client: "wdttplus" (original WDTT protocol) or "qwdtt" for servers that speak its WRAP. */
     var engine = "qwdtt"
-    init { type = "wdttplus"; preferTeams = defaultTeams("wdttplus"); serverPort = 56000; workers = 18; mode = "wg" }
+    init { type = "wdttplus"; preferTeams = defaultTeams("wdttplus"); preferMax = defaultMax("wdttplus"); serverPort = 56000; workers = 18; mode = "wg" }
 
     override fun displayType() = when {
         !legacy -> "TARVIS (WDTT Plus)"
@@ -64,7 +64,7 @@ class WdttPlus : Qwdtt() {
     }
 
     override fun parseFromLink(link: String): Boolean = readTarvisLink(link).also {
-        if (it) preferTeams = defaultTeams("wdttplus")
+        if (it) { preferTeams = defaultTeams("wdttplus"); preferMax = defaultMax("wdttplus") }
     }
     private fun readTarvisLink(link: String): Boolean {
         if (!link.startsWith("wdtt://connect?", true)) {
@@ -109,6 +109,14 @@ class WdttPlus : Qwdtt() {
             if (limit !in 9..108 || limit % 9 != 0) return false
             obj["max_workers"] = limit; obj["workers"] = limit
         }
+        // Rawline's own additions: WDTT Plus skips names it does not know.
+        if (q.has("workers")) obj["workers"] = q.valueFully("workers").toIntOrNull() ?: return false
+        // An empty turn_sni switches it off; the other two have no such value.
+        if (q.has("turn_sni")) obj["turn_sni"] = q.valueFully("turn_sni")
+        for (key in listOf("fingerprint", "client_ids")) if (q.valueFully(key).isNotEmpty()) obj[key] = q.valueFully(key)
+        for (key in listOf("tcp_only", "rt_masque", "rt_masque_server_bootstrap", "vkcalls_preflight")) if (q.has(key)) {
+            obj[key] = when (q.valueFully(key).lowercase(Locale.ROOT)) { "1", "true" -> true; "0", "false" -> false; else -> return false }
+        }
         return parseFromJson(obj)
     }
 
@@ -133,6 +141,11 @@ class WdttPlus : Qwdtt() {
         url.addQueryItem("password", password); url.addQueryItem("hashes", hashes.joinToString(","))
         if (name.isNotBlank()) url.addQueryItem("name", name)
         if (maxWorkers in 9..108) url.addQueryItem("max_workers", maxWorkers.toString())
+        // All of them, under names WDTT Plus skips: the receiver fills what a link leaves out with its own import defaults.
+        url.addQueryItem("workers", workers.toString()); url.addQueryItem("turn_sni", turnSni)
+        url.addQueryItem("fingerprint", fingerprint); url.addQueryItem("client_ids", clientIds)
+        for ((key, on) in listOf("tcp_only" to tcpOnly, "rt_masque" to rtMasque, "rt_masque_server_bootstrap" to rtMasqueServerBootstrap,
+            "vkcalls_preflight" to vkCallsPreflight)) url.addQueryItem(key, if (on) "1" else "0")
         return url.build()
     }
 

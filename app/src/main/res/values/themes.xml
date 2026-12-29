@@ -56,6 +56,13 @@
         <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
         <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
         <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <!-- Also in the base theme: AppCompat applies it again over ours when day and night change. -->
+        <item name="switchStyle">@style/MobileSwitch</item>
+        <item name="android:switchStyle">@style/MobilePlatformSwitch</item>
+        <item name="checkboxStyle">@style/MobileCheckBox</item>
+        <item name="android:checkboxStyle">@style/MobilePlatformCheckBox</item>
+        <item name="radioButtonStyle">@style/MobileRadioButton</item>
+        <item name="android:radioButtonStyle">@style/MobilePlatformRadioButton</item>
         <item name="preferenceTheme">@style/PreferenceThemeOverlay.SagerNet</item>
 
     </style>
@@ -116,6 +123,13 @@
         <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
         <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
         <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <!-- Also in the base theme: AppCompat applies it again over ours when day and night change. -->
+        <item name="switchStyle">@style/MobileSwitch</item>
+        <item name="android:switchStyle">@style/MobilePlatformSwitch</item>
+        <item name="checkboxStyle">@style/MobileCheckBox</item>
+        <item name="android:checkboxStyle">@style/MobilePlatformCheckBox</item>
+        <item name="radioButtonStyle">@style/MobileRadioButton</item>
+        <item name="android:radioButtonStyle">@style/MobilePlatformRadioButton</item>
 
         <item name="android:dialogCornerRadius">@dimen/dialog_corner_radius</item>
 
@@ -229,6 +243,8 @@
         <item name="chipCornerRadius">?attr/qtRowRadius</item>
     </style>
     <style name="Widget.SagerNet.Chip.Choice" parent="Widget.MaterialComponents.Chip.Choice">
+        <!-- The fill shows the choice; a spreading ripple over it looked like a stain. -->
+        <item name="rippleColor">@android:color/transparent</item>
         <item name="chipCornerRadius">?attr/qtRowRadius</item>
         <item name="chipMinHeight">40dp</item>
         <item name="chipBackgroundColor">@color/mobile_chip_fill</item>

@@ -156,34 +156,28 @@ class WdttPlusAdmin(private val server: DeployServer) {
 
 /**
  * One SSH connection per server while its screens are used, as the original apps keep it: a handshake for every request
- * made the server screens slow. A changed address, login or secret opens a new one; a dead one is replaced once.
+ * made the server screens slow. A changed address, login or secret opens a new one; a dead one is replaced once and an
+ * idle one closes after a minute.
  */
 internal object SshSessions {
-    private class Kept(val identity: String, val session: Session)
-    private val kept = HashMap<String, Kept>()
+    private val connections = SharedConnections<Session>(60_000, { it.isConnected }, { it.disconnect() })
     private fun identity(server: DeployServer) = listOf("host", "sshPort", "user", "auth", "sshPassword", "key", "keyPassword", "hostKey").joinToString("|") { server[it] }
 
-    private fun session(server: DeployServer): Pair<Session, Boolean> = synchronized(kept) {
-        val current = kept[server.id]
-        if (current != null && current.identity == identity(server) && current.session.isConnected) return current.session to true
-        current?.let { runCatching { it.session.disconnect() } }
-        val fresh = WdttPlusAdmin(server).session()
-        kept[server.id] = Kept(identity(server), fresh)
-        fresh to false
-    }
+    /** Never waits: a screen calls it as it closes. */
+    fun close(server: DeployServer) = connections.close(server.id)
 
-    fun close(server: DeployServer) = synchronized(kept) { kept.remove(server.id)?.let { runCatching { it.session.disconnect() } } }
+    fun open(server: DeployServer, since: Int? = null) = connections.open(server.id, identity(server), since) { WdttPlusAdmin(server).session() }
+    fun release(lease: SharedConnections.Lease<Session>) = connections.release(lease)
+    fun replace(lease: SharedConnections.Lease<Session>) = connections.replace(lease)
 
     /** Only transport failures are retried: an answer of the server, good or bad, is final. */
     inline fun <T> use(server: DeployServer, call: (Session) -> T): T {
-        val (session, reused) = open(server)
-        return try { call(session) } catch (error: Exception) {
+        val lease = open(server)
+        try { return call(lease.connection) } catch (error: Exception) {
             val transport = error is com.jcraft.jsch.JSchException || (error is java.io.IOException && error !is MrttApiException)
-            if (!reused || !transport) throw error
-            close(server)
-            call(open(server).first)
-        }
+            if (!lease.reused || !transport || !replace(lease)) throw error
+        } finally { release(lease) }
+        val again = open(server, lease.epoch)
+        try { return call(again.connection) } finally { release(again) }
     }
-
-    @PublishedApi internal fun open(server: DeployServer) = session(server)
 }

@@ -1,5 +1,8 @@
 package app.rawline.mobile.ui.profile
 
+import app.rawline.mobile.ui.holdFirstFrame
+import app.rawline.mobile.utils.ru
+
 import android.annotation.SuppressLint
 import android.content.DialogInterface
 import android.content.Intent
@@ -43,6 +46,7 @@ import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.ui.ThemedActivity
 import app.rawline.mobile.ui.ValidationForm
+import app.rawline.mobile.ui.iplist.EndpointSourceSection
 import app.rawline.mobile.ui.json.JsonEditorActivity
 import app.rawline.mobile.ui.json.ProfileJson
 import app.rawline.mobile.validation.Issue
@@ -114,6 +118,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
 
     /** Set when the preference screen is rebuilt from edited JSON, so the rebuilt screen starts dirty. */
     private var dirtyAfterRebuild = false
+    private var endpointSection: EndpointSourceSection? = null
     private var rawJsonSynced: String? = null
     private var initialCache: Map<String,String>? = null
     private fun cacheSnapshot() = moe.matsuri.nb4a.TempDatabase.profileCacheDao.all()
@@ -186,13 +191,14 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                     editingOutbound = loaded as T
                 }
                 editingOutbound.init()
+                EndpointSourceSection.load(if (editingId == 0L) null else proxyEntity, DataStore.editingGroup, editingOutbound)
 
                 onMainDispatcher {
-                    supportFragmentManager.beginTransaction()
+                    if (!isDestroyed) supportFragmentManager.beginTransaction()
                         .replace(R.id.settings, MyPreferenceFragmentCompat())
-                        .commit()
+                        .commitNowAllowingStateLoss()
                 }
-            }
+            }.holdFirstFrame(window.decorView)
         } else {
             isSubscription = intent.getBooleanExtra(EXTRA_IS_SUBSCRIPTION, false)
         }
@@ -222,7 +228,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
             val loaded = entity?.outbound
             if (entity == null || loaded == null || !createEntity().javaClass.isInstance(loaded)) {
                 // The profile was deleted meanwhile: there is nothing left to edit.
-                Toast.makeText(this, "Профиль удалён, редактирование закрыто", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, ru("Профиль удалён, редактирование закрыто"), Toast.LENGTH_LONG).show()
                 finish()
                 return false
             }
@@ -232,9 +238,10 @@ abstract class ProfileSettingsActivity<T : Outbound>(
         }
         val draft = moe.matsuri.nb4a.TempDatabase.profileCacheDao.all()
         editingOutbound.init()
+        EndpointSourceSection.load(if (editingId == 0L) null else proxyEntity, DataStore.editingGroup, editingOutbound)
         for (entry in draft) moe.matsuri.nb4a.TempDatabase.profileCacheDao.put(entry)
         if (draft.none { it.key !in setOf(Key.PROFILE_ID, Key.PROFILE_GROUP) } && draftWasDirty)
-            Toast.makeText(this, "Несохранённые изменения потеряны: система выгрузила приложение", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, ru("Несохранённые изменения потеряны: система выгрузила приложение"), Toast.LENGTH_LONG).show()
         return true
     }
 
@@ -317,6 +324,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
         outbound.serialize()
 
         val editingId = DataStore.editingId
+        val endpointJson = EndpointSourceSection.pendingJson()
         if (editingId == 0L) {
             val targetGroup = app.rawline.mobile.database.GroupRepo.get(DataStore.editingGroup)
             if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(targetGroup)) {
@@ -326,7 +334,9 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 }
                 return
             }
-            DataStore.editingId = ProfileManager.createProfile(DataStore.editingGroup, outbound).id
+            val created = ProfileManager.createProfile(DataStore.editingGroup, outbound).id
+            if (endpointJson != null) EndpointSourceSection.store(created, endpointJson)
+            DataStore.editingId = created
         } else {
             val entity = proxyEntity
             if (entity == null) {
@@ -342,7 +352,10 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 return
             }
             // dialog_edit_profile.cpp:947-951: saving a profile the running config uses asks for a restart.
-            if (ProfileManager.updateOutbound(entity.putOutbound(outbound)) && ProfileManager.runningUses(entity.id)) {
+            // The source first: whoever hears about the new outbound reads it then.
+            val endpointChanged = endpointJson != null && EndpointSourceSection.store(entity.id, endpointJson)
+            val changed = ProfileManager.updateOutbound(entity.putOutbound(outbound))
+            if ((changed || endpointChanged) && ProfileManager.runningUses(entity.id)) {
                 setResult(RESULT_OK, Intent().putExtra(EXTRA_RESTART_NEEDED, true))
             }
         }
@@ -421,8 +434,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
         menu.findItem(R.id.action_apply)?.apply { isVisible = DataStore.dirty; icon?.setTint(app.rawline.mobile.ui.MobilePalette.accent(this@ProfileSettingsActivity)) }
         menu.findItem(R.id.action_move)?.apply {
             if (DataStore.editingId != 0L // not new profile
-                && SagerDatabase.groupDao.getById(DataStore.editingGroup)?.isSubscription == false
-                && SagerDatabase.groupDao.allGroups().count { !it.isSubscription } > 1 // have other basic group
+                && SagerDatabase.groupDao.allGroups().any { !it.archive && it.id != DataStore.editingGroup }
             ) isVisible = true
         }
         menu.findItem(R.id.action_create_shortcut)?.apply {
@@ -460,6 +472,14 @@ abstract class ProfileSettingsActivity<T : Outbound>(
         if (key != Key.PROFILE_DIRTY) {
             updateDirtyState()
         }
+        if (key == EndpointSourceSection.KEY_MODE || key == EndpointSourceSection.KEY_LIST) {
+            runOnUiThread { endpointSection?.refresh() }
+        }
+    }
+
+    /** The address search's "use as the server's own address": the profile stops following an IP list. */
+    fun useOwnEndpoint() {
+        endpointSection?.useOwn()
     }
 
     abstract fun PreferenceFragmentCompat.createPreferences(
@@ -485,6 +505,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
                     if (savedInstanceState != null && !restoreAfterRecreation()) return
                     createPreferences(savedInstanceState, rootKey)
+                    endpointSection = EndpointSourceSection(this@MyPreferenceFragmentCompat).also { it.attach() }
                     attachValidation(this@MyPreferenceFragmentCompat)
                 }
             } catch (e: Exception) {
@@ -560,7 +581,7 @@ abstract class ProfileSettingsActivity<T : Outbound>(
                 val activity = requireActivity() as ProfileSettingsActivity<*>
                 val ent = activity.proxyEntity!!
                 val targets = SagerDatabase.groupDao.allGroups()
-                    .filter { !it.isSubscription && it.id != ent.groupId }
+                    .filter { !it.archive && it.id != ent.groupId }
                 MobileAlertDialogBuilder(activity)
                     .setTitle(R.string.profiles_move_to_group)
                     .setItems(targets.map { it.displayName() }.toTypedArray()) { _, which ->

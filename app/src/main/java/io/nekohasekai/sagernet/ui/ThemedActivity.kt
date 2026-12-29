@@ -22,7 +22,7 @@ abstract class ThemedActivity : AppCompatActivity, androidx.preference.Preferenc
     constructor(contentLayoutId: Int) : super(contentLayoutId)
 
     companion object {
-        // The scrims androidx.activity uses for 3-button navigation before API 29 (from 29 the system draws one).
+        // The scrims androidx.activity uses for 3-button navigation.
         private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
@@ -38,16 +38,16 @@ abstract class ThemedActivity : AppCompatActivity, androidx.preference.Preferenc
     /** The new style's icons live in res/drawable-mcc999: only its screens ask for that country code, notifications and widgets never do. */
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(newBase.createConfigurationContext(Configuration(newBase.resources.configuration).apply { mcc = 999 }))
+        app.rawline.mobile.utils.RuText.refresh(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (!isDialog) {
-            Theme.apply(this)
-        } else {
-            Theme.applyDialog(this)
-        }
+        applyLook()
         Theme.applyNightTheme()
         if (!isDialog) enableEdgeToEdge(statusBarStyle(), navigationBarStyle())
+
+        // MobileNavigationStrip is what lies under the buttons; the system's own veil would only grey it.
+        if (!isDialog && android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
         super.onCreate(savedInstanceState)
         MobileScreenMotion.fullFrameRate(window)
@@ -55,6 +55,8 @@ abstract class ThemedActivity : AppCompatActivity, androidx.preference.Preferenc
         if (!isDialog) MobileScreenMotion.open(this)
         if (!isDialog) MobileScreenMotion.fadeAfterRecreate(this)
         if (!isDialog) window.setBackgroundDrawable(MobileHomeBackdrop())
+        if (!isDialog) MobileNavigationStrip.attach(window)
+        if (!isDialog && MobileStyle.winter) MobileSnow.attach(this)
 
         supportFragmentManager.registerFragmentLifecycleCallbacks(object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
             override fun onFragmentViewCreated(manager: androidx.fragment.app.FragmentManager, fragment: androidx.fragment.app.Fragment, view: android.view.View, state: Bundle?) {
@@ -66,6 +68,22 @@ abstract class ThemedActivity : AppCompatActivity, androidx.preference.Preferenc
             }
         },true)
         uiMode = resources.configuration.uiMode
+    }
+
+    private fun applyLook() = if (isDialog) Theme.applyDialog(this) else Theme.apply(this)
+
+    /**
+     * On a change of day, night or language AppCompat applies the base theme again, over the surface, the shapes and the
+     * font: the screen that opened right after it had the stock switches and titles. This comes before any view is made.
+     */
+    override fun onNightModeChanged(mode: Int) {
+        super.onNightModeChanged(mode)
+        applyLook()
+    }
+
+    override fun onLocalesChanged(locales: androidx.core.os.LocaleListCompat) {
+        super.onLocalesChanged(locales)
+        applyLook()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -96,8 +114,10 @@ abstract class ThemedActivity : AppCompatActivity, androidx.preference.Preferenc
         }
     }
 
-    /** Navigation bar icons follow the window background; 3-button navigation keeps a scrim. */
-    private fun navigationBarStyle() = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { !MobilePalette.light }
+    /** Navigation bar icons follow the window background. Android 7 has only white buttons: they keep the dark scrim. */
+    private fun navigationBarStyle() =
+        if (android.os.Build.VERSION.SDK_INT < 26) SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { !MobilePalette.light }
+        else SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { !MobilePalette.light }
 
     override fun onContentChanged() {
         super.onContentChanged()

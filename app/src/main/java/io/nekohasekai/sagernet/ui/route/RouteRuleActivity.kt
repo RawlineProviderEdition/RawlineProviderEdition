@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import app.rawline.mobile.ui.holdFirstFrame
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
@@ -58,6 +59,9 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
         const val EXTRA_RULE = "rule"
         const val EXTRA_INDEX = "index"
         const val RESULT_DELETE = RESULT_FIRST_USER
+
+        /** With RESULT_OK: the saved rule also gets a copy below it. */
+        const val EXTRA_DUPLICATE = "duplicate"
 
         private const val STATE_ADVANCED = "advancedExpanded"
         private const val KEY_ADVANCED_TOGGLE = "advancedToggle"
@@ -156,7 +160,7 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
                 .replace(R.id.settings, RuleFragment())
                 .commitNowAllowingStateLoss()
             DataStore.profileCacheStore.registerChangeListener(this@RouteRuleActivity)
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -224,6 +228,9 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.profile_config_menu, menu)
+        if (index >= 0 && rule.type != RuleType.ENDPOINT_PREFERRED_BY.id) {
+            menu.add(android.view.Menu.NONE, R.id.action_rule_duplicate, android.view.Menu.NONE, R.string.iplist_duplicate)
+        }
         return true
     }
 
@@ -231,6 +238,11 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
         when (item.itemId) {
             R.id.action_apply -> {
                 if (loaded) save()
+                return true
+            }
+
+            R.id.action_rule_duplicate -> {
+                if (loaded) save(duplicate = true)
                 return true
             }
 
@@ -269,7 +281,7 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
             .show()
     }
 
-    private fun save() {
+    private fun save(duplicate: Boolean = false) {
         // RouteItem::accept: errors keep the editor open, warnings never do.
         if (fragment?.form?.validateAll() == false) return
         val edited = editedRule()
@@ -289,22 +301,23 @@ class RouteRuleActivity : ThemedActivity(R.layout.layout_config_settings), OnPre
                 MobileAlertDialogBuilder(this@RouteRuleActivity)
                     .setTitle(R.string.route_rule_catch_all_title)
                     .setMessage(R.string.route_rule_catch_all)
-                    .setPositiveButton(R.string.yes) { _, _ -> finishWith(edited) }
+                    .setPositiveButton(R.string.yes) { _, _ -> finishWith(edited, duplicate) }
                     .setNegativeButton(R.string.no, null)
                     .show()
             } else {
-                finishWith(edited)
+                finishWith(edited, duplicate)
             }
         }
     }
 
-    private fun finishWith(edited: RouteRule, checkWifi: Boolean = true) {
+    private fun finishWith(edited: RouteRule, duplicate: Boolean, checkWifi: Boolean = true) {
         val usesWifi = edited.wifi_ssid.any { it.isNotBlank() } || edited.wifi_bssid.any { it.isNotBlank() }
         if (checkWifi && usesWifi && WifiStateAccess.status(this) != WifiStateAccess.Status.OK) {
-            wifiFlow.run { finishWith(edited, false) }
+            wifiFlow.run { finishWith(edited, duplicate, false) }
             return
         }
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_RULE, RouteJson.ruleToJson(edited)).putExtra(EXTRA_INDEX, index))
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_RULE, RouteJson.ruleToJson(edited)).putExtra(EXTRA_INDEX, index)
+            .putExtra(EXTRA_DUPLICATE, duplicate))
         finish()
     }
 

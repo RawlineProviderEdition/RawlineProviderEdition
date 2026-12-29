@@ -1,5 +1,6 @@
 package app.rawline.mobile.group
 
+import app.rawline.mobile.ui.warp.WarpProfiles
 import android.os.SystemClock
 import app.rawline.mobile.bg.carrier.NativeHashPolicy
 import app.rawline.mobile.R
@@ -12,6 +13,7 @@ import app.rawline.mobile.database.GroupSortMethod
 import app.rawline.mobile.database.ServerSortRule
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.types.Custom
+import app.rawline.mobile.outbound.types.Http
 import app.rawline.mobile.outbound.types.OlcRtc
 import app.rawline.mobile.outbound.types.Qwdtt
 import app.rawline.mobile.route.IncyAutoroutingFetcher
@@ -39,6 +41,7 @@ import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.validation.vplural
 import app.rawline.mobile.validation.vtr
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /** GroupUpdater::refresh, importDocuments and afterUrlTest (GroupUpdater.cpp:465-683) over the Room data layer. */
@@ -101,7 +104,21 @@ internal object SubscriptionRefresh {
         }
         val parsed = result.outbounds
         // Android-only (#53): filtered servers never enter the sink, so the diff deletes the ones already stored.
-        val servers = if (options.ignoreNameFilters) parsed else SubscriptionNameFilter.apply(parsed, options, group.name)
+        val named = if (options.ignoreNameFilters) parsed else SubscriptionNameFilter.apply(parsed, options, group.name)
+        // A country an earlier IP test found for the same content counts as known, so a refused server is not imported again.
+        val countryRules = CountryRules.parse(options.countryFilter)
+        val verdicts = if (countryRules.active) SubscriptionCountryVerdicts.load(gid) else HashMap()
+        val servers = if (!countryRules.active) named else {
+            val arrived = HashSet<String>()
+            val admitted = named.filter {
+                val content = contentKey(it)
+                arrived.add(content)
+                countryRules.accepts(verdicts[content])
+            }
+            // Verdicts for content the subscription no longer sends would only grow the store.
+            verdicts.keys.retainAll(arrived)
+            admitted
+        }
         if (servers.isEmpty()) {
             if (info.valid) saveMetadata(group, info)
             val message = str(R.string.subs_filtered_all_aborted, parsed.size)
@@ -141,6 +158,7 @@ internal object SubscriptionRefresh {
         // Taken before anything is deleted: qWDTT nodes keep their hashes, qWDTT and olcRTC their device across the update.
         val previousOutbounds = ProfileManager.members(gid).associate { it.id to it.outbound }
         val previousNative = previousOutbounds.values.filterIsInstance<Qwdtt>()
+        val checkedProxies = Http.checkedProxies(previousOutbounds.values)
 
         // Deleted for good, for the route rules that named them.
         val removed = ArrayList<Long>()
@@ -160,9 +178,16 @@ internal object SubscriptionRefresh {
         Logs.i(">>>>>>>> " + str(R.string.subs_processing))
         for (outbound in servers) {
             if (outbound is Qwdtt) NativeHashPolicy.preserve(outbound, previousNative)
+            else NativeHashPolicy.preserveOther(outbound, previousOutbounds.values)
+            Http.preserveCertificateCheck(outbound, checkedProxies)
             sink.add(outbound)
         }
         sink.finish(old)
+        // Rows that could not be stored replace nothing: the old servers stay and the update is tried again.
+        if (sink.failed) {
+            dbError(gid)
+            dbFailed = true
+        }
         Logs.i(">>>>>>>> " + str(R.string.subs_process_complete))
         val report = result.report()
         report.setImported(sink.stored())
@@ -199,7 +224,7 @@ internal object SubscriptionRefresh {
             // name in this refresh replaces it, or a provider that rotates its servers would pile up copies.
             val arrivedNames = sink.entries.mapTo(HashSet()) { it.display }
             val oldNames = old.associate { it.id to it.display }
-            for (id in plan.stale) (if (id in working && oldNames[id] !in arrivedNames) keptWorking else stale).add(id)
+            for (id in plan.stale) (if (sink.failed || id in working && oldNames[id] !in arrivedNames) keptWorking else stale).add(id)
 
             val previousOrder = ProfileManager.memberIds(gid)
             val order = ArrayList(plan.order)
@@ -265,12 +290,25 @@ internal object SubscriptionRefresh {
         filtered.stopped?.let { stoppedRunning = it }
         if (!filtered.ok) dbFailed = true
 
+        // Country rules judge by an IP test: members with a known country are settled here, the rest once tested.
+        // The tester always exists in :bg, so this pass is never final.
+        var untested: List<Long> = emptyList()
+        if (countryRules.active) {
+            val countries = SubscriptionFilters.applyCountryRules(gid, countryRules, verdicts, final = false)
+            changeText += countries.report
+            untested = countries.untested
+            disturbed.addAll(countries.deleted)
+            removed.addAll(countries.deleted)
+            countries.stopped?.let { stoppedRunning = it }
+            if (!countries.ok) dbFailed = true
+        }
+
         SubscriptionRouteRebind.rebind(gid, removed, snapshot.routeNames)
         // The subscription's own order replaced the group's above.
         if (disturbed.isNotEmpty() || ProfileManager.memberIds(gid) != snapshot.membersBefore) GroupSort.resortLater(gid)
         if (options.effectiveSortRule == ServerSortRule.NAME) GroupSort.sortProfiles(gid, GroupSortAction(GroupSortMethod.BY_NAME))
         // Stamped only once the update went through, so an interrupted one is retried instead of counting as fresh.
-        if (!urlChanged(gid, url)) {
+        if (!sink.failed && !dbFailed && !urlChanged(gid, url)) {
             SagerDatabase.groupDao.setSubscriptionInfo(gid, System.currentTimeMillis() / 1000, metadata)
             GroupRepo.postUpdate(gid)
         }
@@ -292,6 +330,12 @@ internal object SubscriptionRefresh {
 
         if (!notifyErrors && DataStore.subNotifyUpdate && changeText.trim() != str(R.string.subs_nothing)) {
             SubscriptionNotifications.updated(group)
+        }
+        if (untested.isNotEmpty()) {
+            Logs.i(str(R.string.subs_country_testing, untested.size, group.name))
+            // The URL test waits for the country test, so it skips the profiles that one removes.
+            SubscriptionQueue.requestCountryTest(gid, untested)
+            return
         }
         if (options.urlTest) SubscriptionQueue.requestUrlTest(gid, ProfileManager.memberIds(gid).filter { it !in stickyIds })
     }
@@ -465,10 +509,11 @@ internal object SubscriptionRefresh {
         disturbed: MutableList<Long>,
         removed: MutableList<Long>,
     ): Snapshot? {
-        // Auto selectors are local state, not servers the remote sent: keep them out of the diff.
+        // Auto selectors and WARP profiles made here are local state, not servers the remote sent: keep them out of the diff.
         var members = ProfileManager.members(gid)
+        val keptWarp = WarpProfiles.keptIds()
         val sticky = members.withIndex()
-            .filter { it.value.type == AUTOSELECTOR }
+            .filter { it.value.type == AUTOSELECTOR || WarpProfiles.isKept(it.value, keptWarp) }
             .map { it.index to it.value.id }
         val stickyIds = sticky.mapTo(HashSet()) { it.second }
         val membersBefore = members.map { it.id }
@@ -558,6 +603,31 @@ internal object SubscriptionRefresh {
         return ImportResult(target, count, reported = true)
     }
 
+    /** afterCountryTest (GroupUpdater.cpp): the final pass of the country rules, then the URL test it held back. */
+    suspend fun afterCountryTest(gid: Long) {
+        val group = GroupRepo.get(gid) ?: return
+        if (group.archive) return
+        val options = group.subOptions
+        val rules = CountryRules.parse(options.countryFilter)
+        if (rules.active) {
+            val countries = SubscriptionFilters.applyCountryRules(gid, rules, SubscriptionCountryVerdicts.load(gid), final = true)
+            var report = countries.report
+            if (countries.untested.isNotEmpty()) report += "\n" + str(R.string.subs_country_untested_kept, countries.untested.size)
+            if (report.isNotEmpty()) {
+                val heading = str(R.string.subs_after_country_test, group.name)
+                Logs.i("<<<<<<<< $heading$report")
+                SubscriptionQueue.report(gid, heading.removeSuffix(":"), report.trim(), false)
+            }
+            countries.stopped?.let { reconnectSuccessor(gid, it) }
+            SubscriptionQueue.groupChanged(gid, countries.deleted)
+        }
+        if (options.urlTest) {
+            val keptWarp = WarpProfiles.keptIds()
+            val members = ProfileManager.members(gid).filter { it.type != AUTOSELECTOR && !WarpProfiles.isKept(it, keptWarp) }
+            SubscriptionQueue.requestUrlTest(gid, members.map { it.id })
+        }
+    }
+
     /** afterUrlTest (GroupUpdater.cpp:669-683). */
     suspend fun afterUrlTest(gid: Long) {
         val group = GroupRepo.get(gid) ?: return
@@ -605,12 +675,14 @@ internal object SubscriptionRefresh {
     }
 
     private fun parse(body: String): ProfileImport.Result =
-        ProfileImport.parse(body, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext())
+        ProfileImport.parse(body, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext(), DataStore.subSplitBalancers)
 
     /** The stored JSON of a type this build cannot parse is kept as is (re-exporting would drop its fields). */
-    private fun contentKey(profile: ProxyEntity): String = SubscriptionReconcile.contentKey(
+    internal fun contentKey(profile: ProxyEntity): String = SubscriptionReconcile.contentKey(
         if (profile.outbound.invalid) profile.outboundJson else profile.outbound.exportToStorageJson().toCompact()
     )
+
+    private fun contentKey(outbound: Outbound): String = SubscriptionReconcile.contentKey(outbound.exportToJson().toCompact())
 
     private fun identityKey(profile: ProxyEntity): String =
         subscriptionIdentityKey(profile.outbound)
@@ -629,6 +701,10 @@ internal object SubscriptionRefresh {
         val entries = ArrayList<NewEntry>()
         private val chunk = ArrayList<Outbound>()
 
+        /** The database refused some of the new rows. */
+        var failed = false
+            private set
+
         /** stored (GroupUpdater.cpp): rows that really reached the database, added or reused from the group. */
         fun stored(): Int = entries.count { it.id > 0 }
         private val entryIndex = ArrayList<Int>()
@@ -639,7 +715,7 @@ internal object SubscriptionRefresh {
 
         suspend fun add(outbound: Outbound) {
             if(outbound is app.rawline.mobile.outbound.types.Qwdtt && !outbound.deviceIdProvided) {
-                outbound.deviceId=NativeHashPolicy.defaultDeviceId(DeviceDetails.get().hwid)
+                outbound.deviceId=NativeHashPolicy.ownDeviceId()
                 outbound.deviceIdProvided=true
             }
             val entry = NewEntry(outbound.displayTypeAndName())
@@ -707,7 +783,10 @@ internal object SubscriptionRefresh {
             try {
                 val rows = ProfileManager.addProfileBatch(chunk, gid)
                 rows.forEachIndexed { i, row -> entries[entryIndex[i]].id = row.id }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                failed = true
                 Logs.w(e)
             }
             chunk.clear()

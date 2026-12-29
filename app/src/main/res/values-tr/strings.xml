@@ -201,7 +201,6 @@
     <string name="wireguard_public_key">Eş Umumi Anahtarı</string>
     <string name="wireguard_local_address">Yerel Adres</string>
     <string name="generating">Oluşturuluyor…</string>
-    <string name="warp_generate">Yapılandırma Oluştur</string>
     <string name="naive_insecure_concurrency">Güvensiz Eşzamanlılık</string>
     <string name="naive_insecure_concurrency_summary">Kötü ağ koşullarında daha sağlam olmak için N eşzamanlı tünel bağlantısı kullan. Daha fazla bağlantı, tünellemeyi algılamayı kolaylaştırır ve daha az güvenli hale getirir. Bu proje, trafik çözümlemesine karşı en güçlü güvenlik için çaba göstermektedir. Güvensiz bir şekilde kullanmak amacını bozar.
 \n
@@ -1454,31 +1453,9 @@
     <string name="warp_state_on">Açık · %s</string>
     <string name="warp_state_off">Kapalı</string>
     <string name="warp_enable">WARP\'ı etkinleştir</string>
-    <string name="warp_enable_sum">Aşağıdaki yapılandırmanın çıkış olarak kullanılmasını sağlar, WARP dışı VPN\'leri kısıtlayan hizmetleri atlamak için kullanışlıdır</string>
-    <string name="warp_mode">Mod</string>
-    <string name="warp_mode_sum">%s\nWireGuard UDP üzerinde çalışır. AmneziaWG, WARP uyumlu çöp ve gizleme paketleri ekler. MASQUE, HTTP/3 veya HTTP/2 üzerinde tüneller.</string>
-    <string name="warp_amnezia_generating">AmneziaWG QUIC imzası oluşturuluyor…</string>
-    <string name="warp_amnezia_missing">AmneziaWG\'nin henüz QUIC imzası yok: \"Yapılandırma Oluştur\" düğmesine dokunun.</string>
-    <string name="warp_wireguard_note">WARP vekil sunucunuzun üzerinde çalışır: WireGuard, UDP ileten bir vekil sunucuya ihtiyaç duyar.</string>
-    <string name="warp_masque_note">WARP vekil sunucunuzun üzerinde çalışır: HTTP/3 üzerinde MASQUE, UDP ileten bir vekil sunucuya ihtiyaç duyar; HTTP/2 üzerinde yalnızca TCP\'ye ihtiyaç duyar.</string>
-    <string name="warp_endpoint">Uç nokta</string>
-    <string name="warp_private_key">Gizli anahtar</string>
-    <string name="warp_public_key">Açık anahtar</string>
-    <string name="warp_peer_public_key">Eş açık anahtarı</string>
-    <string name="warp_peer_public_key_message">Sunucunun açık anahtarının Base64 DER\'i. Ayarlandığında sunucu sertifikasını sabitler.</string>
-    <string name="warp_interface_addresses">Arayüz adresleri</string>
-    <string name="warp_reserved">Ayrılmış</string>
-    <string name="warp_http_version">HTTP sürümü</string>
-    <string name="warp_http_version_sum">%s\nHTTP/3 UDP üzerinde çalışır; HTTP/2, TCP üzerinde TLS üzerinden çalışır ve UDP engellendiğinde çalışır.</string>
-    <string name="warp_http3_fallback">HTTP/3 (HTTP/2\'ye geri dönüş)</string>
-    <string name="warp_http3_only">Yalnızca HTTP/3</string>
-    <string name="warp_registration">Kayıt</string>
-    <string name="warp_generate_sum">Seçilen modda Cloudflare API\'den yeni bir yapılandırma alır</string>
     <string name="warp_generate_success">Başarılı!</string>
-    <string name="warp_generate_failed">WARP yapılandırması oluşturulamadı</string>
     <string name="warp_api_hosts">Kayıt alan adları</string>
     <string name="warp_api_hosts_message">Satır başına bir alan adı. Sırayla denenir ve kaydı kabul eden ilk kullanılır. %s kullanmak için boş bırakın.</string>
-    <string name="warp_not_generated">WARP etkinleştirildi ama yapılandırması oluşturulmadı. Ayarlar › Yönlendirme › WARP\'ta oluşturun.</string>
     <string name="warp_generate_identity">WARP kimliği oluştur</string>
     <string name="warp_generate_identity_wireguard_sum">Bir Cloudflare WARP hesabı oluşturun ve yukarıdaki anahtar, adres ve uç nokta alanlarını doldurun</string>
     <string name="warp_generate_identity_masque_sum">MASQUE için yeni bir Cloudflare WARP cihazı kaydedin ve yukarıdaki anahtar, adres ve sunucu alanlarını doldurun</string>
@@ -2148,6 +2125,7 @@
     <string name="validation_quic_initial_packet_size">0 (varsayılan) veya 1200 ile 1452 arasında olmalıdır.</string>
     <string name="validation_dial_unmodelled">Bu bağlantı seçenekleri desteklenmiyor ve yok sayıldı: %1$s.</string>
     <string name="validation_dial_detour">Bu sunucuya başka bir sunucu üzerinden ulaşmak için detour yerine bir zincir profili oluşturun.</string>
+    <string name="validation_import_lost_hop">Bu sunucuya “%1$s” üzerinden ulaşılıyor, ancak o içe aktarılamadı. Sunucu eklenmedi: doğrudan bağlantı ona kendi adresinizi gösterirdi.</string>
     <string name="validation_xray_download_network">İndirme tarafı da XHTTP kullanmalıdır: \"network\": \"xhttp\" yazın.</string>
     <string name="validation_xray_download_address">İndirme sunucusunun adresini ekleyin, örneğin \"address\": \"dl.example.com\".</string>
     <string name="validation_xray_download_port">1 ile 65535 arasında bir port numarası olmalı ve tırnaksız yazılmalıdır, örneğin \"port\": 443.</string>
@@ -2322,7 +2300,7 @@
     <string name="validation_ovpn_eku">TLS Web Server Authentication gibi bir ad veya 1.3.6.1.5.5.7.3.1 gibi bir OID kullanın.</string>
     <string name="validation_ovpn_empty_entry">İki iki nokta üst üste arasındaki boş girdiyi kaldırın.</string>
     <string name="validation_ovpn_tls_cipher">\"%1$s\", çekirdeğin desteklediği bir TLS 1.2 şifre paketi değil, örneğin ECDHE-RSA-AES256-GCM-SHA384.</string>
-    <string name="validation_ovpn_tls_group">\"%1$s\", çekirdeğin desteklediği bir TLS grubu değil. İki nokta üst üste ile ayrılmış X25519, P-256, P-384 veya P-521 kullanın.</string>
+    <string name="validation_ovpn_tls_group">\"%1$s\", çekirdeğin desteklediği bir TLS grubu değil. İki nokta üst üste ile ayrılmış X25519, X25519MLKEM768, P-256, P-384 veya P-521 kullanın.</string>
     <string name="validation_ovpn_fragment">0 (kapalı) veya en az 68 olmalıdır.</string>
     <string name="validation_ovpn_remote_brackets">IPv6 adresini köşeli parantez olmadan yazın.</string>
     <string name="validation_ovpn_static_unused">Statik anahtar modu bu ayarı kullanmaz; temizleyin veya modu TLS\'ye çevirin.</string>
@@ -2502,7 +2480,7 @@
     <string name="validation_route_process_name_path">Yalnızca programın dosya adını yazın, örneğin chrome.exe; yol içeren bir ad asla eşleşmez. Tam yolu eşleştirmek için bunun yerine bir işlem yolu koşulu kullanın.</string>
     <string name="validation_route_process_path_absolute">Tam yolu yazın, örneğin C:\\Program Files\\App\\app.exe veya /usr/bin/app.</string>
     <string name="validation_route_rule_set_unknown">Bilinmeyen kural seti. geosite-google gibi yerleşik bir ad veya ikili bir .srs dosyasının http(s) URL\'sini kullanın.</string>
-    <string name="validation_route_fragment_exclusive">Bir route-options kuralı hem tls_fragment hem tls_record_fragment açamaz; birini tutun veya ikisini de kabul eden bir route kuralı kullanın.</string>
+    <string name="validation_route_fragment_exclusive">Bir route-options kuralı hem tls_fragment hem tls_record_fragment açamaz; birini tutun.</string>
     <string name="validation_route_options_empty">Bir route-options kuralı en az bir seçenek ayarlamalıdır: override_address, override_port, tls_fragment, tls_record_fragment veya tls_spoof.</string>
     <string name="validation_route_fallback_delay_unused">tls_fragment açık olmadıkça etkisi yoktur.</string>
     <string name="validation_route_no_drop_unused">drop yöntemiyle etkisi yoktur.</string>

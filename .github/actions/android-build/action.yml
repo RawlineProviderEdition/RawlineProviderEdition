@@ -1,8 +1,8 @@
 name: Android build
 description: >-
   Shared build steps for ci.yml and preview.yml: JDK 17, zero-fetch cached RawlineCore AAR + sing-box schema,
-  unified cached staged native transports & carriers (Go installed only on cache miss), parallel routeprofiles +
-  sing-box dashboard fetch, Gradle build cache, and a single high-memory ./gradlew invocation.
+  unified cached staged native transports & carriers (including qWDTT, FreeTurn, olcRTC, CSQTT 2.6),
+  parallel routeprofiles + sing-box dashboard fetch, Gradle build cache, and dynamic CPU/RAM tuned ./gradlew.
 inputs:
   tasks:
     description: Gradle tasks and flags to pass to ./gradlew
@@ -46,14 +46,14 @@ runs:
         path: |
           deployment/carriers
           app/src/main/assets/carrier-licenses
-        key: staged-carriers-v2-${{ env.CARRIER_ABIS_KEY }}-${{ env.CARRIER_QWDTT_REF }}-${{ hashFiles('native-transports.lock.json', 'scripts/stage_native_transports.py', 'scripts/build_qwdtt145.sh', 'scripts/build_freeturn.sh', 'scripts/build_olcrtc.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_android_qwdtt.py', 'scripts/prepare_csqtt_compat_bridge.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/qwdtt/*.go', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
+        key: staged-carriers-v3-${{ env.CARRIER_ABIS_KEY }}-${{ env.CARRIER_QWDTT_REF }}-${{ hashFiles('nb4a.properties', 'native/manifest.json', 'native-transports.lock.json', 'scripts/stage_native_transports.py', 'scripts/build_qwdtt145.sh', 'scripts/build_freeturn.sh', 'scripts/build_olcrtc.sh', 'scripts/build_csqtt26.sh', 'scripts/prepare_qwdtt145.py', 'scripts/prepare_android_qwdtt.py', 'scripts/prepare_csqtt_compat_bridge.py', 'scripts/prepare_private_csqtt.py', 'core-patches/carrier-socks/qwdtt/*.go', 'carriers/qwdtt/*.go', 'carriers/freeturn/**/*.go', 'carriers/freeturn/patch/session/hook.py', 'carriers/olcrtc/*.go', 'carriers/olcrtc/patch/*') }}
     - name: Install Go for native transports (cache miss only)
       if: steps.carriers-cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7
       with:
         go-version: '1.27.4'
         cache: false
-    - name: Stage native transports and build qWDTT, FreeTurn, olcRTC (cache miss only)
+    - name: Stage native transports and build qWDTT, FreeTurn, olcRTC, CSQTT 2.6 (cache miss only)
       if: steps.carriers-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
@@ -67,6 +67,11 @@ runs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' > /dev/null || test -d "$NDK_DIR"
         fi
         export ANDROID_NDK_HOME="$NDK_DIR"
+        sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends pkg-config cmake ninja-build perl gcc-multilib > /dev/null
+        if ! command -v rustup >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
         bash scripts/build_qwdtt145.sh "${TARGET_ABIS[@]}" &
         PID_QWDTT=$!
         bash scripts/build_olcrtc.sh "${TARGET_ABIS[@]}" &
@@ -76,11 +81,19 @@ runs:
           bash scripts/build_freeturn.sh "$ABI" &
           FT_PIDS+=($!)
         done
+        # Build CSQTT 2.6 sequentially across ABIs (installs rustup 1.97.1 & runs host tests on arm64-v8a) in parallel with Go carriers.
+        (
+          for ABI in "${TARGET_ABIS[@]}"; do
+            bash scripts/build_csqtt26.sh "$ABI"
+          done
+        ) &
+        PID_CSQTT26=$!
         wait "$PID_QWDTT"
         wait "$PID_OLC"
         for pid in "${FT_PIDS[@]}"; do
           wait "$pid"
         done
+        wait "$PID_CSQTT26"
         rm -f rawline-freeturn-*.tar.gz
         for ABI in "${TARGET_ABIS[@]}"; do
           test -s "deployment/qwdtt145/$ABI/libqwdtt.so"
@@ -94,6 +107,10 @@ runs:
           cp "deployment/olcrtc/$ABI/libolcrtc.so" "deployment/carriers/$ABI/"
           cp "deployment/olcrtc/$ABI/OLCRTC-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
           cp "deployment/olcrtc/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/olcRTC-SOURCES.txt"
+          (cd "deployment/csqtt26/$ABI"; sha256sum -c SHA256SUMS)
+          cp "deployment/csqtt26/$ABI/libcsqtt26.so" "deployment/carriers/$ABI/"
+          cp "deployment/csqtt26/$ABI/CSQTT26-LICENSE" "app/src/main/assets/carrier-licenses/$ABI/"
+          cp "deployment/csqtt26/$ABI/SOURCES.txt" "app/src/main/assets/carrier-licenses/$ABI/CSQTT26-SOURCES.txt"
         done
     - name: Fetch routeprofiles and sing-box dashboard in parallel
       shell: bash

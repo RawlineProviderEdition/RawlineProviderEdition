@@ -534,7 +534,10 @@ class MasterDns : Outbound("masterdns") {
         return true
     }
 
-    /** masterdns::ExportToLink (masterdns.cpp): the readable dnst:// form. */
+    /**
+     * masterdns::ExportToLink (masterdns.cpp). Empty when dnst:// has no place for a setting (several domains, duplication,
+     * MTU): the profile is then shared in Rawline's own form. The resolver IP list belongs to this installation.
+     */
     override fun exportToLink(): String {
         val link = DnstLink()
         link.tag = name
@@ -544,7 +547,11 @@ class MasterDns : Outbound("masterdns") {
         link.params["mkey"] = encryption_key
         val method = masterDnsEncryptionMethods.indexOf(encryption_method)
         link.params["encryption"] = (if (method >= 0) method else 1).toString()
-        return DnsTunnels.encodeLink(link, false)
+        link.resolvers = resolvers.lines
+        val text = DnsTunnels.encodeLink(link, link.resolvers.isNotEmpty())
+        val own = exportToJson().also { it.remove("resolver_list") }
+        val copy = MasterDns()
+        return if (copy.parseFromLink(text) && copy.exportToJson().toCompact() == own.toCompact()) text else ""
     }
 
     /** masterdns::ExportToJson (masterdns.cpp). */
@@ -567,7 +574,7 @@ class MasterDns : Outbound("masterdns") {
         "encryption_key" to encryption_key,
     )
 
-    /** masterdns::Build (masterdns.cpp): resolvers built from the lines only, Android has no resolver IP lists. */
+    /** masterdns::Build (masterdns.cpp): resolvers built from the lines and the resolver IP list. */
     override fun build(ctx: BuildContext): BuildResult {
         val obj = JsonObject()
         obj["type"] = "masterdns"
@@ -593,7 +600,7 @@ class MasterDns : Outbound("masterdns") {
         else -> SecurityInfo("Weak Cipher", "", SecurityLevel.Weak)
     }
 
-    /** masterdns::Validate (masterdns.cpp), plus the Android-only warning that a resolver IP list is never built. */
+    /** masterdns::Validate (masterdns.cpp). */
     override fun validate(issues: MutableList<Issue>, ctx: BuildContext) {
         super.validate(issues, ctx)
         if (domains.isEmpty()) issues.addIssue(Severity.Error, "domain", DnsTunnelChecks.dnsTunnelDomain(""))
@@ -632,6 +639,5 @@ class MasterDns : Outbound("masterdns") {
                 break
             }
         }
-        if (resolvers.hasIpList()) issues.addIssue(Severity.Warning, "resolver_list", vtr(R.string.validation_resolver_list_android))
     }
 }

@@ -5,12 +5,17 @@ import android.content.Intent
 import android.os.IBinder
 import app.rawline.mobile.aidl.ICoreService
 import app.rawline.mobile.aidl.IChainStepCallback
+import app.rawline.mobile.bg.scan.ScanEngine
+import app.rawline.mobile.bg.scan.StartMode
 import app.rawline.mobile.bg.test.ChainStepRunner
+import app.rawline.mobile.aidl.IScanCallback
 import app.rawline.mobile.aidl.ISubscriptionCallback
 import app.rawline.mobile.aidl.ITestSessionCallback
+import app.rawline.mobile.bg.test.ServiceTestRunner
 import app.rawline.mobile.bg.test.TestEngine
 import app.rawline.mobile.bg.test.TestSpec
 import app.rawline.mobile.group.SubscriptionQueue
+import app.rawline.mobile.outbound.json.jsonObjectOf
 
 // Always-bindable :bg host for the probe boxes, so the main process never loads the core.
 class CoreService : Service() {
@@ -22,6 +27,46 @@ class CoreService : Service() {
         override fun stopTests() = TestEngine.stop()
 
         override fun runningTestSession(): Int = TestEngine.runningSession()
+
+        override fun describeServiceChecks(): String = ServiceTestRunner.describe()
+
+        override fun startScan(scanId: Long, mode: Int): String {
+            val result = ScanEngine.start(scanId, StartMode.of(mode))
+            return jsonObjectOf("error" to result.error, "targetsChanged" to result.targetsChanged).toCompact()
+        }
+
+        override fun startWarpFinder(
+            profileId: Long,
+            draftType: String?,
+            draftJson: String?,
+            gid: Long,
+            nodeFilter: String?,
+        ): String {
+            val (id, error) =
+                ScanEngine.startWarpFinder(profileId, draftType.orEmpty(), draftJson.orEmpty(), gid, nodeFilter.orEmpty())
+            return jsonObjectOf("id" to id, "error" to error).toCompact()
+        }
+
+        override fun setWarpFinderNodeFilter(id: Long, nodeFilter: String?) =
+            ScanEngine.setWarpFinderNodeFilter(id, nodeFilter.orEmpty())
+
+        override fun pauseScan(id: Long) = ScanEngine.pause(id)
+
+        override fun stopAllScans(persist: Boolean) = ScanEngine.stopAll(persist)
+
+        override fun forgetWarpFinder(id: Long) = ScanEngine.forgetWarpFinder(id)
+
+        override fun scanState(id: Long): String = ScanEngine.stateJson(id).orEmpty()
+
+        override fun activeScans(): String = ScanEngine.activeJson()
+
+        override fun deleteScan(scanId: Long, deleteResultList: Boolean): String = ScanEngine.deleteScan(scanId, deleteResultList)
+
+        override fun ensureScanResultList(scanId: Long): Long = ScanEngine.ensureResultList(scanId)
+
+        override fun registerScanCallback(cb: IScanCallback) = ScanEngine.register(cb)
+
+        override fun unregisterScanCallback(cb: IScanCallback) = ScanEngine.unregister(cb)
 
         override fun startChainStepTest(hops: LongArray?, gid: Long, cb: IChainStepCallback?): Boolean =
             hops != null && cb != null && ChainStepRunner.start(hops.toList(), gid, cb)
@@ -55,10 +100,19 @@ class CoreService : Service() {
             tlsFragment: Boolean,
             tlsRecordFragment: Boolean,
             tlsFragmentFallbackDelay: String?,
+            serverId: Long,
+            registerId: String?,
         ): String = WarpRegistration.register(
             tunnelType, proxy.orEmpty(), apiHosts ?: emptyArray(), useCurrent,
-            tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay.orEmpty(),
+            tlsFragment, tlsRecordFragment, tlsFragmentFallbackDelay.orEmpty(), serverId, registerId.orEmpty(),
         )
+
+        override fun stopWarpRegister(registerId: String?) = WarpRegistration.stop(registerId.orEmpty())
+
+        override fun checkWarp(type: String?, json: String?, serverId: Long, checkId: String?): String =
+            WarpCheck.check(type.orEmpty(), json.orEmpty(), serverId, checkId.orEmpty())
+
+        override fun stopWarpCheck(checkId: String?) = WarpCheck.stop(checkId.orEmpty())
 
         override fun genQuicSignature(domain: String?): String = QuicSignature.generate(domain.orEmpty())
 

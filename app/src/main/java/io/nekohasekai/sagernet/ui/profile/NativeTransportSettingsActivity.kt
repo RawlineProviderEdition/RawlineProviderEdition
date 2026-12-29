@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui.profile
 
+import app.rawline.mobile.utils.ru
+
 import app.rawline.mobile.outbound.types.VkCallHash
 import android.os.Bundle
 import android.text.InputType
@@ -37,8 +39,10 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
     private val absentOptions = mutableSetOf<String>()
     /** The profile's lab account: empty for the first bound one, a slot, or Teams; null where the type has none. */
     private var accountChoice: String? = null
-    /** The account choice to store once the profile is written: (type, server, port, choice, password). */
-    private var pendingAccount: List<Any>? = null
+    /** Takes the account whose sign-in screen just closed, if it was bound. */
+    private var settleAccount: (() -> Unit)? = null
+    /** The binding buttons under the TURN source are open. */
+    private var bindingOpen = false
 
     /** FreeTurn's calls, one per line or comma, as its client reads them. */
     private fun freeturnCalls() = document.string("links").split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -56,6 +60,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         // A choice made in another editor session (cancelled or of another profile) never carries over; the same
         // session's choice comes back after a rotation from the draft that restoreAfterRecreation puts back.
         DataStore.profileCacheStore.remove(cache("account_choice"))
+        DataStore.profileCacheStore.remove(cache("account_adding"))
         if(type == "olcrtc") {
             for((key,value) in mapOf("provider" to "jitsi","transport" to "datachannel","room" to "","key" to "","token" to "","channel" to "","dns" to "8.8.8.8:53"))
                 if(!document.contains(key)) document[key]=value
@@ -158,7 +163,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val order = when(type) {
             "qwdtt" -> listOf("name","server","server_port","mode","password","raw_port","direct_port","diag_key","workers","turn_tcp","custom_turn_ips","obfs","go_dns","device_id")
             "mrtt" -> listOf("name","server","server_port","password","provider","use_server","workers","turn_transport","srtp_mode","custom_turn_ips")
-            "csqtt" -> listOf("name","server","server_port","csqtt_version","password","workers","turn_transport","srtp_mode","obfs","fingerprint","client_ids","custom_turn_ips","device_id")
+            "csqtt" -> listOf("name","server","server_port","csqtt_version","password","workers","turn_transport","dpi_split","srtp_mode","obfs","fingerprint","client_ids","custom_turn_ips","device_id")
             "wdttplus" -> listOf("name","server","server_port","engine","mode","raw_port","wg_port","local_port","password","workers","tcp_only","turn_sni","rt_masque","rt_masque_server_bootstrap","device_id")
             "openflux" -> listOf("name","secret") + openFluxKinds.map { "transport_$it" } + listOf("context")
             "dnstt" -> listOf("name","domain","pubkey","resolvers") + backendFields
@@ -234,7 +239,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 options.keys().filter { it.uppercase()==key }.forEach(options::remove)
                 val text=DataStore.profileCacheStore.getString(cache("mdns.$key")).orEmpty().trim()
                 if(text.isEmpty()) continue
-                options[key]=when(text) { "true" -> true; "false" -> false; else -> text.toLongOrNull() ?: throw IllegalArgumentException("MasterDNS: в поле $key нужно число") }
+                options[key]=when(text) { "true" -> true; "false" -> false; else -> text.toLongOrNull() ?: throw IllegalArgumentException(ru("MasterDNS: в поле $key нужно число")) }
             }
         }
         // The form edits name, MRTT stores the display name in tag.
@@ -300,82 +305,77 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 else -> { result.remove("doc_urls");result.remove("max_token");result.remove("max_uid") }
             }
         }
-        if (type in TEAMS_TYPES && accountChoice!=null) result["prefer_teams"]=accountChoice=="teams"
+        if (type in TEAMS_TYPES && accountChoice!=null) {
+            result["prefer_teams"]=accountChoice=="teams"
+            result["prefer_max"]=accountChoice==app.rawline.mobile.bg.carrier.AccountLab.ANY_MAX || accountChoice.orEmpty().startsWith("max")
+        }
+        // Kept in the profile itself, so copies of one server work through different accounts.
+        accountChoice?.let { result["turn_source"]=it.ifEmpty { app.rawline.mobile.bg.carrier.AccountLab.FIRST } }
         val candidate = OutboundFactory.newByType(type)
         // A profile may be saved without hashes and get them later; the launch asks for them.
         val checked = if(type in listOf("qwdtt","csqtt","mrtt","wdttplus") && result.array("hashes").isEmpty()) result.copy().also { it["hashes"]=JsonArray.of("0".repeat(16)) } else result
-        require(candidate.parseFromJson(checked)) { (candidate as? app.rawline.mobile.outbound.types.OpenFluxKey)?.problem() ?: "Проверьте параметры профиля" }
+        require(candidate.parseFromJson(checked)) { (candidate as? app.rawline.mobile.outbound.types.OpenFluxKey)?.problem() ?: ru("Проверьте параметры профиля") }
         // The account is the launch's: the check stands in for it.
         if(candidate is app.rawline.mobile.outbound.types.Mrtt) candidate.turnAccount=jsonObjectOf("provider" to candidate.provider,"token" to "validation")
         if(candidate is app.rawline.mobile.outbound.types.Freeturn) candidate.vkToken="validation"
         if (candidate is NativeCarrier) app.rawline.mobile.bg.carrier.CarrierPlan.forValidation(candidate).privateConfig(1080,1081,CarrierBridgeCredentials("validation","validation"))
         require(parseFromJson(result))
-        // Validation, the JSON view and the form's checks serialize too: the choice is only noted here and stored by
-        // afterSaved, under the final server, port and password, once the profile is written.
-        pendingAccount=if(accountChoice!=null && result.string("provider")!="teams" && !(this is app.rawline.mobile.outbound.types.Mrtt && useServer && hasServerBinding()))
-            listOf(type,result.string("server").trim(),if(result.contains("server_port")) result.int("server_port") else 0,accountChoice!!,result.string("password")) else null
-    }
-
-    override fun afterSaved(outbound: Outbound) {
-        val (type,server,port,choice,password)=pendingAccount ?: return
-        app.rawline.mobile.bg.carrier.AccountLab.setProfileAccount(type as String,server as String,port as Int,choice as String,password as String)
-        pendingAccount=null
     }
 
     override suspend fun saveAndExit() {
         try { super.saveAndExit() }
         catch (e: IllegalArgumentException) {
-            withContext(Dispatchers.Main) { Toast.makeText(this@NativeTransportSettingsActivity, e.message ?: "Проверьте параметры профиля", Toast.LENGTH_LONG).show() }
+            withContext(Dispatchers.Main) { Toast.makeText(this@NativeTransportSettingsActivity, e.message ?: ru("Проверьте параметры профиля"), Toast.LENGTH_LONG).show() }
         }
     }
 
     override fun PreferenceFragmentCompat.createPreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
-        val labels = mutableMapOf("tag" to "Название", "name" to "Название", "server" to "Адрес сервера",
-            "server_port" to "Порт сервера", "password" to "Пароль", "hashes" to "Хэши VK",
-            "hash_source" to "Источник хешей", "workers" to "Воркеры", "turn_tcp" to "Транспорт TURN", "mode" to "Режим",
-            "turn_transport" to "Транспорт TURN", "srtp_mode" to "Режим SRTP", "fingerprint" to "TLS-профиль VK",
-            "client_ids" to "Client ID VK", "custom_turn_ips" to "Серверы TURN", "vk_access_token" to "VK access token",
-            "direct_port" to "Порт Direct", "diag_key" to "Ключ диагностики", "raw_port" to "Порт RAW", "engine" to "Движок", "csqtt_version" to "Версия CSQTT", "wg_port" to "Порт WG", "local_port" to "Локальный порт", "obfs" to "Маскировка", "go_dns" to "DNS VK",
-            "device_id" to "Идентификатор устройства", "vk_anon_path" to "Авторизация VK", "captcha_mode" to "Режим капчи",
-            "tcp_only" to "TCP/TLS", "turn_sni" to "Внешний SNI", "rt_masque" to "Резерв MASQUE",
-            "secret" to "Секрет", "context" to "Контекст", "codec" to "Кодек",
-            "negotiate" to "Согласование транспорта", "transports" to "Транспорты (JSON)",
-            "provider" to "Сервис", "transport" to "Транспорт", "room" to "Комната / ссылка",
-            "key" to "Ключ (64 HEX)", "token" to "Токен сервиса", "channel" to "Канал комнаты", "dns" to "DNS",
-            "vp8-fps" to "VP8: кадров/с", "vp8-batch" to "VP8: кадров в пакете", "fps" to "SEI: кадров/с", "batch" to "SEI: кадров в пакете",
-            "frag" to "SEI: размер фрагмента", "ack-ms" to "SEI: ожидание ACK, мс", "video-w" to "Видео: ширина", "video-h" to "Видео: высота",
-            "video-fps" to "Видео: кадров/с", "video-qr-size" to "QR: размер фрагмента (0 — авто)", "video-tile-module" to "Tile: размер модуля",
-            "video-tile-rs" to "Tile: восстановление, %", "video-codec" to "Кодек видео", "video-qr-recovery" to "Восстановление QR",
-            "domain" to "Домен туннеля", "pubkey" to "Публичный ключ сервера", "resolvers" to "DNS-резолверы",
-            "record_type" to "Тип DNS-записи", "dnstt_compat" to "Совместимость с DNSTT", "clientid_size" to "Размер ClientID, байт",
-            "idle_timeout" to "Тайм-аут простоя", "keepalive" to "Интервал keepalive", "cert" to "Сертификат сервера (PEM)",
-            "authoritative" to "Резолвер — авторитетный сервер", "congestion_control" to "Управление перегрузкой",
-            "keep_alive_interval" to "Keepalive QUIC, мс", "mkey" to "Ключ шифрования", "encryption" to "Шифрование", "configPreset" to "Пресет CottenDNS",
-            "discovery" to "Искать рабочие резолверы страны", "country" to "Страна сети",
+        val labels = mutableMapOf("tag" to ru("Название"), "name" to ru("Название"), "server" to ru("Адрес сервера"),
+            "server_port" to ru("Порт сервера"), "password" to ru("Пароль"), "hashes" to ru("Хэши VK"),
+            "hash_source" to ru("Источник хешей"), "workers" to ru("Воркеры"), "turn_tcp" to ru("Транспорт TURN"), "mode" to ru("Режим"),
+            "turn_transport" to ru("Транспорт TURN"), "srtp_mode" to ru("Режим SRTP"), "fingerprint" to ru("TLS-профиль VK"),
+            "client_ids" to "Client ID VK", "custom_turn_ips" to ru("Серверы TURN"), "vk_access_token" to "VK access token",
+            "direct_port" to ru("Порт Direct"), "diag_key" to ru("Ключ диагностики"), "raw_port" to ru("Порт RAW"), "engine" to ru("Движок"), "csqtt_version" to ru("Версия CSQTT"), "dpi_split" to ru("Дробление TCP/TLS"), "wg_port" to ru("Порт WG"), "local_port" to ru("Локальный порт"), "obfs" to ru("Маскировка"), "go_dns" to "DNS VK",
+            "device_id" to ru("Идентификатор устройства"), "vk_anon_path" to ru("Авторизация VK"), "captcha_mode" to ru("Режим капчи"),
+            "tcp_only" to "TCP/TLS", "turn_sni" to ru("Внешний SNI"), "rt_masque" to ru("Резерв MASQUE"),
+            "secret" to ru("Секрет"), "context" to ru("Контекст"), "codec" to ru("Кодек"),
+            "negotiate" to ru("Согласование транспорта"), "transports" to ru("Транспорты (JSON)"),
+            "provider" to ru("Сервис"), "transport" to ru("Транспорт"), "room" to ru("Комната / ссылка"),
+            "key" to ru("Ключ (64 HEX)"), "token" to ru("Токен сервиса"), "channel" to ru("Канал комнаты"), "dns" to "DNS",
+            "vp8-fps" to ru("VP8: кадров/с"), "vp8-batch" to ru("VP8: кадров в пакете"), "fps" to ru("SEI: кадров/с"), "batch" to ru("SEI: кадров в пакете"),
+            "frag" to ru("SEI: размер фрагмента"), "ack-ms" to ru("SEI: ожидание ACK, мс"), "video-w" to ru("Видео: ширина"), "video-h" to ru("Видео: высота"),
+            "video-fps" to ru("Видео: кадров/с"), "video-qr-size" to ru("QR: размер фрагмента (0 — авто)"), "video-tile-module" to ru("Tile: размер модуля"),
+            "video-tile-rs" to ru("Tile: восстановление, %"), "video-codec" to ru("Кодек видео"), "video-qr-recovery" to ru("Восстановление QR"),
+            "domain" to ru("Домен туннеля"), "pubkey" to ru("Публичный ключ сервера"), "resolvers" to ru("DNS-резолверы"),
+            "record_type" to ru("Тип DNS-записи"), "dnstt_compat" to ru("Совместимость с DNSTT"), "clientid_size" to ru("Размер ClientID, байт"),
+            "idle_timeout" to ru("Тайм-аут простоя"), "keepalive" to ru("Интервал keepalive"), "cert" to ru("Сертификат сервера (PEM)"),
+            "authoritative" to ru("Резолвер — авторитетный сервер"), "congestion_control" to ru("Управление перегрузкой"),
+            "keep_alive_interval" to ru("Keepalive QUIC, мс"), "mkey" to ru("Ключ шифрования"), "encryption" to ru("Шифрование"), "configPreset" to ru("Пресет CottenDNS"),
+            "discovery" to ru("Искать рабочие резолверы страны"), "country" to ru("Страна сети"),
             "use_server_dns" to getString(R.string.sstp_use_server_dns),
-            "links" to "Ссылки на звонки VK", "wg_config" to "Конфигурация WireGuard или AmneziaWG (пусто: свой VPN-профиль в цепочке)", "tunnel_mode" to "Режим",
-            "bond" to "Объединять сессии (bond)", "relay_transport" to "Транспорт до TURN", "threads" to "Потоки", "streams_per_cred" to "Потоков на учётку",
-            "obf_profile" to "Обфускация", "obf_key" to "Ключ обфускации (64 HEX)", "obf_timing" to "Задержка обфускации, мс", "client_id" to "Client ID",
-            "dns_mode" to "DNS клиента", "dns_servers" to "DNS-серверы клиента", "turn_host" to "TURN-сервер (необязательно)",
-            "backend_type" to "Сервис на сервере", "user" to "Логин", "username" to "Имя пользователя", "sni" to "SNI (Server Name)", "allow_insecure" to "Разрешить недоверенный сертификат", "pk" to "Приватный ключ SSH", "method" to "Метод шифрования",
-            "endpoint" to "Адрес хранилища (endpoint)", "region" to "Регион", "bucket" to "Корзина (bucket)", "prefix" to "Префикс",
-            "sessionsDir" to "Каталог сессий", "accessKey" to "Access Key", "secretKey" to "Secret Key",
-            "pollIntervalMs" to "Опрос хранилища, мс", "writeIntervalMs" to "Запись в хранилище, мс",
-            "idleTimeoutSec" to "Тайм-аут простоя, с", "maxFileSizeBytes" to "Наибольший объект, байт",
-            "doc_url" to "Ссылка на документ или доску", "key_token" to "Ключ доступа", "e2e_encryption" to "Сквозное шифрование ключом",
-            "doc_urls" to "Ссылки на документы (по одной в строке, минимум две)", "max_uid" to "ID собеседника MAX", "max_token" to "Токен аккаунта MAX",
-            "options" to "Другие параметры MasterDNS (JSON)",
-            "RESOLVER_BALANCING_STRATEGY" to "Выбор резолверов", "PACKET_DUPLICATION_COUNT" to "Дублирование пакетов (1–10)",
-            "SETUP_PACKET_DUPLICATION_COUNT" to "Дублирование пакетов установки потока", "UPLOAD_COMPRESSION_TYPE" to "Сжатие отправки",
-            "DOWNLOAD_COMPRESSION_TYPE" to "Сжатие приёма", "BASE_ENCODE_DATA" to "Base-кодирование данных",
-            "MIN_UPLOAD_MTU" to "MTU отправки: минимум", "MAX_UPLOAD_MTU" to "MTU отправки: максимум",
-            "MIN_DOWNLOAD_MTU" to "MTU приёма: минимум", "MAX_DOWNLOAD_MTU" to "MTU приёма: максимум",
-            "mask" to "Маска трафика", "polymorphic" to "Полиморфная маска на основе выбранной", "adaptive_level" to "Уровень адаптации",
-            "use_server" to "Аккаунт сервера", "mtu" to "MTU")
-        val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video"),
+            "links" to ru("Ссылки на звонки VK"), "wg_config" to ru("Конфигурация WireGuard или AmneziaWG (пусто: свой VPN-профиль в цепочке)"), "tunnel_mode" to ru("Режим"),
+            "bond" to ru("Объединять сессии (bond)"), "relay_transport" to ru("Транспорт до TURN"), "threads" to ru("Потоки"), "streams_per_cred" to ru("Потоков на учётку"),
+            "obf_profile" to ru("Обфускация"), "obf_key" to ru("Ключ обфускации (64 HEX)"), "obf_timing" to ru("Задержка обфускации, мс"), "client_id" to "Client ID",
+            "dns_mode" to ru("DNS клиента"), "dns_servers" to ru("DNS-серверы клиента"), "turn_host" to ru("TURN-сервер (необязательно)"),
+            "backend_type" to ru("Сервис на сервере"), "user" to ru("Логин"), "username" to ru("Имя пользователя"), "sni" to "SNI (Server Name)", "allow_insecure" to ru("Разрешить недоверенный сертификат"), "pk" to ru("Приватный ключ SSH"), "method" to ru("Метод шифрования"),
+            "endpoint" to ru("Адрес хранилища (endpoint)"), "region" to ru("Регион"), "bucket" to ru("Корзина (bucket)"), "prefix" to ru("Префикс"),
+            "sessionsDir" to ru("Каталог сессий"), "accessKey" to "Access Key", "secretKey" to "Secret Key",
+            "pollIntervalMs" to ru("Опрос хранилища, мс"), "writeIntervalMs" to ru("Запись в хранилище, мс"),
+            "idleTimeoutSec" to ru("Тайм-аут простоя, с"), "maxFileSizeBytes" to ru("Наибольший объект, байт"),
+            "doc_url" to ru("Ссылка на документ или доску"), "key_token" to ru("Ключ доступа"), "e2e_encryption" to ru("Сквозное шифрование ключом"),
+            "doc_urls" to ru("Ссылки на документы (по одной в строке, минимум две)"), "max_uid" to ru("ID собеседника MAX"), "max_token" to ru("Токен аккаунта MAX"),
+            "options" to ru("Другие параметры MasterDNS (JSON)"),
+            "RESOLVER_BALANCING_STRATEGY" to ru("Выбор резолверов"), "PACKET_DUPLICATION_COUNT" to ru("Дублирование пакетов (1–10)"),
+            "SETUP_PACKET_DUPLICATION_COUNT" to ru("Дублирование пакетов установки потока"), "UPLOAD_COMPRESSION_TYPE" to ru("Сжатие отправки"),
+            "DOWNLOAD_COMPRESSION_TYPE" to ru("Сжатие приёма"), "BASE_ENCODE_DATA" to ru("Base-кодирование данных"),
+            "MIN_UPLOAD_MTU" to ru("MTU отправки: минимум"), "MAX_UPLOAD_MTU" to ru("MTU отправки: максимум"),
+            "MIN_DOWNLOAD_MTU" to ru("MTU приёма: минимум"), "MAX_DOWNLOAD_MTU" to ru("MTU приёма: максимум"),
+            "mask" to ru("Маска трафика"), "polymorphic" to ru("Полиморфная маска на основе выбранной"), "adaptive_level" to ru("Уровень адаптации"),
+            "use_server" to ru("Аккаунт сервера"), "mtu" to "MTU")
+        val choices = mutableMapOf("hash_source" to listOf("manual","auto"),"mode" to listOf("raw","wg"), "obfs" to listOf("audio","video","unified"),
             "vk_anon_path" to listOf("vkcalls","legacy"), "captcha_mode" to listOf("auto","wv","rjs"),
-            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","vkteams","mtslink","dion","salutejazz","max","ktalk"),
+            "provider" to listOf("jitsi","telemost","wbstream","vkcalls","vkteams","mtslink","dion","salutejazz","max","ktalk","bitrix24"),
             "transport" to listOf("datachannel","vp8channel","seichannel","videochannel"),
             "turn_tcp" to listOf("false","true"), "video-codec" to listOf("qrcode","tile"),
             "video-qr-recovery" to listOf("low","medium","high","highest"),
@@ -383,59 +383,62 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "congestion_control" to listOf("bbr","dcubic"), "encryption" to listOf("0","1","2","3","4","5"),
             "configPreset" to app.rawline.mobile.outbound.types.DnsTunnel.COTTEN_PRESETS,
             "method" to listOf("chacha20-ietf-poly1305","aes-256-gcm","aes-128-gcm"),
-            "engine" to listOf("wdttplus","qwdtt"), "csqtt_version" to listOf("2.5.0","2.5.3","2.1.9"),
+            "engine" to listOf("wdttplus","qwdtt"), "csqtt_version" to app.rawline.mobile.outbound.types.Csqtt.VERSIONS,
             "tunnel_mode" to listOf("udp","tcp"), "relay_transport" to listOf("tcp","udp"),
             "obf_profile" to app.rawline.mobile.outbound.types.Freeturn.OBF_PROFILES, "dns_mode" to listOf("auto","plain","doh"))
         if(editingOutbound.type=="freeturn") choices["provider"]=listOf("vk","direct")
         val captions=mutableMapOf("backend_type" to listOf("SOCKS5","SSH","Shadowsocks"),"record_type" to app.rawline.mobile.outbound.types.DnsTunnel.RECORD_TYPES.map { it.uppercase() },
-            "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf("Нет","XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf("Вручную","Созданные в клиенте"),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
-            "vk_anon_path" to listOf("Звонок VK","Капча"),"captcha_mode" to listOf("Автоматически, с переходом в браузер","Окно браузера","Автоматически"),
-            "provider" to listOf("Jitsi","Телемост","WBStream","VK Calls","VK Teams","MTS Link","DION","SaluteJazz","MAX","Kontur Talk"),"obfs" to listOf("Аудио","Видео"),
-            "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTT 2.1.9"),
-            "tunnel_mode" to listOf("UDP: встроенный WireGuard","TCP: первое звено цепочки"),"relay_transport" to listOf("TCP/TLS","UDP"),
-            "dns_mode" to listOf("Автоматически","UDP/53","DNS-over-HTTPS"))
-        if(editingOutbound.type=="freeturn") captions["provider"]=listOf("Через TURN звонка VK","Напрямую к серверу")
+            "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf(ru("Нет"),"XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf(ru("Вручную"),ru("Созданные в клиенте")),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
+            "vk_anon_path" to listOf(ru("Звонок VK"),ru("Капча")),"captcha_mode" to listOf(ru("Автоматически, с переходом в браузер"),ru("Окно браузера"),ru("Автоматически")),
+            "provider" to listOf("Jitsi",ru("Телемост"),"WBStream","VK Calls","VK Teams","MTS Link","DION","SaluteJazz","MAX","Kontur Talk","Bitrix24"),"obfs" to listOf(ru("Аудио"),ru("Видео")),
+            "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTTR 3.0","CSQTT 2.6 (SanityProtocol)","CSQTT 2.1.9"),
+            "tunnel_mode" to listOf(ru("UDP: встроенный WireGuard"),ru("TCP: первое звено цепочки")),"relay_transport" to listOf("TCP/TLS","UDP"),
+            "dns_mode" to listOf(ru("Автоматически"),"UDP/53","DNS-over-HTTPS"))
+        if(editingOutbound.type=="qwdtt") captions["obfs"]=listOf(ru("Аудио"),ru("Видео"),ru("Аудио + видео"))
+        if(editingOutbound.type=="freeturn") captions["provider"]=listOf(ru("Через TURN звонка"),ru("Напрямую к серверу"))
         if(editingOutbound.type=="masterdns") {
             choices["RESOLVER_BALANCING_STRATEGY"]=listOf("","1","2","3","4","5","6","7","8")
-            captions["RESOLVER_BALANCING_STRATEGY"]=listOf("По умолчанию","Случайно","По кругу","Меньше потерь","Меньше задержка","Гибридная оценка",
-                "Потери, затем задержка","Лучшие по потерям, случайно","Лучшие по потерям, по кругу")
+            captions["RESOLVER_BALANCING_STRATEGY"]=listOf(ru("По умолчанию"),ru("Случайно"),ru("По кругу"),ru("Меньше потерь"),ru("Меньше задержка"),ru("Гибридная оценка"),
+                ru("Потери, затем задержка"),ru("Лучшие по потерям, случайно"),ru("Лучшие по потерям, по кругу"))
             for(key in listOf("UPLOAD_COMPRESSION_TYPE","DOWNLOAD_COMPRESSION_TYPE")) {
-                choices[key]=listOf("","0","1","2","3"); captions[key]=listOf("По умолчанию","Нет","ZSTD","LZ4","ZLIB")
+                choices[key]=listOf("","0","1","2","3"); captions[key]=listOf(ru("По умолчанию"),ru("Нет"),"ZSTD","LZ4","ZLIB")
             }
-            choices["BASE_ENCODE_DATA"]=listOf("","true","false"); captions["BASE_ENCODE_DATA"]=listOf("По умолчанию","Включено","Выключено")
+            choices["BASE_ENCODE_DATA"]=listOf("","true","false"); captions["BASE_ENCODE_DATA"]=listOf(ru("По умолчанию"),ru("Включено"),ru("Выключено"))
         }
         if(editingOutbound.type=="aivpn") {
             choices["mask"]=app.rawline.mobile.outbound.types.Aivpn.MASKS
-            captions["mask"]=listOf("Автоматически")+app.rawline.mobile.outbound.types.Aivpn.MASKS.drop(1)
+            captions["mask"]=listOf(ru("Автоматически"))+app.rawline.mobile.outbound.types.Aivpn.MASKS.drop(1)
             choices["adaptive_level"]=listOf("0","1","2","3")
-            labels["key"]="Ключ подключения (aivpn://…)"
-            labels["dns"]="DNS внутри туннеля (до четырёх IPv4 через запятую; пусто — как в оригинале)"
+            labels["key"]=ru("Ключ подключения (aivpn://…)")
+            labels["dns"]=ru("DNS внутри туннеля (до четырёх IPv4 через запятую; пусто — как в оригинале)")
         }
         if(editingOutbound.type=="openfluxkey") {
             choices["transport"]=app.rawline.mobile.outbound.types.OpenFluxKey.TRANSPORTS
-            captions["transport"]=listOf("Яндекс Документы","Яндекс Волга","MAX","Яндекс Доски","Mail.ru","МТС Линк","Телемост","Cups.online","Авито","Яндекс Документы, несколько")
+            captions["transport"]=listOf(ru("Яндекс Документы"),ru("Яндекс Волга"),"MAX",ru("Яндекс Доски"),"Mail.ru",ru("МТС Линк"),ru("Телемост"),"Cups.online",ru("Авито"),ru("Яндекс Документы, несколько"))
         }
         if(editingOutbound.type=="mrtt") {
             choices["provider"]=listOf("vk","max","teams")
-            captions["provider"]=listOf("VK","MAX","VK Teams (без аккаунта)")
+            captions["provider"]=listOf("VK","MAX",ru("VK Teams (без аккаунта)"))
             choices["turn_transport"]=listOf("udp","tcp")
             captions["turn_transport"]=listOf("UDP","TCP")
             choices["srtp_mode"]=listOf("auto","wrap","dtls")
-            captions["srtp_mode"]=listOf("Автоматически","WRAP-SRTP","DTLS-SRTP")
-            labels["provider"]="Сервис"
+            captions["srtp_mode"]=listOf(ru("Автоматически"),"WRAP-SRTP","DTLS-SRTP")
+            labels["provider"]=ru("Сервис")
         }
         if(editingOutbound.type=="csqtt") {
             choices["hash_source"]=listOf("manual","auto","auto_js")
-            captions["hash_source"]=listOf("Вручную","Созданные в клиенте","Auto JS")
+            captions["hash_source"]=listOf(ru("Вручную"),ru("Созданные в клиенте"),"Auto JS")
             choices["vk_anon_path"]=listOf("vkcalls","legacy","auto_js")
-            captions["vk_anon_path"]=listOf("Звонок VK","Капча","Auto JS")
+            captions["vk_anon_path"]=listOf(ru("Звонок VK"),ru("Капча"),"Auto JS")
             choices["obfs"]=listOf("unified","audio","video")
-            captions["obfs"]=listOf("Универсальная","Аудио","Видео")
+            captions["obfs"]=listOf(ru("Аудио + видео"),ru("Аудио"),ru("Видео"))
             choices["turn_transport"]=listOf("udp","tcp_tls")
             captions["turn_transport"]=listOf("UDP","TCP/TLS")
             choices["srtp_mode"]=listOf("auto","wrap","dtls")
-            captions["srtp_mode"]=listOf("Автоматически","WRAP-SRTP","DTLS-SRTP")
+            captions["srtp_mode"]=listOf(ru("Автоматически"),"WRAP-SRTP","DTLS-SRTP")
             choices["fingerprint"]=listOf("firefox","chrome","safari","edge","opera")
+            choices["dpi_split"]=app.rawline.mobile.outbound.types.Csqtt.DPI_SPLITS
+            captions["dpi_split"]=listOf(ru("Выключено"),ru("Лёгкое"),ru("Среднее"),ru("Сильное"))
         }
         val editors=linkedMapOf<String,Preference>()
         val lab=app.rawline.mobile.bg.carrier.AccountLab
@@ -451,13 +454,16 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         val csqttOwn=accountType=="csqtt" && DataStore.profileCacheStore.getString(cache("hash_source")).orEmpty().let { source ->
             (source=="auto_js" && DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty().isNotBlank()) ||
                 (source=="manual" && DataStore.profileCacheStore.getString(cache("hashes")).orEmpty().isNotBlank()) }
-        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: if(csqttOwn)
+        if(accountType in listOf("qwdtt","csqtt","wdttplus","freeturn","mrtt")) accountChoice=draftChoice ?: lab.ownOr(lab.own(editingOutbound)) { if(csqttOwn)
             lab.profileChoice(accountType,cachedServer(),cachedPort(),cachedPassword()) else lab.profileAccount(accountType,cachedServer(),cachedPort(),cachedPassword(),
-            if(accountType in TEAMS_TYPES && ((editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt)?.preferTeams==true ||
-                    (editingOutbound as? app.rawline.mobile.outbound.types.Freeturn)?.preferTeams==true)) "teams" else "")
-        val accountPick=Preference(requireContext()).apply { isPersistent=false;setIcon(R.drawable.ic_mobile_people);isVisible=accountChoice!=null }
-        fun accountProvider()=if(accountType=="mrtt" && DataStore.profileCacheStore.getString(cache("provider"))=="max") "max" else "vk"
-        /** The picker's choices: the first bound account, each bound one, and the hashes where the type has them. */
+            if(accountType in TEAMS_TYPES) lab.defaultSource(editingOutbound) else "") }
+        var bindAccount: (String) -> Unit = {}
+        // The row chooses the source; the arrow at its right end opens the binding rows inside the same card.
+        val accountPick=TurnSourcePreference(requireContext(),bindingOpen,{ bindingOpen=it }) { bindAccount(it) }
+            .apply { key="turn_source_pick";isVisible=accountChoice!=null }
+        val mrtt=editingOutbound as? app.rawline.mobile.outbound.types.Mrtt
+        /** The services this MRTT profile has the server's own account for (MDTT or pinned HTTPS). */
+        val serverServices=if(mrtt?.hasServerBinding()==true) listOf("vk","max").filter { runCatching { mrtt.serverBinding(it) }.isSuccess } else emptyList()
         /**
          * A CSQTT profile's own access, as CarrierPlan reads it: with no lab account named it connects with its own
          * VK token or call hashes (hidden fields of the form, so read from the draft). Null when it has none.
@@ -468,35 +474,44 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             val token=DataStore.profileCacheStore.getString(cache("vk_access_token")).orEmpty()
             val hashes=DataStore.profileCacheStore.getString(cache("hashes")).orEmpty()
             return when {
-                source=="auto_js" && token.isNotBlank() -> "Собственный токен VK профиля"
-                source=="manual" && hashes.isNotBlank() -> "Собственные хеши VK профиля"
+                source=="auto_js" && token.isNotBlank() -> ru("Собственный токен VK профиля")
+                source=="manual" && hashes.isNotBlank() -> ru("Собственные хеши VK профиля")
                 else -> null
             }
         }
+        /** The chosen entry of [accountOptions]. MRTT keeps its service and the server's account in fields of its own. */
+        fun currentAccount(): String {
+            val choice=accountChoice.orEmpty()
+            if(accountType!="mrtt") return choice.takeIf { it=="teams" || it==lab.ANY_MAX || it.startsWith("account") || it.startsWith("max") }.orEmpty()
+            val provider=DataStore.profileCacheStore.getString(cache("provider"))
+            return when {
+                provider=="teams" -> "teams"
+                serverServices.isNotEmpty() && DataStore.profileCacheStore.getString(cache("use_server")).toBoolean() -> "server:$provider"
+                provider=="max" -> choice.takeIf { it.startsWith("max") } ?: lab.ANY_MAX
+                else -> choice.takeIf { it.startsWith("account") }.orEmpty()
+            }
+        }
+        /** The picker's choices: the first bound account, each bound one. */
         fun accountOptions(): List<Pair<String,String>> {
-            val provider=accountProvider()
-            val first="" to (csqttOwnAccess()?.let { "$it (по умолчанию)" } ?: "Первый аккаунт ${provider.uppercase()} (по умолчанию)")
-            val bound=lab.accounts().filter { it.provider==provider }.map { it.id to it.name }
-            return listOf(first)+bound+if(accountType in TEAMS_TYPES) listOf("teams" to "VK Teams (без аккаунта)") else emptyList()
+            val vk=lab.linkedVk().isNotEmpty()
+            val first="" to (csqttOwnAccess()?.let { ru("$it (по умолчанию)") } ?: if(vk) ru("Первый аккаунт VK (по умолчанию)") else ru("VK Teams без аккаунта (по умолчанию)"))
+            // Only for a profile that follows it: the bound accounts are listed anyway.
+            val anyMax=if(currentAccount()!=lab.ANY_MAX) emptyList() else listOf(lab.ANY_MAX to
+                if(lab.linkedMax().isEmpty()) ru("Первый аккаунт MAX (пока нет: VK Teams)") else ru("Первый аккаунт MAX"))
+            return serverServices.map { "server:$it" to ru("Аккаунт сервера")+" (${it.uppercase()})" }+first+anyMax+
+                lab.accounts().map { it.id to (if(it.provider=="vk") "VK: "+it.name else it.name) }+("teams" to ru("VK Teams (без аккаунта)"))
         }
         fun refreshAccountPick() {
             if(accountChoice==null) return
-            val provider=accountProvider()
-            accountPick.title=if(provider=="max") "Аккаунт MAX" else "Аккаунт VK"
-            val options=accountOptions()
-            val choice=accountChoice!!.takeIf { it=="teams" || it.startsWith(if(provider=="max") "max" else "account") }.orEmpty()
-            accountPick.summary=when {
-                choice=="teams" -> "VK Teams (без аккаунта)"
-                choice.isEmpty() && csqttOwnAccess()!=null -> csqttOwnAccess()
-                options.none { it.first.startsWith("account") || it.first.startsWith("max") } -> "Привяжите ${provider.uppercase()} в лаборатории аккаунтов"
-                else -> options.firstOrNull { it.first==choice }?.second ?: "Аккаунт отвязан: выберите другой"
-            }
+            accountPick.title=ru("Источник TURN")
+            val choice=currentAccount()
+            accountPick.summary=accountOptions().firstOrNull { it.first==choice }?.second ?: ru("Аккаунт отвязан. Выберите другой в профиле")
         }
         fun refreshEditors() {
             val source=DataStore.profileCacheStore.getString(cache("hash_source"))
             val automatic = editingOutbound.type in listOf("qwdtt","csqtt","wdttplus") || (editingOutbound.type=="freeturn" && DataStore.profileCacheStore.getString(cache("provider"))=="direct")
             editors["vk_access_token"]?.isVisible=source=="auto_js"
-            (editors["vk_access_token"] as? EditTextPreference)?.dialogMessage="Необязательно: если поле пустое, токен берётся из общей привязки VK в разделе «Деплой протоколов»."
+            (editors["vk_access_token"] as? EditTextPreference)?.dialogMessage=ru("Необязательно: если поле пустое, токен берётся из общей привязки VK в разделе «Лаборатория аккаунтов».")
             editors["rt_masque_server_bootstrap"]?.isEnabled=DataStore.profileCacheStore.getString(cache("rt_masque")) == "true"
             editors.filterKeys { it.startsWith("hash_") && it != "hash_source" }.values.forEach { it.isVisible = !automatic }
             editors["raw_port"]?.isEnabled=DataStore.profileCacheStore.getString(cache("mode"))!="wg"
@@ -525,15 +540,13 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     // The draft value: the change listener runs before the switch shows its new state.
                     val on=DataStore.profileCacheStore.getString(cache("e2e_encryption"))?.toBoolean() ?: isChecked
                     isEnabled=supported && (hasKey || on)
-                    summary=when { !supported -> "Этот транспорт не поддерживает сквозное шифрование"; !hasKey -> "Работает только с ключом доступа"; else -> null }
+                    summary=when { !supported -> ru("Этот транспорт не поддерживает сквозное шифрование"); !hasKey -> ru("Работает только с ключом доступа"); else -> null }
                 }
             }
             if(editingOutbound.type=="mrtt") {
-                // The server's account only where the link carries a server binding (MDTT or pinned HTTPS).
-                val teams=DataStore.profileCacheStore.getString(cache("provider"))=="teams"
-                val canUseServer=!teams && (editingOutbound as app.rawline.mobile.outbound.types.Mrtt).hasServerBinding()
-                accountPick.isVisible=!teams && !(canUseServer && DataStore.profileCacheStore.getString(cache("use_server")).toBoolean())
-                editors["use_server"]?.isVisible=canUseServer
+                // Both are chosen in the TURN source.
+                editors["provider"]?.isVisible=false
+                editors["use_server"]?.isVisible=false
             }
             // With a lab account the call is the account's: the hashes matter only in the hash mode.
             if(editingOutbound.type in listOf("qwdtt","csqtt","wdttplus")) {
@@ -550,6 +563,21 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     val raw=DataStore.profileCacheStore.getString(cache("workers"))?.toIntOrNull() ?: 9
                     val selected=if(csqtt) app.rawline.mobile.outbound.types.Csqtt.normalizeWorkers(raw) else raw.coerceIn(9,max)/9*9
                     value=selected.toString()
+                }
+            }
+            // Only the CSQTT 2.6 client splits the start of a TCP/TLS stream.
+            val csqttVer=DataStore.profileCacheStore.getString(cache("csqtt_version")).orEmpty()
+            editors["dpi_split"]?.isVisible=csqttVer=="2.6.0" && DataStore.profileCacheStore.getString(cache("turn_transport"))=="tcp_tls"
+            if(editingOutbound.type=="csqtt") {
+                (editors["obfs"] as? ListPreference)?.apply {
+                    val supportsUnified=csqttVer!="2.1.9"
+                    entryValues=(if(supportsUnified) listOf("unified","audio","video") else listOf("audio","video")).toTypedArray()
+                    entries=(if(supportsUnified) listOf(ru("Аудио + видео"),ru("Аудио"),ru("Видео")) else listOf(ru("Аудио"),ru("Видео"))).toTypedArray()
+                    val cur=DataStore.profileCacheStore.getString(cache("obfs")).orEmpty()
+                    if(!supportsUnified && cur=="unified") {
+                        DataStore.profileCacheStore.putString(cache("obfs"),"audio")
+                        value="audio"
+                    }
                 }
             }
             val backend=DataStore.profileCacheStore.getString(cache("backend_type")) ?: "socks"
@@ -599,7 +627,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     summaryProvider = if (key in listOf("password", "secret", "diag_key", "psk", "max_token") || path.endsWith(".password")) {
                         androidx.preference.Preference.SummaryProvider<EditTextPreference> { pref ->
                             val text = pref.text
-                            if (text.isNullOrEmpty()) "Не указано" else "••••••••"
+                            if (text.isNullOrEmpty()) ru("Не указано") else "••••••••"
                         }
                     } else {
                         EditTextPreference.SimpleSummaryProvider.getInstance()
@@ -627,26 +655,26 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             }
             preference.key = cache(path)
             preference.title = when {
-                path=="transport_direct" -> "Сервер (адрес:порт)"
-                path.startsWith("hash_") && path != "hash_source" -> "Ссылка на звонок VK " + path.removePrefix("hash_")
-                path=="transport_yandex" -> "Документ Яндекс"
-                path=="transport_mailru" -> "Документ Mail.ru"
-                path=="transport_cupsonline" -> "Документ Cups.online"
-                path=="transport_vyandex" -> "Документ Яндекс (Volga)"
-                path=="transport_boards" -> "Доска Яндекс"
-                path=="transport_telemost" -> "Конференция Телемост"
-                path=="transport_avito" -> "Комната Авито"
+                path=="transport_direct" -> ru("Сервер (адрес:порт)")
+                path.startsWith("hash_") && path != "hash_source" -> ru("Ссылка на звонок VK ") + path.removePrefix("hash_")
+                path=="transport_yandex" -> ru("Документ Яндекс")
+                path=="transport_mailru" -> ru("Документ Mail.ru")
+                path=="transport_cupsonline" -> ru("Документ Cups.online")
+                path=="transport_vyandex" -> ru("Документ Яндекс (Volga)")
+                path=="transport_boards" -> ru("Доска Яндекс")
+                path=="transport_telemost" -> ru("Конференция Телемост")
+                path=="transport_avito" -> ru("Комната Авито")
                 else -> labels[key] ?: path.removePrefix("options.")
             }
             if(preference is EditTextPreference) preference.dialogTitle = preference.title
             if(path=="options" && value is JsonObject) {
                 preference.summaryProvider=null
-                preference.summary="Балансировка резолверов, MTU, дублирование и тайм-ауты. Пусто: настройки движка."
+                preference.summary=ru("Балансировка резолверов, MTU, дублирование и тайм-ауты. Пусто: настройки движка.")
             }
             if(editingOutbound.type=="wdttplus") when(key) {
-                "tcp_only" -> preference.summary="Отключить внешний UDP и использовать TCP/TLS"
-                "rt_masque" -> preference.summary="Резерв через Cloudflare. При первом включении потребуется регистрация Cloudflare"
-                "rt_masque_server_bootstrap" -> { preference.title="Регистрация MASQUE по SSH"; preference.summary="Для первой регистрации использовать сохранённый SSH-доступ к этому серверу" }
+                "tcp_only" -> preference.summary=ru("Отключить внешний UDP и использовать TCP/TLS")
+                "rt_masque" -> preference.summary=ru("Резерв через Cloudflare. При первом включении потребуется регистрация Cloudflare")
+                "rt_masque_server_bootstrap" -> { preference.title=ru("Регистрация MASQUE по SSH"); preference.summary=ru("Для первой регистрации использовать сохранённый SSH-доступ к этому серверу") }
             }
             preference.setOnPreferenceChangeListener { _, next ->
                 // A full VK call link pasted into a hash field keeps only its hash, as in the original apps.
@@ -658,13 +686,6 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(value is JsonObject && text.isNotBlank() && JsonInput.parseObjectOrNull(text)==null) return@setOnPreferenceChangeListener false
                 if(range!=null && text.toIntOrNull()?.let { it in range }!=true) return@setOnPreferenceChangeListener false
                 if(key in listOf("server_port","raw_port","direct_port") && text.toIntOrNull()?.let { it in 1..65535 }!=true) return@setOnPreferenceChangeListener false
-                // The warning of the original app when MAX is chosen.
-                if(editingOutbound.type=="mrtt" && path=="provider" && text=="max" && DataStore.profileCacheStore.getString(cache(path))!="max") {
-                    app.rawline.mobile.ui.MaxLoginActivity.confirmRisk(this@NativeTransportSettingsActivity) {
-                        DataStore.profileCacheStore.putString(cache(path),text);(preference as? ListPreference)?.value=text;refreshEditors()
-                    }
-                    return@setOnPreferenceChangeListener false
-                }
                 // An automatic width follows the codec until the user types one: QR 1920, tile 1080.
                 if(editingOutbound.type=="olcrtc" && path=="options.video-codec" && "video-w" in absentOptions) {
                     val auto={ codec:String? -> if(codec=="tile") "1080" else "1920" }
@@ -688,7 +709,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 if(path=="provider" && editingOutbound.type=="olcrtc") {
                     val current=DataStore.profileCacheStore.getString(cache("transport"))
                     val transport = when {
-                        text in listOf("salutejazz","max","ktalk") -> "datachannel"
+                        text in listOf("salutejazz","max","ktalk","bitrix24") -> "datachannel"
                         text in listOf("vkcalls","vkteams","mtslink","dion") || (text=="telemost" && current in listOf("datachannel","seichannel")) ||
                             (text=="wbstream" && current=="datachannel") -> "vp8channel"
                         else -> null
@@ -706,7 +727,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                     else listOf("8.8.8.8:53","1.1.1.1:53","77.88.8.8:53")).toMutableList()
                 val current=DataStore.profileCacheStore.getString(cache(path)).orEmpty()
                 if(current.isNotEmpty() && current !in values) values.add(current)
-                values.add("Ввести вручную")
+                values.add(ru("Ввести вручную"))
                 app.rawline.mobile.ui.MobileSelector.showAt(anchor, values,
                     values.indexOf(DataStore.profileCacheStore.getString(cache(path)))) { index ->
                     if(index==values.lastIndex) onDisplayPreferenceDialog(preference)
@@ -717,16 +738,55 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             preferenceScreen.addPreference(preference)
             if(path==(if(accountType=="freeturn") "provider" else if(accountType=="mrtt") "use_server" else "password")) preferenceScreen.addPreference(accountPick)
         }
+        fun chooseAccount(picked:String) {
+            if(accountType=="mrtt") {
+                val server=picked.startsWith("server:")
+                DataStore.profileCacheStore.putString(cache("provider"),when {
+                    server -> picked.removePrefix("server:")
+                    picked=="teams" -> "teams"
+                    picked.startsWith("max") || picked==lab.ANY_MAX -> "max"
+                    else -> "vk"
+                })
+                if(serverServices.isNotEmpty()) DataStore.profileCacheStore.putString(cache("use_server"),server.toString())
+                (editors["provider"] as? ListPreference)?.value=DataStore.profileCacheStore.getString(cache("provider"))
+            }
+            // Kept in the draft: it is stored with the final server, port and password only once the profile saves.
+            accountChoice=if(accountType=="mrtt" && (picked=="teams" || picked==lab.ANY_MAX || picked.startsWith("server:"))) "" else picked
+            // Marks the draft as changed, so leaving asks to save the new choice.
+            DataStore.profileCacheStore.putString(cache("account_choice"),"slot:"+accountChoice)
+            refreshEditors()
+        }
+        settleAccount={
+            val slot=DataStore.profileCacheStore.getString(cache("account_adding")).orEmpty()
+            if(slot.isNotEmpty() && isAdded) {
+                DataStore.profileCacheStore.remove(cache("account_adding"))
+                // The new account joins the list and is chosen there by hand: a source that was VK Teams is named so.
+                if(slot in lab.linkedVk() || slot in lab.linkedMax()) {
+                    if(DataStore.profileCacheStore.getString(cache("account_guest"))=="true") chooseAccount("teams") else refreshAccountPick()
+                    Toast.makeText(requireContext(),ru("Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN»."),Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        bindAccount={ provider ->
+            app.rawline.mobile.ui.AccountLogin.start(requireContext(),provider) { slot,login ->
+                // With no account of the service the default works through VK Teams, and binding does not change that.
+                val current=currentAccount()
+                val follows=if(provider=="max") current==lab.ANY_MAX else current.isEmpty() && csqttOwnAccess()==null
+                val stored=if(provider=="max") lab.maxSlots().any(app.rawline.mobile.bg.carrier.MaxAccount::stored) else lab.vkSlots().any { lab.vk(it).stored() }
+                DataStore.profileCacheStore.putString(cache("account_guest"),(follows && !stored).toString())
+                DataStore.profileCacheStore.putString(cache("account_adding"),slot);startActivity(login)
+            }
+        }
         accountPick.setOnPreferenceClickListener {
             val options=accountOptions()
-            val current=options.indexOfFirst { it.first==accountChoice }.coerceAtLeast(0)
+            val current=options.indexOfFirst { it.first==currentAccount() }.coerceAtLeast(0)
             app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext()).setTitle(accountPick.title)
                 .setSingleChoiceItems(options.map { it.second }.toTypedArray(),current) { dialog,which ->
-                    // Kept in the draft: it is stored with the final server, port and password only once the profile saves.
-                    accountChoice=options[which].first
-                    // Marks the draft as changed, so leaving asks to save the new choice.
-                    DataStore.profileCacheStore.putString(cache("account_choice"),"slot:"+accountChoice)
-                    dialog.dismiss();refreshEditors()
+                    dialog.dismiss()
+                    val picked=options[which].first
+                    // The warning of the original app when MAX is chosen.
+                    if(picked=="server:max" || picked.startsWith("max")) app.rawline.mobile.ui.MaxLoginActivity.confirmRisk(requireContext()) { chooseAccount(picked) }
+                    else chooseAccount(picked)
                 }.setNegativeButton(android.R.string.cancel,null).show()
             true
         }
@@ -734,27 +794,27 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         // The original qWDTT list shows the password's device slots and frees this phone's one.
         val qwdtt=editingOutbound as? app.rawline.mobile.outbound.types.Qwdtt
         if(qwdtt!=null && qwdtt.type=="qwdtt" && DataStore.editingId!=0L) preferenceScreen.addPreference(Preference(requireContext()).apply {
-            title="Устройства на сервере";summary="Сколько устройств привязано к паролю";isPersistent=false
+            title=ru("Устройства на сервере");summary=ru("Сколько устройств привязано к паролю");isPersistent=false
             setOnPreferenceClickListener {
-                summary="Проверка…"
+                summary=ru("Проверка…")
                 lifecycleScope.launch {
                     val status=withContext(Dispatchers.IO) { app.rawline.mobile.deploy.QwdttProfileApi.status(qwdtt) }
-                    if(status==null) { summary="Сервер не сообщает об устройствах для этого пароля";return@launch }
-                    summary="Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}"+
-                        if(status.currentBound) ". Это устройство привязано" else ". Это устройство не привязано"
+                    if(status==null) { summary=ru("Сервер не сообщает об устройствах для этого пароля");return@launch }
+                    summary=ru("Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}")+
+                        if(status.currentBound) ru(". Это устройство привязано") else ru(". Это устройство не привязано")
                     if(!status.currentBound) return@launch
                     val ui = app.rawline.mobile.ui.ServerUi(requireContext())
                     val content = ui.column(20)
                     val dialog = app.rawline.mobile.ui.MobileAlertDialogBuilder(requireContext())
-                        .setTitle("Устройства на сервере").setView(content)
+                        .setTitle(ru("Устройства на сервере")).setView(content)
                         .setNegativeButton(android.R.string.cancel, null).create()
-                    content.addView(ui.text("Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}", 14f))
-                    content.addView(ui.deviceRow("", "Это устройство") {
+                    content.addView(ui.text(ru("Привязано ${status.boundDevices} из ${status.maxDevices}, активно ${status.activeDevices}"), 14f))
+                    content.addView(ui.deviceRow("", ru("Это устройство")) {
                             dialog.dismiss()
                             lifecycleScope.launch {
                                 val ok=withContext(Dispatchers.IO) { app.rawline.mobile.deploy.QwdttProfileApi.unbind(qwdtt) }
-                                Toast.makeText(requireContext(),if(ok) "Устройство отвязано" else "Не удалось отвязать устройство",Toast.LENGTH_SHORT).show()
-                                if(ok) summary="Это устройство отвязано"
+                                Toast.makeText(requireContext(),if(ok) ru("Устройство отвязано") else ru("Не удалось отвязать устройство"),Toast.LENGTH_SHORT).show()
+                                if(ok) summary=ru("Это устройство отвязано")
                             }
                     })
                     dialog.show()
@@ -763,14 +823,23 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             }
         })
         if(editingOutbound.type in dnsTypes) preferenceScreen.addPreference(Preference(requireContext()).apply {
-            summary=(if(editingOutbound.type=="slipstream" || app.rawline.mobile.outbound.types.DnsTunnel.keyed(editingOutbound.type)) "Резолверы: по одному в строке, IP или IP:порт (UDP)."
-                else "Резолверы: по одному в строке — IP или IP:порт (UDP), https://… (DoH), tls://… (DoT).")+
-                " Без резолверов используются DNS-серверы текущей сети."+
-                if(app.rawline.mobile.outbound.types.DnsTunnel.keyed(editingOutbound.type)) "" else " Через туннель передаётся только TCP, DNS-запросы идут по TCP."
+            summary=(if(editingOutbound.type=="slipstream" || app.rawline.mobile.outbound.types.DnsTunnel.keyed(editingOutbound.type)) ru("Резолверы: по одному в строке, IP или IP:порт (UDP).")
+                else ru("Резолверы: по одному в строке — IP или IP:порт (UDP), https://… (DoH), tls://… (DoT)."))+
+                ru(" Без резолверов используются DNS-серверы текущей сети.")+
+                if(app.rawline.mobile.outbound.types.DnsTunnel.keyed(editingOutbound.type)) "" else ru(" Через туннель передаётся только TCP, DNS-запросы идут по TCP.")
             isSelectable=false
         })
+        if(app.rawline.mobile.scan.ScanProfiles.isDnsTunnelBase(editingOutbound)) {
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key=app.rawline.mobile.ui.scan.ScannerUi.KEY_FIND_RESOLVERS
+                isPersistent=false
+                setIcon(R.drawable.ic_baseline_manage_search_24)
+                title=getString(R.string.scan_resolver_title)
+            })
+            app.rawline.mobile.ui.scan.ScannerUi.bindFindResolvers(this@NativeTransportSettingsActivity,this)
+        }
         if(editingOutbound.type=="s3bypass") preferenceScreen.addPreference(Preference(requireContext()).apply {
-            summary="Доступ к корзине S3 и префикс выдаёт сервер S3 Bypass. Параметры опроса и записи совпадают с оригинальным клиентом."
+            summary=ru("Доступ к корзине S3 и префикс выдаёт сервер S3 Bypass. Параметры опроса и записи совпадают с оригинальным клиентом.")
             isSelectable=false
         })
         if(editingOutbound.type=="olcrtc") preferenceScreen.addPreference(Preference(requireContext()).apply {
@@ -781,18 +850,31 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
         })
     }
 
+    /** Back from the resolver search with "Use as resolvers": the best addresses go to the resolvers field. */
+    override fun onResume() {
+        super.onResume()
+        settleAccount?.invoke()
+        val list=app.rawline.mobile.ui.scan.ScannerUi.takeResolverList(DataStore.editingId)
+        if(list<0) return
+        lifecycleScope.launch {
+            val best=withContext(Dispatchers.IO) { app.rawline.mobile.ui.scan.ScannerUi.bestResolvers(list) }
+            val screen=supportFragmentManager.findFragmentById(R.id.settings) as? PreferenceFragmentCompat ?: return@launch
+            if(best.isNotEmpty()) screen.findPreference<EditTextPreference>(cache("resolvers"))?.text=best.joinToString("\n")
+        }
+    }
+
     private val dnsTypes=app.rawline.mobile.outbound.types.DnsTunnel.TYPES
     private val backendFields=listOf("backend_type","backend.user","backend.password","backend.pk","backend.method")
     /** OpenFlux carriers in the order the original apps list them. */
     private val openFluxKinds=listOf("yandex","vyandex","boards","mailru","cupsonline","avito","telemost","direct")
-    private val optionDefaults=linkedMapOf<String,Any>("vp8-fps" to 30,"vp8-batch" to 64,"fps" to 30,"batch" to 64,"frag" to 900,"ack-ms" to 2000,
+    private val optionDefaults=linkedMapOf<String,Any>("vp8-fps" to 60,"vp8-batch" to 64,"fps" to 30,"batch" to 64,"frag" to 900,"ack-ms" to 2000,
         "video-w" to 1080,"video-h" to 1080,"video-fps" to 30,"video-qr-size" to 0,"video-tile-module" to 4,"video-tile-rs" to 0,"video-codec" to "qrcode","video-qr-recovery" to "low")
     private val optionLimits=mapOf("vp8-fps" to 1..120,"vp8-batch" to 1..64,"fps" to 1..120,"batch" to 1..64,"frag" to 1..65535,"ack-ms" to 1..60000,
         "video-w" to 1..4096,"video-h" to 1..4096,"video-fps" to 1..120,"video-qr-size" to 0..65535,"video-tile-module" to 1..270,"video-tile-rs" to 0..200)
     /** What the chosen service and channel carry, as OlcRtc.isTcpOnlyBridge decides it. */
     private fun olcRtcNote(provider:String,transport:String)=
-        (if(app.rawline.mobile.outbound.types.OlcRtc.tcpOnly(provider,transport)) "Через этот канал передаётся только TCP." else "Канал передаёт TCP и UDP.")+
-            " Параметры транспорта должны совпадать с сервером."
+        (if(app.rawline.mobile.outbound.types.OlcRtc.tcpOnly(provider,transport)) ru("Через этот канал передаётся только TCP.") else ru("Канал передаёт TCP и UDP."))+
+            ru(" Параметры транспорта должны совпадать с сервером.")
     private fun optionVisible(key:String,transport:String)=when(transport) {
         "videochannel" -> key.startsWith("video-")
         "vp8channel" -> key.startsWith("vp8-")

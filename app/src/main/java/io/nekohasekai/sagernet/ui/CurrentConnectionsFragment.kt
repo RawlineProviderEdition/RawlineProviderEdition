@@ -38,10 +38,11 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
     private var activeRows = emptyList<ActiveConnection>()
     private var feedProfile = 0L
     private var profileName = ""
-    private val adapter = ConnectionAdapter { key ->
+    private val actions = ConnectionActions(this)
+    private val adapter = ConnectionAdapter({ key ->
         if (!expanded.add(key)) expanded.remove(key)
         render()
-    }
+    }, ::openMenu)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -128,11 +129,26 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
             val traffic = traffic(connections.sumOf { it.upload }, connections.sumOf { it.download })
             Line("group:$process", title, listOf(route, traffic).filter(String::isNotBlank).joinToString("  ·  "), process,
                 if (open) connections.map {
-                    Child(it.destination.ifEmpty { "—" }, listOf(it.protocol, displayRoute(it.route), traffic(it.upload, it.download))
+                    Child(it.id, it.destination.ifEmpty { "—" }, listOf(it.protocol, displayRoute(it.route), traffic(it.upload, it.download))
                         .filter(String::isNotBlank).joinToString("  ·  "))
                 } else emptyList())
         }
         adapter.submitList(rows)
+    }
+
+    /** [id] null: the whole app's row. */
+    private fun openMenu(anchor: View, process: String, id: String?) {
+        val rows = activeRows.filter { it.process == process }
+        val connection = if (id == null) null else rows.firstOrNull { it.id == id } ?: return
+        val installed = process.isNotBlank() && try {
+            requireContext().packageManager.getApplicationInfo(process, 0); true
+        } catch (_: PackageManager.NameNotFoundException) { false }
+        actions.show(anchor, connection, if (installed) process else "", displayProcess(process),
+            if (connection != null) listOf(connection.id) else rows.map { it.id }) { open ->
+            expanded.clear()
+            if (open) activeRows.mapTo(expanded) { it.process }
+            render()
+        }
     }
 
     private fun displayRoute(route: String): String =
@@ -152,13 +168,15 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
     private fun traffic(upload: Long, download: Long) =
         "↑ ${Formatter.formatShortFileSize(requireContext(), upload)}  ↓ ${Formatter.formatShortFileSize(requireContext(), download)}"
 
-    private data class Child(val title: String, val summary: String)
+    private data class Child(val id: String, val title: String, val summary: String)
     private data class Line(val id: String, val title: String, val summary: String, val group: String, val children: List<Child>)
 
-    private class ConnectionAdapter(private val toggle: (String) -> Unit) : ListAdapter<Line, Row>(
+    private class ConnectionAdapter(private val toggle: (String) -> Unit, private val menu: (View, String, String?) -> Unit) : ListAdapter<Line, Row>(
         object : DiffUtil.ItemCallback<Line>() {
             override fun areItemsTheSame(oldItem: Line, newItem: Line) = oldItem.id == newItem.id
             override fun areContentsTheSame(oldItem: Line, newItem: Line) = oldItem == newItem
+            // The row's own views take the new numbers, so an update does not end a long press.
+            override fun getChangePayload(oldItem: Line, newItem: Line) = Unit
         },
     ) {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Row(parent.context)
@@ -167,7 +185,8 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
             holder.title.text = row.title
             holder.summary.text = row.summary
             holder.itemView.setOnClickListener { toggle(row.group) }
-            holder.bind(row.children)
+            holder.itemView.setOnLongClickListener { menu(it, row.group, null); true }
+            holder.bind(row.children, { toggle(row.group) }) { view, id -> menu(view, row.group, id) }
         }
     }
 
@@ -177,24 +196,32 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
         private val children = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         private fun dp(value: Int) = (value * itemView.resources.displayMetrics.density).toInt()
 
-        fun bind(items: List<Child>) {
+        /** Each connection is a row of its own to touch: a long press lights and opens it alone, not the whole app. */
+        fun bind(items: List<Child>, toggle: () -> Unit, menu: (View, String) -> Unit) {
             val context = itemView.context
-            // Rows are reused: one pair of lines per connection, built again on each update.
-            children.removeAllViews()
             children.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
-            for (item in items) {
-                children.addView(View(context).apply {
-                    setBackgroundColor(MobilePalette.muted and 0x33FFFFFF)
-                    layoutParams = LinearLayout.LayoutParams(-1, 1).apply { setMargins(0, dp(7), 0, dp(7)) }
-                })
-                children.addView(TextView(context).apply {
-                    text = item.title; setTextColor(MobilePalette.text); textSize = 14f
+            while (children.childCount > items.size) children.removeViewAt(children.childCount - 1)
+            while (children.childCount < items.size) children.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                isClickable = true
+                isFocusable = true
+                addView(TextView(context).apply {
+                    setTextColor(MobilePalette.text); textSize = 14f
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
-                children.addView(TextView(context).apply {
-                    text = item.summary; setTextColor(MobilePalette.muted); textSize = 12f
+                addView(TextView(context).apply {
+                    setTextColor(MobilePalette.muted); textSize = 12f
                     maxLines = 2; ellipsize = TextUtils.TruncateAt.END
                 })
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+            })
+            items.forEachIndexed { index, item ->
+                val view = children.getChildAt(index) as LinearLayout
+                (view.getChildAt(0) as TextView).text = item.title
+                (view.getChildAt(1) as TextView).text = item.summary
+                view.setOnClickListener { toggle() }
+                view.setOnLongClickListener { menu(it, item.id); true }
             }
         }
 
@@ -203,7 +230,14 @@ class CurrentConnectionsFragment : ToolbarFragment(R.layout.layout_current_conne
             row.orientation = LinearLayout.VERTICAL
             row.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(6)) }
             row.background = MobilePalette.rowShape(context)
-            row.setPadding(dp(14), dp(9), dp(14), dp(9))
+            row.setPadding(0, dp(9), 0, dp(9))
+            title.setPadding(dp(14), 0, dp(14), 0)
+            summary.setPadding(dp(14), 0, dp(14), 0)
+            children.setPadding(0, dp(5), 0, 0)
+            children.showDividers = LinearLayout.SHOW_DIVIDER_BEGINNING or LinearLayout.SHOW_DIVIDER_MIDDLE
+            children.dividerDrawable = android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
+                setColor(MobilePalette.muted and 0x33FFFFFF); setSize(0, 1)
+            }, dp(14), 0, dp(14), 0)
             title.setTextColor(MobilePalette.text)
             title.textSize = 15f
             title.setTypeface(null, android.graphics.Typeface.BOLD)

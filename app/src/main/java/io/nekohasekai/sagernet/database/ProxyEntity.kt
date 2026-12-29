@@ -66,6 +66,8 @@ data class ProxyEntity(
     @ColumnInfo(name = "test_error") var testError: String? = null,
     /** The desktop's `service_checks`: the results of the per-service reachability checks. */
     @ColumnInfo(name = "service_checks", defaultValue = "") var serviceChecks: String = "",
+    /** The desktop's `endpoint_json`: where the server address comes from (EndpointSource), `{}` is the profile's own. */
+    @ColumnInfo(name = "endpoint_json", defaultValue = "{}") var endpointJson: String = "{}",
 ) : Parcelable {
 
     @IgnoredOnParcel
@@ -379,7 +381,7 @@ data class ProxyEntity(
         @Query(
             "SELECT `id`, '' AS `type`, NULL AS `name`, `gid`, `user_order`, `latency`, `latency_at`, `dl_speed`, " +
                 "`ul_speed`, NULL AS `test_country`, `ip_out`, '' AS `outbound_json`, `traffic_dl`, `traffic_up`, " +
-                "NULL AS `test_error`, '' AS `service_checks` FROM `profiles` WHERE `gid` = :groupId"
+                "NULL AS `test_error`, '' AS `service_checks`, '{}' AS `endpoint_json` FROM `profiles` WHERE `gid` = :groupId"
         )
         fun getWithoutDataByGroup(groupId: Long): List<ProxyEntity>
 
@@ -387,7 +389,7 @@ data class ProxyEntity(
         @Query(
             "SELECT `id`, '' AS `type`, NULL AS `name`, `gid`, `user_order`, `latency`, `latency_at`, `dl_speed`, " +
                 "`ul_speed`, NULL AS `test_country`, `ip_out`, '' AS `outbound_json`, `traffic_dl`, `traffic_up`, " +
-                "NULL AS `test_error`, '' AS `service_checks` FROM `profiles` WHERE `id` IN (:proxyIds)"
+                "NULL AS `test_error`, '' AS `service_checks`, '{}' AS `endpoint_json` FROM `profiles` WHERE `id` IN (:proxyIds)"
         )
         fun getWithoutData(proxyIds: List<Long>): List<ProxyEntity>
 
@@ -395,8 +397,33 @@ data class ProxyEntity(
         @Query("SELECT * FROM `profiles` WHERE `gid` = :groupId ORDER BY `user_order`, `id`")
         fun getByGroup(groupId: Long): List<ProxyEntity>
 
+        @Query("SELECT * FROM `profiles` WHERE `type` IN (:types) ORDER BY `id`")
+        fun getByTypes(types: List<String>): List<ProxyEntity>
+
+        @Query(
+            "SELECT `id`, `type`, `name`, `gid`, `user_order`, `latency`, `latency_at`, `dl_speed`, " +
+                "`ul_speed`, `test_country`, `ip_out`, '' AS `outbound_json`, `traffic_dl`, `traffic_up`, " +
+                "NULL AS `test_error`, '' AS `service_checks`, '{}' AS `endpoint_json` FROM `profiles` WHERE `id` = :proxyId"
+        )
+        fun getDisplayMetaById(proxyId: Long): ProxyEntity?
+
         @Query("SELECT * FROM `profiles` WHERE `id` IN (:proxyIds)")
         fun getEntities(proxyIds: List<Long>): List<ProxyEntity>
+
+        fun getByIdSafe(proxyId: Long): ProxyEntity? = try {
+            getById(proxyId)
+        } catch (_: android.database.sqlite.SQLiteBlobTooBigException) {
+            getDisplayMetaById(proxyId)
+        }
+
+        fun getEntitiesSafe(proxyIds: List<Long>): List<ProxyEntity> {
+            if (proxyIds.isEmpty()) return emptyList()
+            return try {
+                getEntities(proxyIds)
+            } catch (_: android.database.sqlite.SQLiteBlobTooBigException) {
+                proxyIds.mapNotNull { getByIdSafe(it) }
+            }
+        }
 
         @Query("SELECT COUNT(*) FROM `profiles` WHERE `gid` = :groupId")
         fun countByGroup(groupId: Long): Long
@@ -461,6 +488,9 @@ data class ProxyEntity(
                 "WHERE `id` = :proxyId AND `latency` != :latency"
         )
         fun updateLatency(proxyId: Long, latency: Int, latencyAt: Long, testError: String?): Int
+
+        @Query("UPDATE `profiles` SET `endpoint_json` = :endpointJson WHERE `id` = :proxyId")
+        fun updateEndpointJson(proxyId: Long, endpointJson: String): Int
 
         /** TestRunner::applyServiceResult: the `service_checks` document alone. */
         @Query("UPDATE `profiles` SET `service_checks` = :document WHERE `id` = :proxyId")

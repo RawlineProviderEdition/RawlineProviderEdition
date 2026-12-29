@@ -69,6 +69,31 @@ class DnsTunnel(type:String="dnstt"):Outbound(type),NativeCarrier {
         }.getOrDefault(emptyList())
     }
 
+    /** The profile's own resolvers, empty when the network's are used. */
+    var resolvers:List<String>
+        get()=data.array("resolvers").strings()
+        set(value) { data["resolvers"]=JsonArray.of(*value.toTypedArray()) }
+
+    /**
+     * The same tunnel as sing-box describes it: the resolver search speaks the tunnel's protocol in the core, without
+     * the carrier's process. Null for the engines the core cannot speak.
+     */
+    fun probeModel():Outbound? = when(type) {
+        "dnstt","vaydns" -> Dnstt().also {
+            it.name=name;it.mode=type;it.domain=data.string("domain");it.public_key=data.string("pubkey")
+            it.dnstt_compat=type=="vaydns" && data.bool("dnstt_compat")
+            if(type=="vaydns") { it.record_type=data.string("record_type");it.client_id_size=data.int("clientid_size") }
+            it.resolvers=app.rawline.mobile.outbound.common.ResolverSource(resolvers)
+        }
+        "masterdns" -> MasterDns().also {
+            it.name=name;it.domains=data.string("domain").split(',').toMutableList()
+            it.encryption_method=masterDnsEncryptionMethods[data.int("encryption").coerceIn(masterDnsEncryptionMethods.indices)]
+            it.encryption_key=data.string("mkey")
+            it.resolvers=app.rawline.mobile.outbound.common.ResolverSource(resolvers)
+        }
+        else -> null
+    }
+
     /** Resolvers that came beside the link; the ones the profile names itself stay. */
     fun adoptResolvers(list:List<String>) {
         if(list.isNotEmpty() && data.array("resolvers").isEmpty()) data["resolvers"]=JsonArray.of(*list.toTypedArray())

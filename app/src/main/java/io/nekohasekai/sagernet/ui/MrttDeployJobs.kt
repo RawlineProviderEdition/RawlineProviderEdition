@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.Context
 import android.view.Gravity
 import android.view.View
@@ -37,7 +39,7 @@ object MrttDeployJobs {
                     setImageResource(R.drawable.ic_navigation_close)
                     imageTintList = android.content.res.ColorStateList.valueOf(MobilePalette.text)
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    contentDescription = "Отменить установку"
+                    contentDescription = ru("Отменить установку")
                     setOnClickListener { MrttDeploy.cancel(state.serverId) }
                 },LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)))
             },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = ui.dp(10) })
@@ -46,10 +48,10 @@ object MrttDeployJobs {
     private fun show(context: Context,owner: LifecycleOwner) {
         val ui = ServerUi(context)
         val holder = ui.column(16)
-        val dialog: AlertDialog = MobileAlertDialogBuilder(context).setTitle("Установка серверов")
+        val dialog: AlertDialog = MobileAlertDialogBuilder(context).setTitle(ru("Установка серверов"))
             .setView(ScrollView(context).apply { addView(holder) })
             .setPositiveButton(android.R.string.ok,null)
-            .setNeutralButton("Отменить все") { _,_ -> MrttDeploy.cancelAll() }.create()
+            .setNeutralButton(ru("Отменить все")) { _,_ -> MrttDeploy.cancelAll() }.create()
         dialog.show()
         val job = owner.lifecycleScope.launch {
             MrttDeploy.states.combine(MrttDeploy.titles) { states,titles -> states to titles }.collect { (states,titles) ->
@@ -65,7 +67,7 @@ object MrttDeployJobs {
     /** At the right of the toolbar, a turning circle while installs run; a tap opens their window. Gone with [owner]. */
     fun attach(activity: androidx.fragment.app.FragmentActivity,toolbar: Toolbar,owner: LifecycleOwner) {
         val button = ProgressBar(activity).apply {
-            contentDescription = "Установка серверов"
+            contentDescription = ru("Установка серверов")
             indeterminateTintList = android.content.res.ColorStateList.valueOf(MobilePalette.text)
             visibility = View.GONE; isClickable = true; isFocusable = true
             setOnClickListener { show(activity,owner) }

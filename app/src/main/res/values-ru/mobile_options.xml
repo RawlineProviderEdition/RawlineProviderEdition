@@ -20,7 +20,8 @@
 <string name="qmobile_route_apps_bypass">обход %d прил.</string>
 <string name="qmobile_route_apps_proxy">через VPN %d прил.</string>
 <string name="qmobile_route_chip_provider">Провайдер</string>
-<string name="qmobile_route_locked_short">Сейчас действует маршрутизация подписки</string>
-<string name="qmobile_route_locked">Подписка работает по маршрутизации провайдера. Чтобы выбрать профиль Rawline, выключите её в настройках маршрутизации подписки.</string>
+<string name="qmobile_route_locked">Подписка работает по маршрутизации провайдера. Нажмите на профиль ниже, чтобы перейти на него, или сюда, чтобы открыть настройки.</string>
+<string name="provider_geo_skipped">Часть правил маршрутизации пропущена, для них нет гео-данных: %s</string>
+<string name="qmobile_route_offered">Выключена. Нажмите, чтобы включить маршрутизацию провайдера.</string>
 <string name="qmobile_route_group_hint">У подписки свой профиль маршрутизации, выбор здесь меняет профиль остальных.</string>
 </resources>

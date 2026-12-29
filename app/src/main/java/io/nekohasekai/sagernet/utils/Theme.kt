@@ -51,6 +51,7 @@ object Theme {
     private fun surfaceStyle(): Int = when {
         MobileStyle.pastel -> if (MobilePalette.light) R.style.MobileSurfacePastelLight else R.style.MobileSurfacePastelDark
         MobileStyle.grey -> R.style.MobileSurfaceNewGrey
+        MobileStyle.winter -> R.style.MobileSurfaceNewWinter
         MobileStyle.new -> if (MobilePalette.light) R.style.MobileSurfaceNewWhite else R.style.MobileSurfaceNewOled
         MobilePalette.light -> R.style.MobileSurfaceWhite
         MobilePalette.oled -> R.style.MobileSurfaceOled
@@ -66,7 +67,7 @@ object Theme {
     fun applyDialog(context: Context) {
         context.setTheme(getDialogTheme())
         applyAmoledOverlay(context)
-        if (MobileStyle.pastel || MobileStyle.grey) context.theme.applyStyle(surfaceStyle(), true)
+        if (MobileStyle.tinted) context.theme.applyStyle(surfaceStyle(), true)
         context.theme.applyStyle(R.style.MobileControls, true)
         applyStyleShapes(context)
         if(context is app.rawline.mobile.ui.SubscriptionEditorActivity)

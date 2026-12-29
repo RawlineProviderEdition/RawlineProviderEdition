@@ -31,6 +31,7 @@ import app.rawline.mobile.ui.profile.DnsttSettingsActivity
 import app.rawline.mobile.ui.profile.HttpSettingsActivity
 import app.rawline.mobile.ui.profile.HysteriaSettingsActivity
 import app.rawline.mobile.ui.profile.JuicitySettingsActivity
+import app.rawline.mobile.ui.profile.MasqueClientSettingsActivity
 import app.rawline.mobile.ui.profile.MasqueSettingsActivity
 import app.rawline.mobile.ui.profile.MasterDnsSettingsActivity
 import app.rawline.mobile.ui.profile.MieruSettingsActivity
@@ -116,6 +117,7 @@ class ProfileImports(private val host: ConfigurationFragment) {
         R.id.action_new_masterdns -> MasterDnsSettingsActivity::class.java
         R.id.action_new_direct -> DirectSettingsActivity::class.java
         R.id.action_new_masque -> MasqueSettingsActivity::class.java
+        R.id.action_new_masque_client -> MasqueClientSettingsActivity::class.java
         R.id.action_new_openvpn -> OpenVpnSettingsActivity::class.java
         R.id.action_new_openconnect -> OpenConnectSettingsActivity::class.java
         R.id.action_new_config -> CustomSettingsActivity::class.java

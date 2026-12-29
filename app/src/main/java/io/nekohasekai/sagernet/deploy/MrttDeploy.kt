@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -199,7 +201,9 @@ object MrttDeploy {
             val environment = environment(server,dir)
             if(uninstall) {
                 step(run.id,30,"Удаление через deploy.sh")
-                exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} uninstall",10*60_000L)
+                // deploy.sh and sudo report a failure by the exit code only: the server is not marked removed then.
+                val removal = exec(run,ssh,server,"$environment bash ${DeployProtocol.quote("$dir/deploy.sh")} uninstall",10*60_000L)
+                require(removal.first==0) { "Удаление MRTT завершилось с ошибкой. Проверьте журнал и пароль sudo, затем повторите удаление" }
                 server.recordUninstall(); DeployStore.save(server)
                 change(run.id) { it.copy(config="",configCleared=true) }
                 step(run.id,100,"Удаление завершено")
@@ -220,7 +224,20 @@ object MrttDeploy {
             change(run.id) { it.copy(config="",installedWithoutLink=true) }
             step(run.id,100,"Установка завершена")
         } finally {
-            runCatching { exec(run,ssh,server,"rm -rf ${DeployProtocol.quote(dir)}",30_000L) }
+            removeUpload(run,ssh,server,dir)
+        }
+    }
+
+    /** The folder holds the administrator token. Stop closes the connection, so then a new one removes it. */
+    private suspend fun removeUpload(run: Run,ssh: Session,server: DeployServer,dir: String) = withContext(NonCancellable) {
+        val command = "rm -rf -- ${DeployProtocol.quote(dir)}"
+        if(ssh.isConnected && runCatching { exec(run,ssh,server,command,10_000L).first }.getOrNull()==0) return@withContext
+        // Never asks about an unknown server key: without a remembered one nothing was uploaded.
+        if(server["hostKey"].isBlank()) return@withContext
+        runCatching {
+            val cleaner = Run(run.id)
+            val cleanup = connect(cleaner,server)
+            try { exec(cleaner,cleanup,server,command,10_000L) } finally { cleanup.disconnect() }
         }
     }
 

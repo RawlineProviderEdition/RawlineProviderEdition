@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.Intent
 import android.os.Bundle
 import android.widget.FrameLayout
@@ -36,7 +38,7 @@ class ServerActivity : ServerScreenActivity() {
         toolbar = Toolbar(this).apply {
             setTitleTextColor(MobilePalette.text); setSubtitleTextColor(MobilePalette.text)
             setNavigationIcon(R.drawable.baseline_arrow_back_24); setNavigationOnClickListener { finish() }
-            title = "Управление сервером"
+            title = ru("Управление сервером")
             // Reserves the subtitle's line: the host arriving with the server must not grow the toolbar.
             subtitle = "\u00A0"
         }
@@ -54,18 +56,19 @@ class ServerActivity : ServerScreenActivity() {
         val id = intent.getStringExtra("server") ?: return finish()
         // Drawn at once from the list in memory; the stored copy then redraws it only when it differs.
         if (server == null) DeployStore.cached()?.firstOrNull { it.id == id }?.let { server = it; render(it) }
-        lifecycleScope.launch {
+        val loading = lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
-            if (loaded == null) { Toast.makeText(this@ServerActivity, "Не удалось открыть VPS", Toast.LENGTH_LONG).show(); finish(); return@launch }
+            if (loaded == null) { Toast.makeText(this@ServerActivity, ru("Не удалось открыть VPS"), Toast.LENGTH_LONG).show(); finish(); return@launch }
             if (server?.json?.toString() == loaded.json.toString()) return@launch
             server = loaded; render(loaded)
         }
+        if (server == null) loading.holdFirstFrame(window.decorView)
     }
 
     private fun ownerConfig(server: DeployServer) {
         val link = app.rawline.mobile.deploy.DeployConfig.display(server["config"])
-        if (link.isBlank()) { Toast.makeText(this, "Конфиг появится после успешной установки", Toast.LENGTH_LONG).show(); return }
-        ui.sheet(server["name"].ifBlank { server["host"] }) { sheet, _ -> sheet.addView(ui.qrRow(link)); sheet.addView(ui.linkRow("Ссылка", link, lines = 4)) }
+        if (link.isBlank()) { Toast.makeText(this, ru("Конфиг появится после успешной установки"), Toast.LENGTH_LONG).show(); return }
+        ui.sheet(server["name"].ifBlank { server["host"] }) { sheet, _ -> sheet.addView(ui.qrRow(link)); sheet.addView(ui.linkRow(ru("Ссылка"), link, lines = 4)) }
     }
 
     private fun render(server: DeployServer) {
@@ -80,47 +83,56 @@ class ServerActivity : ServerScreenActivity() {
                 addView(ui.text(buildString {
                     if (server["name"].isNotBlank()) append(server["host"]).append(" · ")
                     append("SSH ").append(server["sshPort"])
-                    append(if (server["installed"] == "true") " · установлен" else " · не установлен")
+                    append(if (server["installed"] == "true") ru(" · установлен") else ru(" · не установлен"))
                 }, 14f, MobilePalette.muted))
             }, LinearLayout.LayoutParams(0, -2, 1f))
         })
-        body.addView(ui.section("Действия"))
+        body.addView(ui.section(ru("Действия")))
         when (server.kind) {
             "qwdtt" -> {
                 val admin = QwdttAdmin(server)
-                body.addView(ui.tile("Пользователи и подписки", "Доступы, лимиты устройств и сроки действия", R.drawable.ic_mobile_people) {
+                body.addView(ui.tile(ru("Пользователи и подписки"), ru("Доступы, лимиты устройств и сроки действия"), R.drawable.ic_mobile_people) {
                     if (admin.available) startActivity(Intent(this, QwdttAccessActivity::class.java).putExtra("server", server.id))
-                    else Toast.makeText(this, "Доступно после установки сервера из приложения", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
                 })
             }
-            "mrtt" -> body.addView(ui.tile("Конфиги MRTT", "Конфиги, устройства, сроки и аккаунты сервера", R.drawable.ic_baseline_vpn_key_24) {
-                if (app.rawline.mobile.deploy.MrttAdmin(server).available) startActivity(Intent(this, QwdttAccessActivity::class.java).putExtra("server", server.id))
-                else Toast.makeText(this, "Доступно после установки сервера из приложения", Toast.LENGTH_LONG).show()
-            })
-            "freeturn" -> body.addView(ui.tile("Клиенты", "Ссылки и WireGuard для каждого устройства", R.drawable.ic_baseline_vpn_key_24) {
+            "mrtt" -> {
+                val available = app.rawline.mobile.deploy.MrttAdmin(server).available
+                fun open(screen: Class<*>) {
+                    if (available) startActivity(Intent(this, screen).putExtra("server", server.id))
+                    else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
+                }
+                body.addView(ui.tile(ru("Конфиги MRTT"), ru("Конфиги, устройства, сроки и аккаунты сервера"), R.drawable.ic_baseline_vpn_key_24) {
+                    open(QwdttAccessActivity::class.java)
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
+                body.addView(ui.tile(ru("Мониторинг и журнал"), ru("Нагрузка VPS, подключения, трафик и последние строки журнала сервера"), R.drawable.ic_mobile_logs) {
+                    open(MrttMonitoringActivity::class.java)
+                })
+            }
+            "freeturn" -> body.addView(ui.tile(ru("Клиенты"), ru("Ссылки и WireGuard для каждого устройства"), R.drawable.ic_baseline_vpn_key_24) {
                 if (app.rawline.mobile.deploy.FreeturnAdmin(server).available) startActivity(Intent(this, FreeturnClientsActivity::class.java).putExtra("server", server.id))
-                else Toast.makeText(this, "Доступно после установки сервера из приложения", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_SHORT).show()
             })
             "csqtt" -> {
-                body.addView(ui.tile("Панель сервера", "Пароли, устройства и звонки в веб-панели CSQTT", R.drawable.baseline_public_24) {
+                body.addView(ui.tile(ru("Панель сервера"), ru("Пароли, устройства и звонки в веб-панели CSQTT"), R.drawable.baseline_public_24) {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(server.panelUrl())))
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
-                body.addView(ui.tile("Конфиг", "Ссылка и QR-код подключения к этому серверу", R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
+                body.addView(ui.tile(ru("Конфиг"), ru("Ссылка и QR-код подключения к этому серверу"), R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
             }
-            "olcrtc" -> body.addView(ui.tile("Конфиг", "Ссылка и QR-код подключения к этому серверу", R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
+            "olcrtc" -> body.addView(ui.tile(ru("Конфиг"), ru("Ссылка и QR-код подключения к этому серверу"), R.drawable.ic_baseline_vpn_key_24) { ownerConfig(server) })
             "wdttplus" -> listOf(
-                Triple("Клиенты и сервер", "Пароли, хеши, устройства, сроки и настройки сервера", R.drawable.ic_mobile_people) to WdttPlusClientsActivity::class.java,
-                Triple("Выходной IP и прокси", "Прокси, WARP, WireGuard или второй сервер для выхода", R.drawable.ic_hardware_router) to WdttPlusExitActivity::class.java,
-                Triple("Резервные копии и перенос", "Расписание, проверка и выгрузка копий", R.drawable.ic_mobile_backup) to WdttPlusBackupsActivity::class.java,
+                Triple(ru("Клиенты и сервер"), ru("Пароли, хеши, устройства, сроки и настройки сервера"), R.drawable.ic_mobile_people) to WdttPlusClientsActivity::class.java,
+                Triple(ru("Выходной IP и прокси"), ru("Прокси, WARP, WireGuard или второй сервер для выхода"), R.drawable.ic_hardware_router) to WdttPlusExitActivity::class.java,
+                Triple(ru("Резервные копии и перенос"), ru("Расписание, проверка и выгрузка копий"), R.drawable.ic_mobile_backup) to WdttPlusBackupsActivity::class.java,
             ).forEach { (tile, screen) ->
                 body.addView(ui.tile(tile.first, tile.second, tile.third) {
                     if (WdttPlusAdmin(server).available) startActivity(Intent(this, screen).putExtra("server", server.id))
-                    else Toast.makeText(this, "Доступно после установки сервера из приложения", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this, ru("Доступно после установки сервера из приложения"), Toast.LENGTH_LONG).show()
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
             }
         }
         body.addView(ui.gap(10))
-        body.addView(ui.tile("Управление сервером", "SSH, порты, обновление и переустановка", R.drawable.ic_mobile_settings) {
+        body.addView(ui.tile(ru("Управление сервером"), ru("SSH, порты, обновление и переустановка"), R.drawable.ic_mobile_settings) {
             startActivity(Intent(this, DeployActivity::class.java).putExtra("kind", server.kind).putExtra("editServer", server.id)
                 .putExtra("directEditor", true))
         })

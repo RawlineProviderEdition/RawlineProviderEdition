@@ -11,6 +11,9 @@ import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.database.backup.DesktopSchema.GROUPS
 import app.rawline.mobile.database.backup.DesktopSchema.GROUPS_ORDER
+import app.rawline.mobile.database.backup.DesktopSchema.IP_LISTS
+import app.rawline.mobile.database.backup.DesktopSchema.IP_LIST_ENTRIES
+import app.rawline.mobile.database.backup.DesktopSchema.IP_SCANS
 import app.rawline.mobile.database.backup.DesktopSchema.MARKERS
 import app.rawline.mobile.database.backup.DesktopSchema.PROFILES
 import app.rawline.mobile.database.backup.DesktopSchema.ROUTE_PROFILES
@@ -29,13 +32,18 @@ import java.util.concurrent.Callable
  * the chosen parts copied by column name from one consistent snapshot of SagerDatabase, `profiles_json` from
  * `user_order`, `groups_order` from `display_order`, `entity_ids` from `sqlite_sequence`, the settings without the
  * device-local keys and with the selection translated (`current_group`, `current_route_id`, `remember_id`), the
- * markers, an empty `otp_profiles`; then the pre-close checks the desktop relies on.
+ * markers, the IP lists and scans, an empty `otp_profiles`; then the pre-close checks the desktop relies on.
  */
 object BackupExport {
 
     /** The parts to write. */
-    data class Selection(val profiles: Boolean, val routes: Boolean, val settings: Boolean) {
-        fun any(): Boolean = profiles || routes || settings
+    data class Selection(
+        val profiles: Boolean,
+        val routes: Boolean,
+        val settings: Boolean,
+        val ipLists: Boolean = false,
+    ) {
+        fun any(): Boolean = profiles || routes || settings || ipLists
     }
 
     /** Writes the backup to [out]: the database entry and nothing else. */
@@ -45,7 +53,10 @@ object BackupExport {
         val temp = BackupTemp.newFile(BackupTemp.EXPORT)
         try {
             buildDatabase(temp, selection)
-            val parts = RwlBackup.Parts(profiles = selection.profiles, routes = selection.routes, settings = selection.settings)
+            val parts = RwlBackup.Parts(
+                profiles = selection.profiles, routes = selection.routes, settings = selection.settings,
+                ipLists = selection.ipLists,
+            )
             val files = mapOf(RwlBackup.DATABASE to RwlBackup.Payload.FromFile(temp))
             val meta = RwlBackup.androidMeta(
                 parts, BuildConfig.VERSION_NAME, DataStore.deviceId, DataStore.effectiveDeviceName()
@@ -63,6 +74,9 @@ object BackupExport {
         var routeRules: SqlTable? = null
         var markers: SqlTable? = null
         var settings: Map<String, String>? = null
+        var ipLists: SqlTable? = null
+        var ipListEntries: SqlTable? = null
+        var ipScans: SqlTable? = null
 
         /** Group id -> member ids in list order. */
         val members = HashMap<Long, MutableList<Long>>()
@@ -82,8 +96,9 @@ object BackupExport {
             db.disableWriteAheadLogging()
             db.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
             for (sql in DesktopSchema.DDL) db.execSQL(sql)
-            val desktopColumns = listOf(PROFILES, GROUPS, ROUTE_PROFILES, ROUTE_RULES, SETTINGS, MARKERS)
-                .associateWith { table -> db.tableColumns(table).map { it.name } }
+            val desktopColumns = listOf(
+                PROFILES, GROUPS, ROUTE_PROFILES, ROUTE_RULES, SETTINGS, MARKERS, IP_LISTS, IP_LIST_ENTRIES, IP_SCANS,
+            ).associateWith { table -> db.tableColumns(table).map { it.name } }
             val snapshot = snapshot(selection, desktopColumns)
             db.beginTransaction()
             try {
@@ -121,6 +136,7 @@ object BackupExport {
                 }
             }
             val excludedGroupIds = ManagedBackupPolicy.findManagedGroupIdsFromRows(groupMeta)
+            fun maxId(table: String): Long = live.longQuery("SELECT MAX(`id`) FROM `$table`") ?: 0L
 
             live.query("SELECT `id`, `display_order` FROM `groups` ORDER BY `display_order`, `id`").use { c ->
                 while (c.moveToNext()) s.tabs.add(c.getLong(0) to c.getLong(1))
@@ -174,6 +190,8 @@ object BackupExport {
             s.counters[PROFILES] = maxOf(sequences[PROFILES] ?: 0L, profileIds.maxOrNull() ?: 0L)
             s.counters[GROUPS] = maxOf(sequences[GROUPS] ?: 0L, groupIds.maxOrNull() ?: 0L)
             s.counters[ROUTE_PROFILES] = maxOf(sequences[ROUTE_PROFILES] ?: 0L, routes.maxOfOrNull { it.first } ?: 0L)
+            s.counters[IP_LISTS] = maxOf(sequences[IP_LISTS] ?: 0L, maxId(IP_LISTS))
+            s.counters[IP_SCANS] = maxOf(sequences[IP_SCANS] ?: 0L, maxId(IP_SCANS))
 
             if (selection.profiles) {
                 live.query(
@@ -219,6 +237,17 @@ object BackupExport {
                 }
                 s.markers = markers
             }
+            if (selection.ipLists) {
+                val lists = copy(IP_LISTS, "`id`")
+                val entries = copy(IP_LIST_ENTRIES, "`ip_list_id`, `generation`, `entry_order`")
+                val listId = lists.index("id")
+                val listIds = lists.rows.mapTo(HashSet()) { it[listId] }
+                val owner = entries.index("ip_list_id")
+                entries.rows.removeAll { it[owner] !in listIds }
+                s.ipLists = lists
+                s.ipListEntries = entries
+                s.ipScans = copy(IP_SCANS, "`id`")
+            }
             s
         })
 
@@ -261,9 +290,11 @@ object BackupExport {
 
     private fun fill(db: SQLiteDatabase, s: Snapshot, selection: Selection) {
         db.execSQL(
-            "INSERT INTO entity_ids (profile_last_id, group_last_id, route_profile_last_id, otp_profile_last_id) " +
-                "VALUES (?, ?, ?, 0)",
-            arrayOf<Any?>(s.counters[PROFILES], s.counters[GROUPS], s.counters[ROUTE_PROFILES])
+            "INSERT INTO entity_ids (profile_last_id, group_last_id, route_profile_last_id, otp_profile_last_id, " +
+                "ip_list_last_id, ip_scan_last_id) VALUES (?, ?, ?, 0, ?, ?)",
+            arrayOf<Any?>(
+                s.counters[PROFILES], s.counters[GROUPS], s.counters[ROUTE_PROFILES], s.counters[IP_LISTS], s.counters[IP_SCANS],
+            )
         )
         s.groups?.let { groups ->
             val id = groups.index("id")
@@ -303,6 +334,9 @@ object BackupExport {
         if (selection.settings) {
             insertRows(db, SETTINGS, listOf("key", "value"), s.settings.orEmpty().map { arrayOf(it.key, it.value) })
             s.markers?.let { insertRows(db, MARKERS, it.columns, it.rows) }
+        }
+        for ((table, data) in listOf(IP_LISTS to s.ipLists, IP_LIST_ENTRIES to s.ipListEntries, IP_SCANS to s.ipScans)) {
+            data?.let { insertRows(db, table, it.columns, it.rows) }
         }
     }
 

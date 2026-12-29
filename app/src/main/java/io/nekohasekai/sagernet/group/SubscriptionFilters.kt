@@ -1,5 +1,7 @@
 package app.rawline.mobile.group
 
+import java.util.Locale
+import app.rawline.mobile.ui.warp.WarpProfiles
 import app.rawline.mobile.R
 import app.rawline.core.mobile.Mobile
 import app.rawline.core.mobile.ResolveRequest
@@ -95,6 +97,70 @@ internal object SubscriptionFilters {
         return Outcome(outcome.deleted, sections.toString(), outcome.stopped, outcome.ok)
     }
 
+    /** [untested]: members with no known exit country, never removed, as a failed test is no verdict. */
+    class CountryOutcome(
+        @JvmField val untested: List<Long>,
+        @JvmField val deleted: List<Long>,
+        @JvmField val report: String,
+        @JvmField val stopped: ProxyEntity?,
+        @JvmField val ok: Boolean,
+    )
+
+    /**
+     * applyCountryRules (GroupUpdater.cpp): removes the members [rules] refuse, unless some still await their test and
+     * this is not the [final] pass. A refused verdict is remembered only once its profile goes, so a refresh drops that
+     * content before it is imported. [verdicts] is updated and stored.
+     */
+    suspend fun applyCountryRules(
+        gid: Long,
+        rules: CountryRules,
+        verdicts: MutableMap<String, String>,
+        final: Boolean,
+    ): CountryOutcome {
+        val untested = ArrayList<Long>()
+        val refused = ArrayList<Long>()
+        val refusedNames = ArrayList<String>()
+        val refusedVerdicts = ArrayList<Pair<String, String>>()
+        var accepted = 0
+        val keptWarp = WarpProfiles.keptIds()
+        for (profile in ProfileManager.members(gid)) {
+            if (profile.type == SubscriptionRefresh.AUTOSELECTOR || WarpProfiles.isKept(profile, keptWarp)) continue
+            val content = SubscriptionRefresh.contentKey(profile)
+            // An update clears the test results, so a country found earlier is read from the stored verdicts.
+            val country = profile.testCountry.orEmpty().ifBlank { verdicts[content].orEmpty() }.trim().uppercase(Locale.ROOT)
+            if (country.isEmpty()) {
+                untested.add(profile.id)
+                continue
+            }
+            if (rules.accepts(country)) {
+                accepted++
+                verdicts[content] = country
+                continue
+            }
+            refused.add(profile.id)
+            refusedNames.add(profile.outbound.displayTypeAndName())
+            refusedVerdicts.add(content to country)
+        }
+
+        val report = StringBuilder()
+        var outcome: ProfileManager.DeleteOutcome? = null
+        val decide = refused.isNotEmpty() && (final || untested.isEmpty())
+        // Like a fetch the filters would empty: rules that accept none of the tested profiles are likelier wrong than meant.
+        if (decide && accepted == 0) {
+            report.append('\n').append(app.getString(R.string.subs_country_none_accepted, refused.size))
+        } else if (decide) {
+            val deleted = ProfileManager.batchDeleteProfiles(refused)
+            if (!deleted.ok) SubscriptionRefresh.dbError(gid)
+            for ((content, country) in refusedVerdicts) verdicts[content] = country
+            report.append('\n').append(app.getString(R.string.subs_removed_countries, refusedNames.size)).append('\n')
+                .append(SubscriptionRefresh.notice(refusedNames, "[-]", "removed"))
+            if (deleted.kept.isNotEmpty()) report.append('\n').append(app.getString(R.string.subs_running_kept))
+            outcome = deleted
+        }
+        SubscriptionCountryVerdicts.save(gid, verdicts)
+        return CountryOutcome(untested, outcome?.deleted.orEmpty(), report.toString(), outcome?.stopped, outcome?.ok ?: true)
+    }
+
     /** removeUnavailableAndSort (GroupUpdater.cpp:266-296): the follow-ups of the subscription's URL test. */
     suspend fun removeUnavailableAndSort(group: ProxyGroup, options: SubscriptionOptions): Outcome {
         var deleted: List<Long> = emptyList()
@@ -102,8 +168,9 @@ internal object SubscriptionFilters {
         if (options.removeUnavailable) {
             val doomed = ArrayList<Long>()
             val names = ArrayList<String>()
+            val keptWarp = WarpProfiles.keptIds()
             for (profile in ProfileManager.members(group.id)) {
-                if (profile.type == SubscriptionRefresh.AUTOSELECTOR || !profile.isUnavailable()) continue
+                if (profile.type == SubscriptionRefresh.AUTOSELECTOR || WarpProfiles.isKept(profile, keptWarp) || !profile.isUnavailable()) continue
                 doomed.add(profile.id)
                 names.add(profile.outbound.displayTypeAndName())
             }

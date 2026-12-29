@@ -19,6 +19,13 @@ on:
       display:
         description: Screen as WIDTHxHEIGHT:DPI (a tablet, TV or car); empty keeps the phone
         default: ''
+      api:
+        description: Android API level of the emulator (28 is Android 9)
+        default: '35'
+      buttons:
+        description: Three-button navigation instead of gestures (Android 10 and later)
+        type: boolean
+        default: false
       artifact_name:
         description: APK artifact to test (debug or signed release)
         required: true
@@ -47,8 +54,10 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          yes | "$SDK/sdkmanager" 'system-images;android-35;google_apis;x86_64' 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
-          "$SDK/avdmanager" create avd -n rawline-preview -k 'system-images;android-35;google_apis;x86_64' --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
+          API='${{ inputs.api }}'
+          [[ "$API" =~ ^[0-9]+$ ]]
+          yes | "$SDK/sdkmanager" "system-images;android-$API;google_apis;x86_64" 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-$API/google_apis/x86_64"
+          "$SDK/avdmanager" create avd -n rawline-preview -k "system-images;android-$API;google_apis;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
           test -f "$ANDROID_AVD_HOME/rawline-preview.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx rawline-preview
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
@@ -96,6 +105,10 @@ jobs:
           if [ -n "$DISPLAY_SIZE" ]; then
             "$ADB" shell wm size "${DISPLAY_SIZE%:*}"
             "$ADB" shell wm density "${DISPLAY_SIZE#*:}"
+          fi
+          if [ '${{ inputs.buttons }}' = true ]; then
+            "$ADB" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+            sleep 5
           fi
           # The emulator's launcher hangs on a slow runner and its dialog would cover every picture.
           "$ADB" shell settings put global hide_error_dialogs 1 || true

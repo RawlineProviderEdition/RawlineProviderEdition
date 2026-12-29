@@ -1,5 +1,8 @@
 package app.rawline.mobile.ui.profile
 
+import app.rawline.mobile.ui.holdFirstFrame
+import app.rawline.mobile.utils.ru
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -150,30 +153,21 @@ class ChainSettingsActivity : ProfileSettingsActivity<Chain>(R.layout.layout_cha
     private fun segmentError(topFirst: List<Outbound>): String {
         val count = topFirst.size
         var xrayFullConfigs = 0
-        var xrayFullConfigIndex = -1
-        var xrayHops = 0
         var transitions = 0
         var customFullConfig = false
         var inXray = false
+        // A full Xray config (a balancer) anywhere but alone at the entry runs as one of the chain's Xray hops.
+        val embedded = topFirst.any { it.isXrayFullConfig() } && (topFirst.any { it.isXray() } || !topFirst.first().isXrayFullConfig())
         for (k in 0 until count) {
             val hop = topFirst[count - 1 - k]
-            val xray = hop.isXray()
+            val xray = hop.isXray() || (embedded && hop.isXrayFullConfig())
             if (xray != inXray) transitions++
             inXray = xray
-            if (hop.isXrayFullConfig()) {
-                xrayFullConfigs++
-                xrayFullConfigIndex = k
-            }
-            if (xray) xrayHops++
+            if (hop.isXrayFullConfig()) xrayFullConfigs++
             if ((hop as? Custom)?.isFullConfig() == true) customFullConfig = true
         }
         if (customFullConfig) return getString(R.string.validation_chain_custom_full_config)
         if (xrayFullConfigs > 1) return getString(R.string.validation_chain_xray_full_configs)
-        if (xrayFullConfigs > 0 && xrayHops > 0) return getString(R.string.validation_chain_xray_full_config_mixed)
-        // A custom Xray config is reached through its local socks port, so nothing can come after it.
-        if (xrayFullConfigs == 1 && count > 1 && xrayFullConfigIndex != count - 1) {
-            return getString(R.string.validation_chain_xray_full_config_last)
-        }
         if (transitions > 2) return getString(R.string.validation_chain_transitions)
         return ""
     }
@@ -367,7 +361,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<Chain>(R.layout.layout_cha
     ) {
         addPreferencesFromResource(R.xml.name_preferences)
         preferenceScreen.addPreference(androidx.preference.Preference(requireContext()).apply {
-            summary="Сверху — первый сервер подключения, снизу — выход в интернет. После сохранения выберите профиль цепочки на главном экране."
+            summary=ru("Сверху — первый сервер подключения, снизу — выход в интернет. После сохранения выберите профиль цепочки на главном экране.")
             isSelectable=false
         })
         pbm.setPreferenceFragment(this)
@@ -440,7 +434,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<Chain>(R.layout.layout_cha
 
         runOnDefaultDispatcher {
             configurationAdapter.reload()
-        }
+        }.holdFirstFrame(view)
     }
 
     inner class ProxiesAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {

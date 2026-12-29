@@ -3,8 +3,11 @@ package app.rawline.mobile.deploy
 import android.content.Context
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.UserInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -33,6 +36,8 @@ private const val THREEPROXY_SOURCE_URL =
 /** Progress of the running operation goes to the screen that started it. */
 internal object DeployManager {
     val progress = ThreadLocal<((Float, String) -> Unit)?>()
+    /** Asks whether to trust the second VPS's key: the text, then the answer. Without it the key is refused. */
+    val trust = ThreadLocal<((String) -> Boolean)?>()
     fun updateProgress(value: Float, step: String) { progress.get()?.invoke(value, step) }
     fun writeError(message: String) { android.util.Log.w("WdttPlusExit", message) }
 }
@@ -65,15 +70,37 @@ private fun createCriticalSshSession(target: OutboundSshTarget): Session = targe
 private fun createSafeReadOnlySshSession(target: OutboundSshTarget): Session = target.admin.session()
 
 /**
- * The second VPS is typed in for this one operation; WDTT Plus does not pin its key either.
- * shortcut: its host key is accepted on first contact, pin it once the screen remembers second servers.
+ * The second VPS is typed in for this one operation. Its key is shown before any password is sent and stays with the main
+ * server's record, so only a new or changed key is asked about.
  */
-private fun createCriticalSshSession(host: String, user: String, credentials: SshCredentials, port: Int): Session {
+private fun createCriticalSshSession(main: DeployServer, host: String, user: String, credentials: SshCredentials, port: Int): Session {
     val jsch = JSch()
     if (credentials.privateKey.isNotBlank()) jsch.addIdentity("Rawline-exit", credentials.privateKey.toByteArray(), null,
         credentials.privateKeyPassphrase.takeIf { it.isNotEmpty() }?.toByteArray())
+    val ask = DeployManager.trust.get()
+    jsch.hostKeyRepository = object : HostKeyRepository {
+        override fun check(name: String, bytes: ByteArray): Int {
+            val fingerprint = "SHA256:" + android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes),
+                android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+            val keys = runCatching { org.json.JSONObject(main["exitHostKeys"]) }.getOrElse { org.json.JSONObject() }
+            val known = keys.optString("$host:$port")
+            if (known == fingerprint) return HostKeyRepository.OK
+            val text = if (known.isEmpty()) "Сверьте отпечаток с ключом VPS:\n$fingerprint"
+                else "Ключ этого VPS изменился. Так бывает после переустановки системы, но бывает и при подмене сервера.\nСверьте отпечаток:\n$fingerprint"
+            if (ask?.invoke(text) != true) return HostKeyRepository.CHANGED
+            main["exitHostKeys"] = keys.put("$host:$port", fingerprint).toString()
+            DeployStore.save(main)
+            return HostKeyRepository.OK
+        }
+        override fun add(hostkey: HostKey?, userinfo: UserInfo?) {}
+        override fun remove(host: String?, type: String?) {}
+        override fun remove(host: String?, type: String?, key: ByteArray?) {}
+        override fun getKnownHostsRepositoryID() = "Rawline encrypted servers"
+        override fun getHostKey(): Array<HostKey> = emptyArray()
+        override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
+    }
     return jsch.getSession(user, host, port).apply {
-        setConfig("StrictHostKeyChecking", "no")
+        setConfig("StrictHostKeyChecking", "yes")
         setConfig("PreferredAuthentications", if (credentials.privateKey.isNotBlank()) "publickey" else "password,keyboard-interactive")
         if (credentials.password.isNotBlank()) setPassword(credentials.password)
         connect(20_000)
@@ -89,7 +116,20 @@ private suspend fun runSafeInspection(
 ): String = withContext(Dispatchers.IO) {
     // WDTT Plus can also read this through its own running tunnel; here the server is always reached directly.
     val session = createSafeReadOnlySshSession(target)
-    try { runInterruptible { direct(SSHClient(session, target.pass)).trim() } } finally { runCatching { session.disconnect() } }
+    try {
+        val output = runInterruptible { direct(SSHClient(session, target.pass)).trim() }
+        // Nothing was read at all: no session, a timeout or a refused sudo. A command that failed halfway still tells a lot.
+        if (output.startsWith("error:") || (output.contains("sudo:") && hasErrorLine(output))) throw IllegalStateException(rootScriptErrorExcerpt(output))
+        output
+    } finally { runCatching { session.disconnect() } }
+}
+
+/** Uploads into a file only its owner reads from the first byte; whatever stood under that name before is not written through. */
+internal fun ChannelSftp.putPrivate(data: java.io.InputStream, path: String, permissions: Int = 384) {
+    runCatching { rm(path) }
+    put(java.io.ByteArrayInputStream(ByteArray(0)), path)
+    chmod(permissions, path)
+    put(data, path)
 }
 
 /** WDTT Plus's SSHClient semantics: merged output, WDTT_PROGRESS lines as progress, a nonzero exit as "error:". */
@@ -145,12 +185,18 @@ private class SSHClient(private val session: Session, private val pass: String) 
         val sftp = session.openChannel("sftp") as ChannelSftp
         try {
             sftp.connect(15_000)
-            sftp.put(localFile.absolutePath, remotePath)
-            permissions?.let { sftp.chmod(it, remotePath) }
+            localFile.inputStream().use { sftp.putPrivate(it, remotePath, permissions ?: 384) }
         } finally {
             runCatching { sftp.disconnect() }
         }
     }
+}
+
+private fun hasErrorLine(output: String) = output.lineSequence().any { it.trimStart().startsWith("error:", ignoreCase = true) }
+
+/** A script's own error mark, or no such mark but a refused sudo, a lost session or a nonzero exit: nothing was applied. */
+private fun checkScript(output: String) {
+    if (markerValue(output, "WDTT_ERROR") != null || hasErrorLine(output)) throw IllegalStateException(rootScriptErrorExcerpt(output))
 }
 
 internal fun friendlyDeployError(error: Throwable, operation: String): String =
@@ -1620,6 +1666,7 @@ private suspend fun checkWireGuardExit(
         ssh.exec(rootCommand(script), timeout = 30000L)
     }.trim()
     markerValue(output, "WDTT_ERROR")?.let { throw IllegalStateException(it) }
+    checkScript(output)
     DeployManager.updateProgress(1f, "WireGuard-выход проверен.")
     output
 }
@@ -2254,7 +2301,7 @@ internal fun buildLocalProxyInstallScript(
         ExecStart=${'$'}THREEPROXY_BIN /etc/wdtt/3proxy.cfg
         ExecStartPost=/usr/local/lib/wdtt/local-proxy-firewall up
         ExecStopPost=/usr/local/lib/wdtt/local-proxy-firewall down
-        ExecReload=/bin/kill -HUP ${'$'}MAINPID
+        ExecReload=/bin/kill -HUP \${'$'}MAINPID
         Restart=on-failure
 
         [Install]
@@ -3348,6 +3395,23 @@ internal fun buildFreeWarpInstallScript(mtu: Int = 1280): String {
           exit 3
         }
         rm -f /tmp/wdtt-wgcf-register.log /tmp/wdtt-wgcf-generate.log
+        # With IPv6 turned off (in sysctl or in the kernel, which then has no such keys) wg-quick fails on the profile's IPv6 address: WARP then goes over IPv4.
+        case "${'$'}(sysctl -n net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.default.disable_ipv6 2>/dev/null || echo 1)" in *1*)
+          (umask 077; awk '
+            /^[[:space:]]*(Address|AllowedIPs)[[:space:]]*=/ {
+              key=${'$'}0; sub(/[[:space:]]*=.*/, "", key); value=${'$'}0; sub(/^[^=]*=/, "", value)
+              n=split(value, items, ","); kept=""
+              for (i=1; i<=n; i++) {
+                gsub(/[[:space:]]/, "", items[i])
+                if (items[i] != "" && index(items[i], ":") == 0) kept=kept (kept == "" ? "" : ", ") items[i]
+              }
+              if (kept != "") print key " = " kept
+              next
+            }
+            { print }
+          ' "${'$'}RAW_PROFILE" >"${'$'}RAW_PROFILE.ipv4") && mv -f "${'$'}RAW_PROFILE.ipv4" "${'$'}RAW_PROFILE"
+          echo "IPv6 на сервере отключён: WARP настроен по IPv4."
+        ;; esac
         grep -Eq '^[[:space:]]*\[Interface\][[:space:]]*${'$'}' "${'$'}RAW_PROFILE" || { echo WDTT_ERROR=warp_profile_invalid; exit 3; }
         grep -Eq '^[[:space:]]*PrivateKey[[:space:]]*=' "${'$'}RAW_PROFILE" || { echo WDTT_ERROR=warp_profile_invalid; exit 3; }
         grep -Eq '^[[:space:]]*Address[[:space:]]*=' "${'$'}RAW_PROFILE" || { echo WDTT_ERROR=warp_profile_invalid; exit 3; }
@@ -3469,7 +3533,7 @@ internal suspend fun checkFreeWarp(
             """
         )
         val output = ssh.exec(rootCommand(script), timeout = 45000L).trim()
-        markerValue(output, "WDTT_ERROR")?.let { throw IllegalStateException(rootScriptErrorExcerpt(output)) }
+        checkScript(output)
         output
     } finally {
         try { session?.disconnect() } catch (_: Exception) {}
@@ -3539,7 +3603,7 @@ private suspend fun resetFreeWarpRegistration(target: OutboundSshTarget): String
             """
         )
         val output = ssh.exec(rootCommand(script), timeout = 60000L).trim()
-        markerValue(output, "WDTT_ERROR")?.let { throw IllegalStateException(rootScriptErrorExcerpt(output)) }
+        checkScript(output)
         output
     } finally {
         try { session?.disconnect() } catch (_: Exception) {}
@@ -3615,7 +3679,7 @@ private suspend fun deleteFreeWarp(target: OutboundSshTarget): String = withCont
             """
         )
         val output = ssh.exec(rootCommand(script), timeout = 60000L).trim()
-        markerValue(output, "WDTT_ERROR")?.let { throw IllegalStateException(rootScriptErrorExcerpt(output)) }
+        checkScript(output)
         output
     } finally {
         try { session?.disconnect() } catch (_: Exception) {}
@@ -3650,6 +3714,7 @@ private suspend fun enableImportedWireGuardExit(
         )
         val output = ssh.exec(rootCommand(script), timeout = CMD_TIMEOUT)
         markerValue(output, "WDTT_ERROR")?.let { throw IllegalStateException(it) }
+        checkScript(output)
         output.trim()
     } finally {
         configFile.delete()
@@ -3871,7 +3936,7 @@ private suspend fun deleteWireGuardExitVps(
     try {
         DeployManager.updateProgress(0.08f, "Проверяю SSH-доступ к обоим VPS...")
         currentSession = createCriticalSshSession(current)
-        foreignSession = createCriticalSshSession(foreignHost, foreignUser, foreignCredentials, foreignPort)
+        foreignSession = createCriticalSshSession(current.server, foreignHost, foreignUser, foreignCredentials, foreignPort)
         val currentOutput = SSHClient(currentSession, current.pass)
             .exec(rootCommand(deleteWireGuardVpsCurrentScript()), timeout = 30000L)
         markerValue(currentOutput, "WDTT_ERROR")?.let {
@@ -3921,6 +3986,7 @@ private suspend fun installWireGuardExitVps(
         currentSession = createCriticalSshSession(current)
         DeployManager.updateProgress(0.18f, "Подключаюсь к другому серверу для WireGuard-выхода...")
         foreignSession = createCriticalSshSession(
+            current.server,
             foreignHost,
             foreignUser,
             foreignCredentials,
@@ -4186,7 +4252,7 @@ private suspend fun installWireGuardExitVps(
             if (!rolledBack) {
                 try { foreignSession?.disconnect() } catch (_: Exception) {}
                 foreignSession = runCatching {
-                    createCriticalSshSession(foreignHost, foreignUser, foreignCredentials, foreignPort)
+                    createCriticalSshSession(current.server, foreignHost, foreignUser, foreignCredentials, foreignPort)
                 }.getOrNull()
                 if (foreignSession?.let { rollbackForeign(it) } != true) rollbackIncomplete = true
             }

@@ -30,6 +30,7 @@
         <SwitchPreference app:icon="@drawable/ic_baseline_filter_list_24" app:key="groupSubIgnoreNameFilters" app:title="@string/sub_settings_ignore_filters" app:summary="@string/sub_settings_ignore_filters_summary" />
         <EditTextPreference app:dialogMessage="@string/grp_filter_include_tip" app:icon="@drawable/ic_baseline_filter_list_24" app:key="groupSubNameInclude" app:title="@string/grp_filter_include" />
         <EditTextPreference app:dialogMessage="@string/grp_filter_exclude_tip" app:icon="@drawable/ic_baseline_block_24" app:key="groupSubNameExclude" app:title="@string/grp_filter_exclude" />
+        <EditTextPreference app:dialogMessage="@string/grp_filter_countries_tip" app:icon="@drawable/baseline_public_24" app:key="groupSubCountryFilter" app:title="@string/grp_filter_countries" />
         <EditTextPreference app:icon="@drawable/ic_baseline_timelapse_24" app:key="groupSubRequestTimeout" app:title="@string/sub_settings_timeout" />
         <moe.matsuri.nb4a.ui.SimpleMenuPreference app:defaultValue="0" app:entryValues="@array/int_array_3" app:icon="@drawable/ic_baseline_fingerprint_24" app:key="groupSubSendHwid" app:title="@string/grp_send_hwid" />
         <EditTextPreference app:icon="@drawable/ic_baseline_fingerprint_24" app:key="groupSubHwid" app:title="@string/grp_hwid" />

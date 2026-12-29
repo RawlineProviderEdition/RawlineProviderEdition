@@ -44,6 +44,20 @@ fun PreferenceFragmentCompat.passwordSummary(vararg keys: String) {
         ProfileSettingsActivity.PasswordSummaryProvider
 }
 
+fun PreferenceFragmentCompat.passwordSummary(key: String, @androidx.annotation.StringRes empty: Int) {
+    findPreference<EditTextPreference>(key)?.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
+        if (it.text.isNullOrEmpty()) it.context.getString(empty)
+        else ProfileSettingsActivity.PasswordSummaryProvider.provideSummary(it)
+    }
+}
+
+fun writeTunnelDns(value: String) {
+    DataStore.profileCacheStore.putString("tunnel_dns", value.ifEmpty { "prefer" })
+}
+
+fun commaItems(items: List<String>): ArrayList<String> =
+    ArrayList(items.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() })
+
 fun PreferenceFragmentCompat.portInput(vararg keys: String) {
     for (key in keys) findPreference<EditTextPreference>(key)?.setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
 }
@@ -211,13 +225,16 @@ fun PreferenceFragmentCompat.presetMenuSummary(key: String, preset: String) {
 
 /** The sing-box TLS block (`tls.*`), shared by every type with `hasTls()`. */
 object TlsBlock {
+    fun setQuic(pf: PreferenceFragmentCompat, quic: Boolean, prefix: String = "tls") = with(pf) {
+        setVisible(!quic, "$prefix.reality.enabled", "$prefix.reality.public_key", "$prefix.reality.short_id", "$prefix.fragment", "$prefix.fragment_fallback_delay", "$prefix.record_fragment")
+    }
+
     fun bind(pbm: PreferenceBindingManager, prefix: String = "tls") {
         pbm.bool("$prefix.enabled")
         pbm.bool("$prefix.disable_sni")
         pbm.text("$prefix.server_name")
         pbm.bool("$prefix.insecure")
         pbm.text("$prefix.alpn")
-        pbm.text("$prefix.cipher_suites")
         pbm.text("$prefix.min_version")
         pbm.text("$prefix.max_version")
         pbm.text("$prefix.cipher_suites")
@@ -600,7 +617,13 @@ object DialBlock {
         pbm.bool("$prefix.tcp_fast_open")
         pbm.bool("$prefix.tcp_multi_path")
         pbm.bool("$prefix.udp_fragment")
+        bindQuicOpener(pbm, prefix)
         pbm.bool("$prefix.reuse_addr")
+    }
+
+    /** The one dial field the QUIC protocols' editors show. */
+    fun bindQuicOpener(pbm: PreferenceBindingManager, prefix: String = "dial") {
+        pbm.bool("$prefix.quic_opener")
     }
 }
 

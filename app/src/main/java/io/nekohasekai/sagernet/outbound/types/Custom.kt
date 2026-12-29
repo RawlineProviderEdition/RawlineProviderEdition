@@ -25,12 +25,14 @@ import app.rawline.mobile.outbound.json.JsonValues
 import app.rawline.mobile.outbound.json.JsonWriter
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.mobile.outbound.link.Hosts
+import app.rawline.mobile.utils.ru
 import app.rawline.mobile.validation.Empty
 import app.rawline.mobile.validation.Issue
 import app.rawline.mobile.validation.Severity
 import app.rawline.mobile.validation.Validation
 import app.rawline.mobile.validation.addIssue
 import app.rawline.mobile.validation.vtr
+import java.util.Locale
 
 /**
  * Custom (include/configs/outbounds/custom.h, src/configs/outbounds/custom.cpp): raw JSON in one of four shapes.
@@ -78,8 +80,39 @@ class Custom : Outbound("custom") {
             if (protocol == "vless" && !flat.contains("encryption")) flat["encryption"]="none"
             out["settings"]=flat
         }
-        if (subtype == CUSTOM_XRAY_OUTBOUND) flatten(root)
-        else for (item in root.array("outbounds")) if (item is JsonObject) flatten(item)
+        // Xray ignores the top-level mux now and reads the same counts from settings.multiplex of VLESS and VMess.
+        fun mux(out: JsonObject) {
+            val protocol = out.string("protocol").lowercase()
+            if (protocol != "vless" && protocol != "vmess") return
+            val settings = out.obj("settings").copy()
+            (settings["multiplex"] as? JsonObject)?.let {
+                settings["multiplex"] = app.rawline.mobile.outbound.common.XrayMuxSettings.currentMultiplex(it)
+                out["settings"] = settings
+            }
+            if (!out.contains("mux")) return
+            val multiplex = app.rawline.mobile.outbound.common.XrayMuxSettings.fromLegacyMux(out.obj("mux"))
+            out.remove("mux")
+            if (multiplex.isEmpty() || settings.contains("multiplex")) return
+            settings["multiplex"] = multiplex
+            out["settings"] = settings
+        }
+        // Xray removed the outbound's proxySettings; sockopt.dialerProxy is its replacement. Dropping it would skip the hop.
+        fun dial(out: JsonObject) {
+            if (!out.contains("proxySettings")) return
+            val tag = out.obj("proxySettings").string("tag")
+            out.remove("proxySettings")
+            val stream = out.obj("streamSettings").copy()
+            val sockopt = stream.obj("sockopt").copy()
+            if (tag.isEmpty() || sockopt.string("dialerProxy").isNotEmpty()) return
+            sockopt["dialerProxy"] = tag
+            stream["sockopt"] = sockopt
+            out["streamSettings"] = stream
+        }
+        if (subtype == CUSTOM_XRAY_OUTBOUND) { flatten(root); mux(root) }
+        else {
+            for (item in root.array("outbounds")) if (item is JsonObject) { dial(item); flatten(item); mux(item) }
+            app.rawline.mobile.outbound.config.XrayBalancers.prepare(root, app.rawline.mobile.outbound.config.Tags.XRAY_FULL_CONFIG_IN)
+        }
     }
 
     /**
@@ -124,8 +157,18 @@ class Custom : Outbound("custom") {
             val obj = configObject()
             return Hosts.displayAddress(obj.string("server"), obj.int("server_port"))
         }
-        if (subtype == CUSTOM_XRAY_OUTBOUND) {
-            val peer = xrayOutboundPeer(configObject())
+        if (subtype == CUSTOM_FULL_CONFIG) {
+            val obj = singBoxFullConfigEgress(configObject())
+            return Hosts.displayAddress(obj.string("server"), obj.int("server_port"))
+        }
+        if (subtype == CUSTOM_XRAY_OUTBOUND || subtype == CUSTOM_XRAY_FULL_CONFIG) {
+            val root = configObject()
+            if (subtype == CUSTOM_XRAY_FULL_CONFIG) {
+                // One server's address would pass an auto-select off as that server.
+                val servers = app.rawline.mobile.outbound.config.XrayBalancers.pool(root).size
+                if (servers > 1) return ru("Автовыбор · серверов: %1").replace("%1", servers.toString())
+            }
+            val peer = xrayOutboundPeer(if (subtype == CUSTOM_XRAY_FULL_CONFIG) xrayFullConfigEgress(root) else root)
             if (peer.isNotEmpty()) {
                 return Hosts.displayAddress(JsonValues.toStringValue(xrayAgreed(peer, "address")), JsonValues.toInt(xrayAgreed(peer, "port")))
             }
@@ -138,7 +181,11 @@ class Custom : Outbound("custom") {
         CUSTOM_OUTBOUND -> protocolLabel(configObject().string("type"), false) ?: "Custom Outbound"
         CUSTOM_FULL_CONFIG -> protocolLabel(singBoxFullConfigEgress(configObject()).string("type"), false) ?: "Custom Config"
         CUSTOM_XRAY_OUTBOUND -> protocolLabel(configObject().string("protocol"), true) ?: "Custom Xray Outbound"
-        CUSTOM_XRAY_FULL_CONFIG -> protocolLabel(xrayFullConfigEgress(configObject()).string("protocol"), true) ?: "Custom Xray Config"
+        CUSTOM_XRAY_FULL_CONFIG -> configObject().let { root ->
+            protocolLabel(xrayFullConfigEgress(root).string("protocol"), true)
+                // An auto-select over servers of different protocols has no single one to name.
+                ?: if (app.rawline.mobile.outbound.config.XrayBalancers.pool(root).size > 1) "Xray" else "Custom Xray Config"
+        }
         else -> subtype
     }
 
@@ -161,7 +208,7 @@ class Custom : Outbound("custom") {
         }
         if (type !in setOf("socks", "http", "shadowsocks", "vmess", "trojan", "vless", "xrayvless",
                 "hysteria", "tuic", "juicity", "trusttunnel", "anytls", "mieru", "snell", "shadowtls",
-                "wireguard", "masque", "openvpn", "openconnect", "ssh", "naive")) return null
+                "wireguard", "masque", "masque-client", "openvpn", "openconnect", "ssh", "naive")) return null
         val outbound = OutboundFactory.newByType(type)
         // Xray's hysteria is always version 2; sing-box spells it hysteria2.
         if (outbound is Hysteria && (xray || protocol.lowercase() != "hysteria")) outbound.protocol_version = "2"
@@ -231,7 +278,7 @@ class Custom : Outbound("custom") {
      */
     override fun stripForeignState(issues: MutableList<Issue>) {
         val root = strictConfigObject()
-        val removed = when (subtype) {
+        var removed = when (subtype) {
             CUSTOM_XRAY_OUTBOUND -> stripXrayOutbound(root, "", issues)
             CUSTOM_XRAY_FULL_CONFIG -> stripXrayExposure(root, issues)
             CUSTOM_FULL_CONFIG -> {
@@ -244,6 +291,7 @@ class Custom : Outbound("custom") {
             // build() hands every other subtype to the core as a sing-box outbound.
             else -> stripLaunchers(root, "", issues)
         }
+        removed = stripForeignFilePaths(root, "", issues) or removed
         if (removed) config = JsonWriter.writeIndented(root)
     }
 
@@ -251,7 +299,7 @@ class Custom : Outbound("custom") {
     override fun isEndpoint(): Boolean {
         if (subtype != CUSTOM_OUTBOUND) return false
         val t = configObject().string("type")
-        return t == "wireguard" || t == "tailscale" || t == "masque"
+        return t == "wireguard" || t == "tailscale" || t == "masque" || t == "masque-client" || t == "openvpn-client" || t == "openconnect"
     }
 
     /** custom.h:100. */
@@ -597,13 +645,15 @@ class Custom : Outbound("custom") {
             val balancerTag=catchAll?.string("balancerTag").orEmpty()
             if(balancerTag.isNotEmpty()) {
                 val balancer=routing.array("balancers").filterIsInstance<JsonObject>().firstOrNull { it.string("tag")==balancerTag } ?: return JsonObject()
-                val selectors=balancer.array("selector").strings()
+                val selectors=app.rawline.mobile.outbound.config.XrayBalancers.selectors(balancer)
                 val fallback=balancer.string("fallbackTag")
                 val candidates=outbounds.filter { ob -> selectors.any { ob.string("tag").startsWith(it) } ||
                     (fallback.isNotEmpty() && ob.string("tag")==fallback) }
                 if(candidates.isEmpty() || candidates.any { isXrayInfra(it.string("protocol")) } || candidates.map { it.string("protocol") }.distinct().size!=1) return JsonObject()
                 return candidates.first()
             }
+            val pool=app.rawline.mobile.outbound.config.XrayBalancers.pool(cfg)
+            if(pool.isNotEmpty()) return if(pool.map { it.string("protocol") }.distinct().size==1) pool.first() else JsonObject()
             // Without a matching routing rule Xray uses the first outbound, including a direct default.
             return outbounds.firstOrNull()?.takeUnless { isXrayInfra(it.string("protocol")) } ?: JsonObject()
         }
@@ -671,7 +721,8 @@ private fun stripLaunchers(o: JsonObject, at: String, issues: MutableList<Issue>
             o.remove(key)
         }
     }
-    when (o.string("type")) {
+    // The core matches keys in any case and may read any of the spellings.
+    for (type in keysNamed(o, "type").map { o.string(it) }.distinct()) when (type) {
         "tor" -> {
             strip("executable_path", vtr(R.string.validation_custom_tor_executable), true)
             strip("extra_args", vtr(R.string.validation_custom_tor_args), false)
@@ -702,6 +753,38 @@ private fun stripLaunchers(o: JsonObject, at: String, issues: MutableList<Issue>
             }
         }
     }
+    return removed
+}
+
+/** Every file sing-box and Xray outbounds read a certificate, key or secret from, lower case. */
+private val FILE_PATH_KEYS = setOf(
+    "certificate_path", "client_certificate_path", "client_key_path", "key_path", "config_path", "private_key_path",
+    "static_key_path", "crl_path", "secret_path", "certificate_authority_path", "mca_certificate_path", "mca_key_path",
+    "certificate_directory_path", "certificatefile", "keyfile",
+)
+
+/** StripForeignFilePaths (custom.cpp): removes, at any depth, the paths of files an outbound would read its certificates and keys from. */
+fun stripForeignFilePaths(o: JsonObject, at: String, issues: MutableList<Issue>): Boolean {
+    var removed = false
+    fun walk(value: Any?, field: String) {
+        when (value) {
+            is JsonObject -> for (key in value.sortedKeys()) {
+                val name = if (field.isEmpty()) key else "$field.$key"
+                val inner = value[key]
+                if (key.lowercase(Locale.ROOT) in FILE_PATH_KEYS) {
+                    if (isBlank(inner)) continue
+                    issues.add(Issue(Severity.Warning, name, vtr(R.string.validation_ikev2_file_paths), JsonValues.toStringValue(inner)))
+                    value.remove(key)
+                    removed = true
+                } else {
+                    walk(inner, name)
+                }
+            }
+
+            is JsonArray -> for ((i, item) in value.withIndex()) walk(item, "$field[$i]")
+        }
+    }
+    walk(o, at.removeSuffix("."))
     return removed
 }
 

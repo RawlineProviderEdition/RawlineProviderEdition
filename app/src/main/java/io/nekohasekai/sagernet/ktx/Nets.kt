@@ -78,7 +78,7 @@ private fun isRunningGroupManaged(): Boolean = runCatching {
 
 /** The mixed inbound as the app reaches it: TUN mode always listens on loopback (ConfigGenerator.buildInboundSection). */
 fun appProxyHost(): String =
-    if (DataStore.serviceMode == Key.MODE_VPN) LOCALHOST else DataStore.inboundAddress.let { if (it == "::") LOCALHOST else it }
+    if (DataStore.captureMode) LOCALHOST else DataStore.inboundAddress.let { if (it == "::") LOCALHOST else it }
 
 /** App requests use the mixed inbound with net_use_proxy or in proxy service mode (HTTPRequestHelper.cpp:26). */
 fun appRequestsViaProxy(): Boolean = DataStore.netUseProxy || DataStore.serviceMode == Key.MODE_PROXY

@@ -44,32 +44,3 @@ jobs:
           name: csqtt-compat-${{ matrix.abi }}
           path: rawline-csqtt-compat-*.tar.gz
           if-no-files-found: error
-  publish:
-    name: Pin transports on dev
-    needs: clients
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - name: Require unchanged development head
-        run: |
-          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
-      - name: Download all three native builds
-        run: gh run download "$GITHUB_RUN_ID" --pattern 'csqtt-compat-*' --dir native-artifacts
-      - name: Verify and pin immutable native archives
-        run: python3 scripts/pin_csqtt_compat.py native-artifacts
-      - name: Commit the pin to dev
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add native-transports.lock.json
-          git commit -m "Pin CSQTT 2.1.9 transports"
-          git push origin HEAD:dev

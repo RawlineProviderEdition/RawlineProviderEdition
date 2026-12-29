@@ -276,11 +276,6 @@
 
 
 
-    <string-array name="warp_masque_http_mode_entries">
-        <item>@string/warp_http3_fallback</item>
-        <item>@string/warp_http3_only</item>
-        <item>HTTP/2</item>
-    </string-array>
 
     <string-array name="xhttp_mode_entry">
         <item>auto</item>

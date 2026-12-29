@@ -16,6 +16,7 @@ import app.rawline.mobile.outbound.types.OpenFluxKey
 import app.rawline.mobile.outbound.types.S3Bypass
 import app.rawline.mobile.outbound.types.Aivpn
 import app.rawline.mobile.outbound.types.Freeturn
+import app.rawline.mobile.outbound.types.MasqueClient
 import app.rawline.mobile.outbound.types.Mrtt
 import app.rawline.mobile.outbound.types.Sstp
 import app.rawline.mobile.outbound.types.Ipsec
@@ -48,16 +49,16 @@ object OutboundFactory {
     @JvmField
     val ALL_TYPES: List<String> = listOf(
         "qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "openflux", "openfluxkey", "olcrtc", "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar", "s3bypass", "aivpn", "sstp", "l2tp", "ikev2", "socks", "http", "shadowsocks", "chain", "autoselector", "vmess", "trojan", "vless", "xrayvless", "hysteria",
-        "shadowsocksr", "tuic", "juicity", "trusttunnel", "anytls", "mieru", "snell", "shadowtls", "wireguard", "masque", "openvpn",
-        "openconnect", "tailscale", "ssh", "custom", "extracore", "naive", "direct",
+        "shadowsocksr", "tuic", "juicity", "trusttunnel", "anytls", "mieru", "snell", "shadowtls", "wireguard", "masque", "masque-client", "openvpn",
+        "openconnect", "tailscale", "netbird", "sudoku", "ssh", "custom", "extracore", "naive", "direct",
     )
 
     /** OutboundFactory.cpp:44 and the JSON alias of openvpn.cpp:157-158. */
     private val TYPE_ALIASES = mapOf("wdtt" to "qwdtt", "hysteria2" to "hysteria", "openvpn-client" to "openvpn", "ssr" to "shadowsocksr")
 
-    /** Not ported (tailscale) or desktop-only (extracore); always an [InvalidOutbound]. */
+    /** Desktop-only (extracore); always an [InvalidOutbound]. */
     @JvmField
-    val UNSUPPORTED_TYPES: Set<String> = setOf("tailscale", "extracore")
+    val UNSUPPORTED_TYPES: Set<String> = setOf("extracore")
 
     /** Factory string to the class expected in app.rawline.mobile.outbound.types for the types other packages add. */
     @JvmField
@@ -66,6 +67,7 @@ object OutboundFactory {
         "hysteria" to "Hysteria", "tuic" to "Tuic", "juicity" to "Juicity", "trusttunnel" to "TrustTunnel",
         "anytls" to "AnyTls", "mieru" to "Mieru", "snell" to "Snell", "shadowtls" to "ShadowTls",
         "wireguard" to "WireGuard", "masque" to "Masque", "openvpn" to "OpenVpn", "openconnect" to "OpenConnect",
+        "tailscale" to "Tailscale", "netbird" to "NetBird", "sudoku" to "Sudoku",
         "ssh" to "Ssh", "custom" to "Custom", "naive" to "Naive", "direct" to "Direct", "chain" to "Chain",
         "autoselector" to "AutoSelector", "qwdtt" to "Qwdtt", "csqtt" to "Csqtt", "mrtt" to "Mrtt", "openflux" to "OpenFlux", "olcrtc" to "OlcRtc", "sstp" to "Sstp", "freeturn" to "Freeturn",
     )
@@ -91,6 +93,7 @@ object OutboundFactory {
         "ikev2" to { Ipsec(false) },
         "freeturn" to { Freeturn() },
         "mrtt" to { Mrtt() },
+        "masque-client" to { MasqueClient() },
         "wdttplus" to { WdttPlus() },
     )
 
@@ -171,6 +174,9 @@ object OutboundFactory {
         Protocol("vless", listOf("vless://"), listOf("vless"), listOf("vless")),
         Protocol("trojan", listOf("trojan://"), listOf("trojan"), listOf("trojan")),
         Protocol("anytls", listOf("anytls://"), listOf("anytls"), listOf("anytls")),
+        Protocol("sudoku", listOf("sudoku://"), listOf("sudoku"), listOf("sudoku")),
+        Protocol("netbird", emptyList(), listOf("netbird"), emptyList()),
+        Protocol("tailscale", emptyList(), listOf("tailscale"), emptyList()),
         Protocol("mieru", listOf("mierus://", "mieru://"), listOf("mieru"), emptyList()),
         Protocol("snell", listOf("snell://"), listOf("snell"), listOf("snell")),
         Protocol("hysteria", listOf("hysteria://", "hysteria2://", "hy2://"), listOf("hysteria", "hysteria2"), listOf("hysteria", "hysteria2")),
@@ -178,8 +184,10 @@ object OutboundFactory {
         Protocol("juicity", listOf("juicity://"), listOf("juicity"), emptyList()),
         Protocol("trusttunnel", listOf("tt://"), listOf("trusttunnel"), emptyList()),
         Protocol("shadowtls", listOf("shadowtls://"), listOf("shadowtls"), emptyList()),
-        Protocol("wireguard", listOf("awg://", "wg://", "wireguard://"), listOf("wireguard"), listOf("wireguard")),
+        Protocol("wireguard", listOf("awg://", "amneziawg://", "wg://", "wireguard://"), listOf("wireguard"), listOf("wireguard")),
+        // masque:// links with Basic sign-in go to masque-client, see parseLink.
         Protocol("masque", listOf("masque://"), listOf("masque"), listOf("masque")),
+        Protocol("masque-client", emptyList(), listOf("masque-client"), emptyList()),
         Protocol("ssh", listOf("ssh://"), listOf("ssh"), listOf("ssh")),
         Protocol("naive", listOf("naive+https://", "naive+quic://"), listOf("naive"), emptyList()),
         // dnst:// links of the masterdns transport go to masterdns, see parseLink.
@@ -230,16 +238,16 @@ object OutboundFactory {
         val transport = normalizeXrayNetwork(query.value("type"))
         val encryption = query.value("encryption")
         val security = query.value("security").trim().lowercase()
-        val xrayOnly = query.has("fm") ||
-            query.has("finalmask") ||
+        val xrayOnly = query.value("fm").isNotBlank() ||
+            query.value("finalmask").isNotBlank() ||
             // sing-box has no counterpart to verifyPeerCertByName
-            query.has("vcn") ||
+            query.value("vcn").isNotBlank() ||
             // sing-box rejects the CBC suites `cs` is used for; Xray accepts them with fp=unsafe
-            query.has("cs") ||
+            query.value("cs").isNotBlank() ||
             // sing-box VLESS takes only "" and xtls-rprx-vision
             query.value("flow").trim().lowercase() == "xtls-rprx-vision-udp443" ||
             (encryption.isNotEmpty() && encryption != "none") ||
-            query.value("extra").isNotEmpty() ||
+            (query.value("extra").isNotBlank() && query.valueFully("extra").trim() != "{}") ||
             // sing-box REALITY cannot verify the ML-DSA-65 signature
             (security == "reality" && query.value("pqv").isNotBlank())
         // Throne's Xray stream refuses any other network, which sing-box VLESS may still carry (http, quic), but it would drop the Xray-only values.
@@ -305,6 +313,7 @@ object OutboundFactory {
         val profileType = typeForScheme(line) ?: return null
         val outbound = if (line.startsWith("vless://") && useXrayVless(line, preference)) newByType("xrayvless")
         else if (line.startsWith("dnst://") && DnsTunnels.linkTransport(line) == "masterdns") newByType("masterdns")
+        else if (profileType == "masque" && MasqueClient.isGenericLink(line)) newByType("masque-client")
         else newByType(profileType)
         // QWDTT:// or Csqtt:// reach the model with the scheme it parses.
         val scheme = PROTOCOLS.first { it.type == profileType }.schemes.firstOrNull { line.startsWith(it, ignoreCase = true) }

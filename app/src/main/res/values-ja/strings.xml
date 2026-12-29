@@ -209,7 +209,6 @@
     <string name="wireguard_local_address">ローカルアドレス</string>
     <string name="wireguard_public_key">ピア公開鍵</string>
     <string name="wireguard_psk">ピア事前共有鍵</string>
-    <string name="warp_generate">設定を生成</string>
     <string name="generating">生成中…</string>
     <string name="naive_insecure_concurrency">安全でない同時接続</string>
     <string name="naive_insecure_concurrency_summary">悪いネットワーク状況下での堅牢性を高めるため、N 個の同時トンネル接続を使用します。接続数が増えるとトンネリングが検出されやすくなり、安全性が低下します。本プロジェクトはトラフィック解析に対する最強のセキュリティを目指しています。安全でない方法で使用すると、その目的が損なわれます。\n\nどうしても使用する必要がある場合は、まず N=2 を試して問題が解決するか確認してください。ここで 4 接続を超えて使用することは強くお勧めしません。</string>
@@ -1456,39 +1455,17 @@
     <string name="warp_disable">WARP を無効化</string>
     <string name="warp_disabled">WARP を無効にしました</string>
     <string name="warp_enable">WARP を有効化</string>
-    <string name="warp_enable_sum">下の設定を出口として使用可能にします。非 WARP VPN を制限するサービスの回避に有用です</string>
     <string name="warp_enabled">WARP を有効にしました</string>
-    <string name="warp_endpoint">エンドポイント</string>
-    <string name="warp_generate_failed">WARP 設定の生成に失敗しました</string>
     <string name="warp_generate_identity">WARP 身份情報を生成</string>
     <string name="warp_generate_identity_masque_sum">MASQUE 用に新しい Cloudflare WARP デバイスを登録し、上のキー・アドレス・サーバー欄を入力します</string>
     <string name="warp_generate_identity_wireguard_sum">Cloudflare WARP アカウントを生成し、上のキー・アドレス・エンドポイント欄を入力します</string>
     <string name="warp_generate_success">成功！</string>
-    <string name="warp_generate_sum">Cloudflare API から選択モードの新しい設定を取得します</string>
-    <string name="warp_http3_fallback">HTTP/3（HTTP/2 にフォールバック）</string>
-    <string name="warp_http3_only">HTTP/3 のみ</string>
-    <string name="warp_http_version">HTTP バージョン</string>
-    <string name="warp_http_version_sum">%s\nHTTP/3 は UDP 上、HTTP/2 は TCP 上の TLS 上で動作し、UDP が遮断された環境でも使えます。</string>
     <string name="warp_identity_failed">WARP 身份情報の生成に失敗しました</string>
-    <string name="warp_interface_addresses">インターフェースアドレス</string>
-    <string name="warp_masque_note">WARP はプロキシ上を走行：HTTP/3 の MASQUE は UDP を転送するプロキシが必要で、HTTP/2 は TCP のみで足ります。</string>
-    <string name="warp_mode">モード</string>
-    <string name="warp_mode_sum">%s\nWireGuard は UDP 上を走行。AmneziaWG は WARP 互換のジャンクパケットとカモフラージュパケットを追加します。MASQUE は HTTP/3 または HTTP/2 でトンネリングします。</string>
-    <string name="warp_amnezia_generating">AmneziaWG の QUIC シグネチャを生成中…</string>
-    <string name="warp_amnezia_missing">AmneziaWG にはまだ QUIC シグネチャがありません：「設定を生成」をタップしてください。</string>
-    <string name="warp_not_generated">WARP は有効ですが設定が未生成です。「設定 › ルーティング › WARP」で生成してください。</string>
-    <string name="warp_peer_public_key">ピア公開鍵</string>
-    <string name="warp_peer_public_key_message">サーバー公開鍵の Base64 DER。設定するとサーバー証明書をピン留めします。</string>
-    <string name="warp_private_key">秘密鍵</string>
     <string name="warp_proxy_not_started">プロキシ指定でリクエストしましたが、プロファイルが起動していません。</string>
-    <string name="warp_public_key">公開鍵</string>
-    <string name="warp_registration">登録</string>
-    <string name="warp_reserved">予約済み</string>
     <string name="warp_settings">WARP</string>
     <string name="warp_state_off">オフ</string>
     <string name="warp_state_on">オン · %s</string>
     <string name="warp_tos_message"><![CDATA[WARP 身份情報の生成は Cloudflare に新しいデバイスを登録します。<br><br><a href="%1$s">Cloudflare WARP 利用規約</a>に同意しますか？]]></string>
-    <string name="warp_wireguard_note">WARP はプロキシ上を走行：WireGuard は UDP を転送するプロキシが必要です。</string>
     <string name="webdav_choose_backup">バックアップを選択</string>
     <string name="webdav_downloading">WebDAV からダウンロード中…</string>
     <string name="webdav_listing">WebDAV フォルダーを読み込み中…</string>
@@ -2113,6 +2090,7 @@
     <string name="validation_quic_initial_packet_size">0（既定）または 1200〜1452 にしてください。</string>
     <string name="validation_dial_unmodelled">これらのダイヤルオプションは未対応のため、無視されました：%1$s。</string>
     <string name="validation_dial_detour">別のサーバーを経由してこのサーバーに接続するには、detour ではなくチェーンのプロファイルを作成してください。</string>
+    <string name="validation_import_lost_hop">このサーバーは「%1$s」経由で接続しますが、それをインポートできませんでした。直接接続すると自分のアドレスが見えてしまうため、追加しませんでした。</string>
     <string name="validation_xray_download_network">ダウンロード側も XHTTP を使う必要があります：\"network\": \"xhttp\" と書いてください。</string>
     <string name="validation_xray_download_address">ダウンロードサーバーのアドレスを追加してください（例：\"address\": \"dl.example.com\"）。</string>
     <string name="validation_xray_download_port">1〜65535 のポート番号を、引用符なしで書いてください（例：\"port\": 443）。</string>
@@ -2286,7 +2264,7 @@
     <string name="validation_ovpn_eku">TLS Web Server Authentication のような名前、または 1.3.6.1.5.5.7.3.1 のような OID を使用してください。</string>
     <string name="validation_ovpn_empty_entry">2 つのコロンの間にある空の項目を削除してください。</string>
     <string name="validation_ovpn_tls_cipher">「%1$s」は、コアが対応する TLS 1.2 の暗号スイートではありません（例：ECDHE-RSA-AES256-GCM-SHA384）。</string>
-    <string name="validation_ovpn_tls_group">「%1$s」は、コアが対応する TLS グループではありません。X25519、P-256、P-384、P-521 をコロンで区切って使用してください。</string>
+    <string name="validation_ovpn_tls_group">「%1$s」は、コアが対応する TLS グループではありません。X25519、X25519MLKEM768、P-256、P-384、P-521 をコロンで区切って使用してください。</string>
     <string name="validation_ovpn_fragment">0（オフ）または 68 以上にしてください。</string>
     <string name="validation_ovpn_remote_brackets">IPv6 アドレスは角括弧なしで書いてください。</string>
     <string name="validation_ovpn_static_unused">静的キーモードではこの設定は使用されません。消去するか、モードを TLS に切り替えてください。</string>
@@ -2466,7 +2444,7 @@
     <string name="validation_route_process_name_path">chrome.exe のように、プログラムのファイル名のみ書いてください。パス付きの名前は一致しません。完全なパスで一致させるには、代わりにプロセスパスの条件を使用してください。</string>
     <string name="validation_route_process_path_absolute">C:\\Program Files\\App\\app.exe や /usr/bin/app のように、完全なパスを書いてください。</string>
     <string name="validation_route_rule_set_unknown">不明なルールセットです。geosite-google のような組み込みの名前、またはバイナリ .srs ファイルの http(s) URL を使用してください。</string>
-    <string name="validation_route_fragment_exclusive">route-options ルールで tls_fragment と tls_record_fragment を両方オンにすることはできません。どちらか一方にするか、両方を受け付けるルートルールを使用してください。</string>
+    <string name="validation_route_fragment_exclusive">route-options ルールで tls_fragment と tls_record_fragment を両方オンにすることはできません。どちらか一方だけにしてください。</string>
     <string name="validation_route_options_empty">route-options ルールには、override_address、override_port、tls_fragment、tls_record_fragment、tls_spoof のうち少なくとも 1 つを設定してください。</string>
     <string name="validation_route_fallback_delay_unused">tls_fragment がオンでないと効果がありません。</string>
     <string name="validation_route_no_drop_unused">drop メソッドでは効果がありません。</string>

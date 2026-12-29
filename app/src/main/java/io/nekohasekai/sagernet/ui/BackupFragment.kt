@@ -1,5 +1,9 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+import app.rawline.mobile.utils.translateTexts
+import app.rawline.mobile.bg.root.RootClient
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
@@ -24,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilder
 import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.R
+import app.rawline.mobile.Key
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.bg.BaseService
 import app.rawline.mobile.database.DataStore
@@ -101,6 +106,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutBackupBinding.bind(view)
         this.binding = binding
+        view.translateTexts()
         view.applyListInsets()
         view.setBackgroundColor(MobilePalette.screen)
         (view as? android.widget.ScrollView)?.isVerticalScrollBarEnabled=false
@@ -143,7 +149,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
                 else -> (if(previous == 2) binding.backupTabWebdav else binding.backupTabLocal).requestFocus()
             }
             (parentFragment as? ToolsFragment)?.toolbar?.apply {
-                title=when(page) { 1 -> "Локально";2 -> "WebDAV";else -> "Резервное копирование" }
+                title=when(page) { 1 -> ru("Локально");2 -> "WebDAV";else -> ru("Резервное копирование") }
                 setNavigationOnClickListener {
                     if(backupPage != 0) showPage(0) else requireActivity().onBackPressedDispatcher.onBackPressed()
                 }
@@ -213,6 +219,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
             profiles = b.backupProfiles.isChecked,
             routes = b.backupRoutes.isChecked,
             settings = b.backupSettings.isChecked,
+            ipLists = b.backupIpLists.isChecked,
         )
         if (!selection.any()) {
             snackbar(R.string.backup_select_part).show()
@@ -266,7 +273,8 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
             try {
                 file.outputStream().use { BackupExport.write(selection, it) }
                 val parts = RwlBackup.Parts(
-                    profiles = selection.profiles, routes = selection.routes, settings = selection.settings
+                    profiles = selection.profiles, routes = selection.routes, settings = selection.settings,
+                    ipLists = selection.ipLists,
                 )
                 dav.upload(file, parts)
             } finally {
@@ -286,6 +294,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
         R.string.backup_part_profiles.takeIf { selection.profiles },
         R.string.backup_part_routes.takeIf { selection.routes },
         R.string.backup_part_settings.takeIf { selection.settings },
+        R.string.webdav_part_ip_lists.takeIf { selection.ipLists },
     ).joinToString(", ") { getString(it) }
 
     // ------------------------------------------------------------------------------------------------ restore
@@ -455,6 +464,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
             view.restoreProfiles to available.profiles,
             view.restoreRoutes to available.routes,
             view.restoreSettings to available.settings,
+            view.restoreIpLists to available.ipLists,
         )) {
             box.isEnabled = on
             box.isChecked = on
@@ -479,6 +489,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
                 profiles = available.profiles && view.restoreProfiles.isChecked,
                 routes = available.routes && view.restoreRoutes.isChecked,
                 settings = available.settings && view.restoreSettings.isChecked,
+                ipLists = available.ipLists && view.restoreIpLists.isChecked,
             )
             if (!choice.any()) {
                 Toast.makeText(requireContext(), R.string.backup_restore_select_part, Toast.LENGTH_SHORT).show()
@@ -506,8 +517,16 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
         showProgress(R.string.backup_restoring)
         runOnDefaultDispatcher {
             val result = runCatching {
+                val wasRoot = DataStore.rootMode
+                val heldVpn = DataStore.serviceMode == Key.MODE_VPN && DataStore.killSwitch
                 stopService()
-                BackupRestore.restore(backup, choice)
+                BackupRestore.restore(backup, choice).also {
+                    // Rules a kill switch kept at that stop outlive the app; the restored settings no longer take them down.
+                    if (wasRoot && (!DataStore.rootMode || !DataStore.killSwitch)) runCatching {
+                        RootClient.cleanup()
+                    }.onFailure { Logs.w(it) }
+                    if (heldVpn && (DataStore.serviceMode != Key.MODE_VPN || !DataStore.killSwitch)) SagerNet.killSwitchRelease()
+                }
             }
             onMainDispatcher {
                 busy = false

@@ -1,0 +1,10 @@
+Rawline 19f623aaad2a953680e3a5a0833dc71142b258f4
+OpenFlux f492a1a33b7581ad8f88118f97e0b866adda3cdc
+CSQTT 71712b07dbabe16fa43f5a248dc69e1ab9f3a270
+VayDNS a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
+MasterDnsVPN 7198b45b86c7def2e226e41bcca3eca8ca2ea502
+Xray-core-fedarisha a04f4c09972b2aa7d6255197732c1c20e3fdc8a1
+slipstream-rust 7de506b222c83ae97a19a618e33fe26899af1bd5
+WDTT-Plus f706ccd373685bbde20cae33b2b7f400e8335ecc
+Android ABI armeabi-v7a
+CSQTT minimum API 26

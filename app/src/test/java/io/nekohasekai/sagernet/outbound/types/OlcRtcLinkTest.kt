@@ -37,6 +37,15 @@ class OlcRtcLinkTest {
         assertEquals(prefix + "https://meet.example.org/room" + tail, profile.exportToLink())
     }
 
+    @Test fun bitrixConferenceLinksRead() {
+        val key = "b".repeat(64)
+        for (room in listOf("acme.bitrix24.ru/abcd1234", "https://acme.bitrix24.com.br/video/abcd1234?x=1")) {
+            assertTrue(room, OlcRtc().parseFromLink("olcrtc://bitrix24?datachannel@$room#$key"))
+            assertFalse(room, OlcRtc().parseFromLink("olcrtc://bitrix24?vp8channel@$room#$key"))
+        }
+        assertFalse(OlcRtc().parseFromLink("olcrtc://bitrix24?datachannel@acme.example.org/abcd1234#$key"))
+    }
+
     @Test fun subscriptionLinksWithCasingShortTransportsAndAnchoredRoomsRead() {
         val key = "b".repeat(64)
         val upper = OlcRtc()

@@ -314,7 +314,11 @@ class Transport {
      */
     fun runsOnXray(tls: Tls): Boolean =
         if (tls.reality.enabled) type.isEmpty() || type == "tcp" || type == "grpc"
-        else (type == "ws" || type == "grpc") && !tls.insecure
+        // Xray gets the profile through its link, which has no place for an own CA, a public key pin, a client certificate
+        // or a version limit: dropping one silently would weaken the check of the server.
+        else (type == "ws" || type == "grpc") && !tls.insecure && tls.certificate.isEmpty() && tls.certificate_path.isEmpty() &&
+            tls.certificate_public_key_sha256.isEmpty() && tls.client_certificate.isEmpty() && tls.client_certificate_path.isEmpty() &&
+            tls.client_key.isEmpty() && tls.client_key_path.isEmpty() && tls.min_version.isEmpty() && tls.max_version.isEmpty()
 
     /** The sing-box "authority" field does not exist: it stays out of the outbound the core reads. */
     private fun dropAuthority(obj: JsonObject): JsonObject { obj.remove("authority"); return obj }

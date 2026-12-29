@@ -174,7 +174,7 @@ object ClashYaml {
             val lastField = HashMap<Any?, Int>()
             var keyFailure: RuntimeException? = null
             while (!parser.checkEvent(Event.ID.MappingEnd)) {
-                val keyNode = compose()
+                val keyNode = compose(2)
                 // A merged mapping can bring in `proxies` itself.
                 if (keyNode.tag == Tag.MERGE) throw Unsupported()
                 var key: Any? = null
@@ -203,7 +203,7 @@ object ClashYaml {
         private fun readValue(construct: Boolean, keep: Boolean): Value {
             val start = parser.peekEvent()
             if (start !is SequenceStartEvent || start.tag != null || start.anchor != null) {
-                val node = compose()
+                val node = compose(2)
                 if (!construct) return Value.NONE
                 return try {
                     constructor.constructNode(node)
@@ -216,7 +216,7 @@ object ClashYaml {
             val items = if (keep) ArrayList<JsonObject>() else null
             var failure: RuntimeException? = null
             while (!parser.checkEvent(Event.ID.SequenceEnd)) {
-                val node = compose()
+                val node = compose(3)
                 if (!construct || failure != null) continue
                 val item = try {
                     constructor.constructNode(node)
@@ -231,14 +231,16 @@ object ClashYaml {
         }
 
         /** Composer.composeNode for a document without anchors or explicit tags. */
-        private fun compose(): Node {
+        private fun compose(depth: Int): Node {
+            // The same limit the whole path has: composing recurses, and a deep document would overflow the stack.
+            if (depth > MAX_DEPTH) throw YAMLException("Nesting Depth exceeded max $MAX_DEPTH")
             val event = parser.getEvent()
             // Without anchors there are no aliases: the whole path takes over before anything is shared.
             if (event is NodeEvent && event.anchor != null) throw Unsupported()
-            return composeNode(event)
+            return composeNode(event, depth)
         }
 
-        private fun composeNode(event: Event): Node = when (event) {
+        private fun composeNode(event: Event, depth: Int): Node = when (event) {
             is ScalarEvent -> {
                 if (event.tag != null) throw Unsupported()
                 val tag = resolver.resolve(NodeId.scalar, event.value, event.implicit.canOmitTagInPlainScalar())
@@ -250,7 +252,7 @@ object ClashYaml {
                 val children = ArrayList<Node>()
                 val tag = resolver.resolve(NodeId.sequence, null, event.implicit)
                 val node = SequenceNode(tag, true, children, event.startMark, null, event.flowStyle)
-                while (!parser.checkEvent(Event.ID.SequenceEnd)) children.add(compose())
+                while (!parser.checkEvent(Event.ID.SequenceEnd)) children.add(compose(depth + 1))
                 node.setEndMark(parser.getEvent().endMark)
                 node
             }
@@ -261,9 +263,9 @@ object ClashYaml {
                 val tag = resolver.resolve(NodeId.mapping, null, event.implicit)
                 val node = MappingNode(tag, true, children, event.startMark, null, event.flowStyle)
                 while (!parser.checkEvent(Event.ID.MappingEnd)) {
-                    val key = compose()
+                    val key = compose(depth + 1)
                     if (key.tag == Tag.MERGE) node.setMerged(true)
-                    children.add(NodeTuple(key, compose()))
+                    children.add(NodeTuple(key, compose(depth + 1)))
                 }
                 node.setEndMark(parser.getEvent().endMark)
                 node

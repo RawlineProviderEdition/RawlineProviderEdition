@@ -102,7 +102,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         MobileViewStyle.apply(view)
         onServiceStateChanged()
         RouteManager.addListener(onRoutesChanged)
-        reload()
+        reload().holdFirstFrame(view)
     }
 
     override fun onDestroyView() {
@@ -118,15 +118,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             DataStore.serviceState.started && !ruleSetUpdateBusy
     }
 
-    private fun reload() {
-        runOnLifecycleDispatcher {
-            val profiles = RouteManager.all()
-            val currentId = RouteManager.current().id
-            // dialog_manage_routes.cpp: a profile counts as the subscription's while its group still imports it.
-            val owners = GroupRepo.all().filter { it.importSubRoute }.associate { it.id to it.displayName() }
-            onMainDispatcher {
-                if (view != null && !dragging) adapter.submit(profiles, currentId, owners)
-            }
+    private fun reload() = runOnLifecycleDispatcher {
+        val profiles = RouteManager.all()
+        val currentId = RouteManager.current().id
+        // dialog_manage_routes.cpp: a profile counts as the subscription's while its group still imports it.
+        val owners = GroupRepo.all().filter { it.importSubRoute }.associate { it.id to it.displayName() }
+        onMainDispatcher {
+            if (view != null && !dragging) adapter.submit(profiles, currentId, owners)
         }
     }
 

@@ -1,5 +1,6 @@
 package app.rawline.mobile.ui.route
 
+import app.rawline.mobile.ui.holdFirstFrame
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -93,12 +94,15 @@ class RuleSetPickerActivity : ThemedActivity() {
         binding.search.addTextChangedListener { rebuild() }
         onBackPressedDispatcher.addCallback(this) { finishWithResult() }
 
+        val opened = android.os.SystemClock.uptimeMillis()
         lifecycleScope.launch {
             catalog = withContext(Dispatchers.IO) { RouteManager.catalog() }
             binding.catalogEmpty.isVisible = catalog.size == 0
             rebuild()
-            binding.list.crossFadeFrom(binding.loading)
-        }
+            // Read before the first frame: nothing to fade from.
+            if (binding.list.isLaidOut && android.os.SystemClock.uptimeMillis() - opened > 300) binding.list.crossFadeFrom(binding.loading)
+            else { binding.list.isVisible = true; binding.loading.isVisible = false }
+        }.holdFirstFrame(window.decorView)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

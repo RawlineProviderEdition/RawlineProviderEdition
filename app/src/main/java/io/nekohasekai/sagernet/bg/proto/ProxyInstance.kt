@@ -17,6 +17,7 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     var displayProfileName = ServiceNotification.genTitle(profile)
 
     // for TrafficLooper
+    @Volatile
     var looper: TrafficLooper? = null
 
     /**
@@ -25,7 +26,10 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
      * every byte lands on the WARP `proxy`, which then accounts for the selector alone.
      */
     val trafficMap: Map<String, List<ProxyEntity>>
-        get() = selectorTraffic ?: mapOf(CoreConfig.TAG_PROXY to listOf(profile))
+        get() = selectorTraffic ?: mapOf(
+            CoreConfig.TAG_PROXY to listOf(profile),
+            "proxy-rules" to listOf(profile),
+        )
 
     @Volatile
     private var selectorTraffic: Map<String, List<ProxyEntity>>? = null
@@ -59,10 +63,11 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     override fun launch() {
         super.launch() // start box
         AutoSelectorRuntime.onStarted(this)
-        runOnDefaultDispatcher {
-            looper = service?.let { TrafficLooper(it.data, this) }
-            looper?.start()
+        // Set before launch returns, on the thread close runs on: a close right after the start always finds it.
+        looper = service?.let {
+            TrafficLooper(it.data, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
         }
+        looper?.start()
     }
 
     override fun close() {

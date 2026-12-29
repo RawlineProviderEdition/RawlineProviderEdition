@@ -12,5 +12,7 @@ oneway interface ITestSessionCallback {
   void onSpeedProgress(in SpeedTestSnapshot snapshot);
   void onSpeedResult(long profileId, String dl, String ul, int latency, String country, String error);
   void onServiceResult(long profileId, String error);
+  // A compound test began a step of the given kind over these profiles.
+  void onStep(int session, int kind, in long[] profileIds);
   void onDone(int session, boolean cancelled);
 }

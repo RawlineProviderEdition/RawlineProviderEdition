@@ -19,5 +19,9 @@ class RouteSourceTest {
             assertEquals("Default", info.name)
             assertFalse(info.providerLocked)
         }
+        // Turned off it stays on offer, to be turned back on from the same list.
+        assertEquals("RoscomVPN", RouteSource.kind("Happ", false, """{"Name":"RoscomVPN"}""", "Default", null).provider)
+        assertNull(RouteSource.kind("Happ", false, "off", "Default", null).provider)
+        assertNull(RouteSource.kind("", true, "", "Default", null).provider)
     }
 }

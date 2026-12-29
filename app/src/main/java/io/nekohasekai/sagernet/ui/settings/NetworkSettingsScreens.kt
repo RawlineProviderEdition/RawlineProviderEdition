@@ -8,6 +8,7 @@ import androidx.preference.Preference
 import androidx.preference.SwitchPreference
 import app.rawline.mobile.Key
 import app.rawline.mobile.R
+import app.rawline.mobile.ui.holdFirstFrame
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
@@ -90,7 +91,7 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
 
         allowLan.isChecked = DataStore.allowLanAccess
         // This legacy switch binds the proxy-only listener; VPN sharing has its own explicit switch.
-        allowLan.isVisible = DataStore.serviceMode != Key.MODE_VPN && findPreference<Preference>(SettingsRegistry.LAN_SHARING_ENABLED.key)==null
+        allowLan.isVisible = !DataStore.captureMode && findPreference<Preference>(SettingsRegistry.LAN_SHARING_ENABLED.key)==null
         allowLan.setOnPreferenceChangeListener { _, newValue ->
             if (inboundGate.isLocked) return@setOnPreferenceChangeListener false
             DataStore.inboundAddress = if (newValue as Boolean) SettingsRegistry.LAN_ADDRESS else SettingsRegistry.LOOPBACK_ADDRESS
@@ -117,7 +118,7 @@ open class InboundSettingsFragment(@androidx.annotation.XmlRes preferences: Int 
         fun updateMixedState(disabled: Boolean) {
             mixedDisabled = disabled
             val locked = inboundGate.isLocked
-            val sharing = !locked && DataStore.lanSharingEnabled && DataStore.serviceMode == Key.MODE_VPN
+            val sharing = !locked && DataStore.lanSharingEnabled && DataStore.captureMode
             if (sharing && !auth.isChecked) auth.isChecked = true
             for (p in listOf(port, httpPort, randomPort, allowLan, auth, user, pass)) p.isEnabled = !disabled
             randomPort.isEnabled = !locked && !disabled && !sharing
@@ -354,6 +355,11 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         applyManagedTunLocks()
     }
 
+    override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        LanSharingSettings.refresh(this).holdFirstFrame(view)
+    }
+
     override fun onResume() {
         super.onResume()
         LanSharingSettings.refresh(this)
@@ -455,12 +461,16 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
     override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // Keep the previous screen until the real route name has been bound and measured.
-        view.viewTreeObserver.addOnPreDrawListener { routeNameReady }
+        app.rawline.mobile.ui.FirstFrame.hold(view) { routeNameReady }
         showCurrentRoute()
     }
 
 
     override fun bind() {
+        pref<Preference>("ipLists").setOnPreferenceClickListener {
+            startActivity(android.content.Intent(requireContext(), app.rawline.mobile.ui.iplist.IpListsActivity::class.java))
+            true
+        }
         pref<SwitchPreference>(Key.PROXY_APPS).setOnPreferenceChangeListener { _, newValue ->
             if (routingGate.isLocked) return@setOnPreferenceChangeListener false
             if (newValue as Boolean) startActivity(Intent(activity, AppManagerActivity::class.java))

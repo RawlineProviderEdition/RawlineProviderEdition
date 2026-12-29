@@ -13,7 +13,7 @@ object ProfileTextImport {
 
     /** Every outbound found in [text] that passed the import checks; the parse report (refused items, warnings) goes to the log. */
     fun parse(text: String): List<Outbound> {
-        val result = ProfileImport.parse(text, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext())
+        val result = ProfileImport.parse(text, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext(), app.rawline.mobile.database.DataStore.subSplitBalancers)
         for (message in result.messages) Logs.w(message)
         return result.outbounds
     }

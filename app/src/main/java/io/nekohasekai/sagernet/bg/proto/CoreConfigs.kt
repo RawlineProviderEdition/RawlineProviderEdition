@@ -17,6 +17,7 @@ import app.rawline.mobile.outbound.config.RoutingInput
 import app.rawline.mobile.outbound.config.TestCandidate
 import app.rawline.mobile.route.RouteDns
 import app.rawline.mobile.route.RouteProfile
+import app.rawline.mobile.scan.EndpointSources
 
 /**
  * The config generator wired to the app: profiles come from the profile table, the settings and the build-time
@@ -37,8 +38,12 @@ object CoreConfigs {
         private val cache = HashMap<Long, Outbound?>()
         private val groupCache = HashMap<Long, Pair<Long, Long>>()
         override fun get(id: Long): Outbound? = cache.getOrPut(id) {
-            SagerDatabase.proxyDao.getById(id)?.let {
-                if (diagnostic) it.outbound
+            app.rawline.mobile.database.ProfileManager.getProfile(id)?.let {
+                if (diagnostic) return@let it.outbound
+                // A profile that takes its address from an IP list is handed out as a copy dialing it.
+                val stored = it.outbound
+                val applied = EndpointSources.apply(it)
+                if (applied !== stored) applied
                 else prepareOutbound(
                     profile = it,
                     fallback = geoFallback,
@@ -178,10 +183,14 @@ object CoreConfigs {
         val tRoute = android.os.SystemClock.elapsedRealtime()
         // Provider routing below still wins over the routing profile's own DNS, which wins over Settings > DNS.
         val dns = route.activeDns()
-        var settings = SettingsMapper.generatorSettings(dns).copy(deferRuleSets = deferRuleSets)
+        var settings = SettingsMapper.generatorSettings(dns).copy(
+            deferRuleSets = deferRuleSets,
+            // Only a config that will run has bridge ports to lease.
+            bundledRuleSets = if (ports != null) app.rawline.mobile.bg.BundledRuleSets.install() else emptySet(),
+        )
         settings = when (diagnosticInbound) {
-            "tun-in" -> settings.copy(vpnMode = true)
-            "mixed-in", "http-in" -> settings.copy(vpnMode = false, mixedInboundEnabled = true)
+            "tun-in" -> settings.copy(vpnMode = true, rootMode = false)
+            "mixed-in", "http-in" -> settings.copy(vpnMode = false, rootMode = false, mixedInboundEnabled = true)
             else -> settings
         }
         val tSettings = android.os.SystemClock.elapsedRealtime()
@@ -235,12 +244,17 @@ object CoreConfigs {
                 settings = settings.copy(remoteDns = tunnel.remoteDns, dnsPredefinedRules = tunnel.dnsPredefinedRules, fakeDns = false)
                 routing = SettingsMapper.routingInput(app.rawline.mobile.route.RouteProfile.defaultProfile())
             } else {
-                settings = app.rawline.mobile.route.ProviderRouting.settings(document, settings)
+                // First: a lost geo list may turn the document's direct default into the server.
                 val catalog = app.rawline.mobile.route.ProviderGeoAssets.resolve(route, document, routing.catalog, localOnly = diagnostic)
+                settings = app.rawline.mobile.route.ProviderRouting.settings(document, settings)
                 routing = RoutingInput(route, catalog, routing.selectors, routing.memberCheck)
             }
         }
         val tGeo = android.os.SystemClock.elapsedRealtime()
+        val bundled = settings.bundledRuleSets
+        // A provider's list is already a file on the phone, so it is never empty.
+        val ready = { tag: String -> tag in bundled || routing.catalog.urlOf(tag)?.startsWith("file://") == true }
+        if (deferRuleSets && DeferredRuleSets.failClosed(route, ready)) settings = settings.copy(dnsFinalOut = "remote")
         var context = SettingsMapper.buildContext(dns)
         if (app.rawline.mobile.outbound.config.TransportIpPolicy.ipv4Only(profile.outbound, inspectProfiles, landing, front)) {
             settings = app.rawline.mobile.outbound.config.TransportIpPolicy.settings(settings)
@@ -257,7 +271,9 @@ object CoreConfigs {
             resolveServerAddresses = !diagnostic && resolveServerAddresses,
             directDomainStrategy = context.directDomainStrategy(),
         )
-        val generated = ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
+        val generated = EndpointSources.scope {
+            ConfigGenerator(profiles, settings, context, routing).build(profile.id, landing, front, ports, groupName)
+        }
         val tGen = android.os.SystemClock.elapsedRealtime()
         moe.matsuri.nb4a.utils.CoreLog.write(
             "[Debug] Profile ${profile.id} prep timings: route=${tRoute - t0}ms settings=${tSettings - tRoute}ms pkg=${tPkg - tSettings}ms guard=${tApps - tPkg}ms geo=${tGeo - tApps}ms gen=${tGen - tGeo}ms"
@@ -279,11 +295,13 @@ object CoreConfigs {
         val fallback = app.rawline.mobile.route.ProviderRouting.stored(RouteManager.current())?.second
             ?: app.rawline.mobile.outbound.json.JsonObject()
         val ctx = SettingsMapper.buildContext(dns)
-        return ConfigGenerator(
-            DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
-            SettingsMapper.generatorSettings(dns),
-            ctx,
-        ).buildTest(candidates, ports)
+        return EndpointSources.scope {
+            ConfigGenerator(
+                DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
+                SettingsMapper.generatorSettings(dns),
+                ctx,
+            ).buildTest(candidates, ports)
+        }
     }
 
     fun buildChainStepTest(hops: List<Long>, groupId: Long, ports: PortLease): ChainStepBuild {
@@ -292,11 +310,13 @@ object CoreConfigs {
         val fallback = app.rawline.mobile.route.ProviderRouting.stored(RouteManager.current())?.second
             ?: app.rawline.mobile.outbound.json.JsonObject()
         val ctx = SettingsMapper.buildContext(dns)
-        return ConfigGenerator(
-            DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
-            SettingsMapper.generatorSettings(dns),
-            ctx,
-        ).buildChainStepTest(hops, landing, front, ports)
+        return EndpointSources.scope {
+            ConfigGenerator(
+                DatabaseProfiles(fallback, forTest = true, resolveServerAddresses = true, directDomainStrategy = ctx.directDomainStrategy()),
+                SettingsMapper.generatorSettings(dns),
+                ctx,
+            ).buildChainStepTest(hops, landing, front, ports)
+        }
     }
 
     /** (landing_proxy_id, front_proxy_id, name) of a group, -1 when unset (any id <= 0 is "none"). */

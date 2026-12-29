@@ -93,6 +93,9 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.5")
     implementation("com.github.daniel-stoneuk:material-about-library:3.2.0-rc01")
     implementation("com.jakewharton:process-phoenix:2.1.2")
+    // Root mode: the root shell and the root helper service.
+    implementation("com.github.topjohnwu.libsu:core:6.0.0")
+    implementation("com.github.topjohnwu.libsu:service:6.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

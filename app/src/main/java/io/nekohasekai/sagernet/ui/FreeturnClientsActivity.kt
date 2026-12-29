@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -44,7 +46,7 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(MobilePalette.background))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(MobilePalette.screen) }
         val toolbar = Toolbar(this).apply {
-            title = "Клиенты FreeTurn"
+            title = ru("Клиенты FreeTurn")
             setTitleTextColor(MobilePalette.text); setSubtitleTextColor(MobilePalette.muted)
             setNavigationIcon(R.drawable.baseline_arrow_back_24); setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         }
@@ -53,7 +55,7 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         val content = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24)) }
         status = ui.text("", 14f, MobilePalette.muted).apply { setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8)); visibility = View.GONE }
         list = ui.column()
-        content.addView(ui.button("Добавить клиента", primary = true) { add() })
+        content.addView(ui.button(ru("Добавить клиента"), primary = true) { add() })
         content.addView(status); content.addView(list, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
         root.addView(toolbar)
         root.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -65,8 +67,11 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
-            server = loaded; admin = FreeturnAdmin(loaded); toolbar.subtitle = loaded["name"].ifBlank { loaded["host"] }; refresh()
-        }
+            server = loaded; admin = FreeturnAdmin(loaded); toolbar.subtitle = loaded["name"].ifBlank { loaded["host"] }
+            val seen = ServerSeen.get<List<FreeturnAdmin.Client>>("freeturn", loaded.id)
+            if (seen != null) show(seen) else { status.text = ru("Загрузка…"); status.visibility = View.VISIBLE }
+            refresh()
+        }.holdFirstFrame(window.decorView)
     }
 
     override fun onDestroy() {
@@ -79,20 +84,27 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching(call) }
             if (--busy == 0) spinner.visibility = View.GONE
-            result.onSuccess(done).onFailure { failed(it.message ?: it.javaClass.simpleName) }
+            result.onSuccess(done).onFailure { failed(it.message?.let(::ru) ?: it.javaClass.simpleName) }
         }
     }
 
     private fun calls(): JSONObject = runCatching { JSONObject(server["ftCalls"]) }.getOrDefault(JSONObject())
 
     private fun refresh(): Unit = request({ admin.clients() }) { clients ->
+        val first = list.childCount == 0
+        ServerSeen.put("freeturn", server.id, clients)
         status.visibility = View.GONE
+        show(clients)
+        if (first) ui.appear(list)
+    }
+
+    private fun show(clients: List<FreeturnAdmin.Client>) {
         list.removeAllViews()
-        if (clients.isEmpty()) list.addView(ui.text("Клиентов пока нет", 14f, MobilePalette.muted))
+        if (clients.isEmpty()) list.addView(ui.text(ru("Клиентов пока нет"), 14f, MobilePalette.muted))
         clients.forEach { client ->
             val saved = calls().optString(client.name)
-            val subtitle = listOfNotNull(if (client.owner) "Этот сервер" else null, client.address.ifBlank { null },
-                if (saved.isBlank()) null else "звонков: ${Freeturn.callLinks(saved).size}").joinToString(" · ").ifBlank { null }
+            val subtitle = listOfNotNull(if (client.owner) ru("Этот сервер") else null, client.address.ifBlank { null },
+                if (saved.isBlank()) null else ru("звонков: ${Freeturn.callLinks(saved).size}")).joinToString(" · ").ifBlank { null }
             list.addView(ui.item(client.name, subtitle) { open(client) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
         }
     }
@@ -103,34 +115,34 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         lateinit var callsField: EditText
         fun show() {
             share.removeAllViews()
-            val link = links[client.name] ?: return share.addView(ui.text("Загрузка ссылки...", 14f, MobilePalette.muted))
+            val link = links[client.name] ?: return share.addView(ui.text(ru("Загрузка ссылки..."), 14f, MobilePalette.muted))
             val full = runCatching { FreeturnRpc.withCalls(link, Freeturn.callLinks(callsField.text.toString()).joinToString("\n")) }.getOrDefault(link)
-            share.addView(ui.qrRow(full)); share.addView(ui.linkRow("Ссылка freeturn://", full, lines = 4))
-            if (Freeturn.callLinks(callsField.text.toString()).isEmpty()) ui.hint(share, "В ссылке нет звонка: клиент вставит свою ссылку на звонок VK или возьмёт звонок со своего аккаунта.")
-            share.addView(ui.button("Поделиться") {
+            share.addView(ui.qrRow(full)); share.addView(ui.linkRow(ru("Ссылка freeturn://"), full, lines = 4))
+            if (Freeturn.callLinks(callsField.text.toString()).isEmpty()) ui.hint(share, ru("В ссылке нет звонка: клиент вставит свою ссылку на звонок VK или возьмёт звонок со своего аккаунта."))
+            share.addView(ui.button(ru("Поделиться")) {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, full), client.name))
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(10) })
         }
         lateinit var sheet: MobileSheetDialog
         sheet = ui.sheet(client.name) { body, _ ->
             share = ui.column().also { body.addView(it) }
-            ui.heading(body, "Звонки VK в ссылке")
-            callsField = ui.field(body, "Ссылки на звонки или хеши, по одной в строке", calls().optString(client.name), multiline = true)
+            ui.heading(body, ru("Звонки VK в ссылке"))
+            callsField = ui.field(body, ru("Ссылки на звонки или хеши, по одной в строке"), calls().optString(client.name), multiline = true)
             ui.createdCallsButton(body, 16) { picked ->
                 val current = Freeturn.callLinks(callsField.text.toString())
                 callsField.setText((current + picked.map { Freeturn.CALL_LINK + it }).distinct().joinToString("\n"))
             }
-            body.addView(ui.button("Сохранить звонки") {
+            body.addView(ui.button(ru("Сохранить звонки")) {
                 val text = Freeturn.callLinks(callsField.text.toString()).joinToString("\n")
                 callsField.setText(text)
                 server["ftCalls"] = calls().put(client.name, text).toString()
                 val snapshot = DeployServer(JSONObject(server.json.toString()))
-                request({ DeployStore.save(snapshot) }, { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { show(); refresh(); Toast.makeText(this, "Звонки сохранены", Toast.LENGTH_SHORT).show() }
+                request({ DeployStore.save(snapshot) }, { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { show(); refresh(); Toast.makeText(this, ru("Звонки сохранены"), Toast.LENGTH_SHORT).show() }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
-            if (!client.owner) body.addView(ui.textButton("Удалить клиента", danger = true) {
-                MobileAlertDialogBuilder(this).setTitle("Удалить клиента?").setMessage("Ссылка «${client.name}» перестанет работать.")
+            if (!client.owner) body.addView(ui.textButton(ru("Удалить клиента"), danger = true) {
+                MobileAlertDialogBuilder(this).setTitle(ru("Удалить клиента?")).setMessage(ru("Ссылка «${client.name}» перестанет работать."))
                     .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("Удалить") { _, _ -> sheet.dismiss(); request({ admin.remove(client.name) }) { refresh() } }.show()
+                    .setPositiveButton(ru("Удалить")) { _, _ -> sheet.dismiss(); request({ admin.remove(client.name) }) { refresh() } }.show()
             })
         }
         show()
@@ -141,13 +153,13 @@ class FreeturnClientsActivity : ServerScreenActivity() {
 
     private fun add() {
         lateinit var input: EditText
-        ui.sheet("Новый клиент", "Добавить", {
+        ui.sheet(ru("Новый клиент"), ru("Добавить"), {
             val name = input.text.toString().trim()
             // The installer's own rule for client names.
             if (!name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,31}"))) {
-                Toast.makeText(this, "Имя: латинские буквы, цифры, точка, дефис, до 32 символов", Toast.LENGTH_LONG).show(); return@sheet false
+                Toast.makeText(this, ru("Имя: латинские буквы, цифры, точка, дефис, до 32 символов"), Toast.LENGTH_LONG).show(); return@sheet false
             }
             request({ admin.add(name) }) { links[name] = it; refresh() }; true
-        }) { body, _ -> input = ui.field(body, "Имя клиента (латиница)") }
+        }) { body, _ -> input = ui.field(body, ru("Имя клиента (латиница)")) }
     }
 }

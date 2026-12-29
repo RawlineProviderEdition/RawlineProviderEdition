@@ -3,21 +3,22 @@ package mobile
 import (
 	"encoding/json"
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"testing"
 )
 
 type authTestEndpoint struct {
-	adapter.OpenConnectEndpoint
-	challenge *adapter.OpenConnectAuthChallenge
-	response  *adapter.OpenConnectAuthResponse
+	adapter.VPNAuthResponder
+	challenge *adapter.VPNAuthChallenge
+	response  *adapter.VPNAuthResponse
 	cancelled bool
 }
 
 func (e *authTestEndpoint) Tag() string { return "proxy" }
-func (e *authTestEndpoint) OpenConnectStatus() adapter.OpenConnectStatus {
-	return adapter.OpenConnectStatus{AuthChallenge: e.challenge}
+func (e *authTestEndpoint) VPNStatus() adapter.VPNStatus {
+	return adapter.VPNStatus{ProtocolName: C.VPNOpenConnect, AuthChallenge: e.challenge}
 }
-func (e *authTestEndpoint) CompleteAuthChallenge(id string, response adapter.OpenConnectAuthResponse) error {
+func (e *authTestEndpoint) CompleteAuthChallenge(id string, response adapter.VPNAuthResponse) error {
 	e.response = &response
 	return nil
 }
@@ -32,9 +33,9 @@ func (m authTestManager) Endpoints() []adapter.Endpoint           { return []ada
 func (m authTestManager) Get(tag string) (adapter.Endpoint, bool) { return m.endpoint, tag == "proxy" }
 
 func TestOpenConnectAuthContinuation(t *testing.T) {
-	endpoint := &authTestEndpoint{challenge: &adapter.OpenConnectAuthChallenge{
-		ID: "request-1", Form: &adapter.OpenConnectAuthForm{Fields: []adapter.OpenConnectAuthFormField{
-			{SubmissionKey: "form:group:0", Kind: "select", Options: []adapter.OpenConnectAuthFormChoice{{Value: "VPN", Label: "VPN"}}},
+	endpoint := &authTestEndpoint{challenge: &adapter.VPNAuthChallenge{
+		ID: "request-1", Form: &adapter.VPNAuthForm{Fields: []adapter.VPNAuthFormField{
+			{SubmissionKey: "form:group:0", Kind: "select", Options: []adapter.VPNAuthFormChoice{{Value: "VPN", Label: "VPN"}}},
 			{SubmissionKey: "form:password:1", Kind: "password"},
 		}},
 	}}
@@ -45,7 +46,7 @@ func TestOpenConnectAuthContinuation(t *testing.T) {
 	}
 	var request struct {
 		Tag       string
-		Challenge *adapter.OpenConnectAuthChallenge
+		Challenge *adapter.VPNAuthChallenge
 	}
 	if err = json.Unmarshal([]byte(data), &request); err != nil {
 		t.Fatal(err)
@@ -62,7 +63,7 @@ func TestOpenConnectAuthContinuation(t *testing.T) {
 }
 
 func TestOpenConnectRejectsExpiredAndBrowserAnswers(t *testing.T) {
-	endpoint := &authTestEndpoint{challenge: &adapter.OpenConnectAuthChallenge{ID: "new", Form: &adapter.OpenConnectAuthForm{}}}
+	endpoint := &authTestEndpoint{challenge: &adapter.VPNAuthChallenge{ID: "new", Form: &adapter.VPNAuthForm{}}}
 	manager := authTestManager{endpoint: endpoint}
 	for _, tag := range []string{"missing", "proxy"} {
 		if err := replyOpenConnectAuth(manager, tag, "old", `{}`, false); err == nil {
@@ -75,7 +76,7 @@ func TestOpenConnectRejectsExpiredAndBrowserAnswers(t *testing.T) {
 	if err := replyOpenConnectAuth(manager, "proxy", "new", `{"password":123}`, false); err == nil {
 		t.Fatal("accepted invalid answers")
 	}
-	endpoint.challenge.Browser = &adapter.OpenConnectBrowserRequest{URL: "https://example.invalid"}
+	endpoint.challenge.Browser = &adapter.VPNBrowserRequest{URL: "https://example.invalid"}
 	if err := replyOpenConnectAuth(manager, "proxy", "new", `{}`, false); err == nil {
 		t.Fatal("submitted a form to browser authentication")
 	}

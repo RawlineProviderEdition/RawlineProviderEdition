@@ -23,6 +23,18 @@ class XrayLegacyRuntimeTest {
         assertTrue(profile.config.contains("vnext"))
     }
 
+    @Test fun removedProxySettingsStillDialThroughTheirHop() {
+        val profile = Custom().apply {
+            subtype = Custom.CUSTOM_XRAY_FULL_CONFIG
+            config = """{"outbounds":[{"protocol":"vless","tag":"proxy","settings":{"address":"example.org","port":443,"id":"test-id","encryption":"none"},"proxySettings":{"tag":"front"},"streamSettings":{"network":"tcp"}},{"protocol":"socks","tag":"front","settings":{"address":"example.net","port":1080}}]}"""
+        }
+        val out = profile.xrayRuntimeConfig().array("outbounds")[0] as app.rawline.mobile.outbound.json.JsonObject
+        assertFalse(out.contains("proxySettings"))
+        assertEquals("tcp", out.obj("streamSettings").string("network"))
+        assertEquals("front", out.obj("streamSettings").obj("sockopt").string("dialerProxy"))
+        assertTrue(profile.config.contains("proxySettings"))
+    }
+
     @Test fun oldSingleOutboundAndAmbiguousLists() {
         val profile=Custom().apply { subtype=Custom.CUSTOM_XRAY_OUTBOUND }
         for (protocol in listOf("vmess","vless","http","socks","shadowsocks","trojan")) {

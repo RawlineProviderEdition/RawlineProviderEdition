@@ -219,7 +219,6 @@
     <string name="wireguard_local_address">Локальна адреса</string>
     <string name="wireguard_public_key">Публічний ключ піра</string>
     <string name="wireguard_psk">Pre-Shared Key піра</string>
-    <string name="warp_generate">Згенерувати конфігурацію</string>
     <string name="generating">Генерація…</string>
     <string name="naive_insecure_concurrency">Небезпечна паралельність</string>
     <string name="naive_insecure_concurrency_summary">Використовуйте N паралельних тунельних з\'єднань для більшої стійкості в поганих мережевих умовах. Більша кількість з\'єднань полегшує виявлення тунелювання та робить його менш безпечним. Цей проєкт прагне до найсильнішого захисту від аналізу трафіку. Використання його небезпечним способом суперечить його меті. \n\nЯкщо ви все ж таки повинні це використовувати, спробуйте спочатку N=2, щоб побачити, чи це вирішить ваші проблеми. Наполегливо не рекомендується використовувати більше 4 з\'єднань.</string>
@@ -1418,39 +1417,17 @@
     <string name="warp_disable">Вимкнути WARP</string>
     <string name="warp_disabled">WARP вимкнено</string>
     <string name="warp_enable">Увімкнути WARP</string>
-    <string name="warp_enable_sum">Дозволяє використовувати конфігурацію нижче як вихід, корисно для обходу сервісів, що обмежують не-WARP VPN</string>
     <string name="warp_enabled">WARP увімкнено</string>
-    <string name="warp_endpoint">Кінцева точка</string>
-    <string name="warp_generate_failed">Не вдалося створити конфігурацію WARP</string>
     <string name="warp_generate_identity">Створити ідентифікатор WARP</string>
     <string name="warp_generate_identity_masque_sum">Зареєструвати новий пристрій Cloudflare WARP для MASQUE і заповніть поля ключа, адреси та сервера вище</string>
     <string name="warp_generate_identity_wireguard_sum">Створити обліковий запис Cloudflare WARP і заповніть поля ключа, адреси та кінцевої точки вище</string>
     <string name="warp_generate_success">Успішно!</string>
-    <string name="warp_generate_sum">Отримує нову конфігурацію обраного режиму з API Cloudflare</string>
-    <string name="warp_http3_fallback">HTTP/3 (з відкатом на HTTP/2)</string>
-    <string name="warp_http3_only">Лише HTTP/3</string>
-    <string name="warp_http_version">Версія HTTP</string>
-    <string name="warp_http_version_sum">%s\nHTTP/3 працює поверх UDP; HTTP/2 — поверх TLS на TCP і працює там, де UDP заблоковано.</string>
     <string name="warp_identity_failed">Не вдалося створити ідентифікатор WARP</string>
-    <string name="warp_interface_addresses">Адреси інтерфейсу</string>
-    <string name="warp_masque_note">WARP їде поверх вашого проксі: MASQUE через HTTP/3 потребує проксі, що пересилає UDP, через HTTP/2 достатньо лише TCP.</string>
-    <string name="warp_mode">Режим</string>
-    <string name="warp_mode_sum">%s\nWireGuard працює поверх UDP. AmneziaWG додає сумісні з WARP сміттєві й маскувальні пакети. MASQUE тунелює через HTTP/3 або HTTP/2.</string>
-    <string name="warp_amnezia_generating">Генерування підпису QUIC для AmneziaWG…</string>
-    <string name="warp_amnezia_missing">AmneziaWG ще не має підпису QUIC: натисніть «Згенерувати конфігурацію».</string>
-    <string name="warp_not_generated">WARP увімкнено, але його конфігурацію ще не створено. Створіть її в Налаштування › Маршрутизація › WARP.</string>
-    <string name="warp_peer_public_key">Відкритий ключ пари</string>
-    <string name="warp_peer_public_key_message">Base64 DER відкритого ключа сервера. Якщо задано, закріплює сертифікат сервера.</string>
-    <string name="warp_private_key">Приватний ключ</string>
     <string name="warp_proxy_not_started">Запит із проксі, але профіль не запущено.</string>
-    <string name="warp_public_key">Відкритий ключ</string>
-    <string name="warp_registration">Реєстрація</string>
-    <string name="warp_reserved">Зарезервовано</string>
     <string name="warp_settings">WARP</string>
     <string name="warp_state_off">Вимкн.</string>
     <string name="warp_state_on">Увімкн. · %s</string>
     <string name="warp_tos_message"><![CDATA[Створення ідентифікатора WARP реєструє новий пристрій у Cloudflare.<br><br>Чи приймаєте ви <a href="%1$s">умови використання Cloudflare WARP</a>?]]></string>
-    <string name="warp_wireguard_note">WARP їде поверх вашого проксі: WireGuard потребує проксі, що пересилає UDP.</string>
     <string name="webdav_choose_backup">Вибрати резервну копію</string>
     <string name="webdav_downloading">Завантаження з WebDAV…</string>
     <string name="webdav_listing">Читання теки WebDAV…</string>
@@ -2222,6 +2199,7 @@
     <string name="validation_quic_initial_packet_size">Має бути 0 (за замовчуванням) або від 1200 до 1452.</string>
     <string name="validation_dial_unmodelled">Ці параметри підключення не підтримуються й були проігноровані: %1$s.</string>
     <string name="validation_dial_detour">Щоб дістатися до цього сервера через інший, створіть профіль-ланцюжок замість detour.</string>
+    <string name="validation_import_lost_hop">Цей сервер підключається через «%1$s», а цей вузол не вдалося імпортувати. Сервер не додано: у разі прямого підключення він побачив би вашу адресу.</string>
     <string name="validation_xray_download_network">Частина для завантаження також має використовувати XHTTP: запишіть \"network\": \"xhttp\".</string>
     <string name="validation_xray_download_address">Додайте адресу сервера завантаження, наприклад \"address\": \"dl.example.com\".</string>
     <string name="validation_xray_download_port">Має бути номер порту від 1 до 65535, записаний без лапок, наприклад \"port\": 443.</string>
@@ -2398,7 +2376,7 @@
     <string name="validation_ovpn_eku">Використовуйте назву на кшталт TLS Web Server Authentication або OID на кшталт 1.3.6.1.5.5.7.3.1.</string>
     <string name="validation_ovpn_empty_entry">Видаліть порожній запис між двома двокрапками.</string>
     <string name="validation_ovpn_tls_cipher">«%1$s» не є набором шифрів TLS 1.2, який підтримує ядро; приклад: ECDHE-RSA-AES256-GCM-SHA384.</string>
-    <string name="validation_ovpn_tls_group">«%1$s» не є групою TLS, яку підтримує ядро. Використовуйте X25519, P-256, P-384 або P-521, розділені двокрапками.</string>
+    <string name="validation_ovpn_tls_group">«%1$s» не є групою TLS, яку підтримує ядро. Використовуйте X25519, X25519MLKEM768, P-256, P-384 або P-521, розділені двокрапками.</string>
     <string name="validation_ovpn_fragment">Має бути 0 (вимкнено) або не менше 68.</string>
     <string name="validation_ovpn_remote_brackets">Запишіть адресу IPv6 без дужок.</string>
     <string name="validation_ovpn_static_unused">Режим статичного ключа не використовує це налаштування; очистьте його або перемкніть режим на TLS.</string>
@@ -2578,7 +2556,7 @@
     <string name="validation_route_process_name_path">Запишіть лише ім’я файлу програми, наприклад chrome.exe; ім’я зі шляхом ніколи не збігається. Натомість зіставляйте повний шлях умовою шляху процесу.</string>
     <string name="validation_route_process_path_absolute">Запишіть повний шлях, наприклад C:\\Program Files\\App\\app.exe або /usr/bin/app.</string>
     <string name="validation_route_rule_set_unknown">Невідомий набір правил (rule-set). Використовуйте вбудовану назву на кшталт geosite-google або URL http(s) двійкового файлу .srs.</string>
-    <string name="validation_route_fragment_exclusive">Правило route-options не може вмикати одночасно tls_fragment і tls_record_fragment; залиште одне або використайте правило route, яке приймає обидва.</string>
+    <string name="validation_route_fragment_exclusive">Правило route-options не може вмикати одночасно tls_fragment і tls_record_fragment; залиште одне.</string>
     <string name="validation_route_options_empty">Правило route-options має задавати принаймні один параметр: override_address, override_port, tls_fragment, tls_record_fragment або tls_spoof.</string>
     <string name="validation_route_fallback_delay_unused">Не діє, якщо tls_fragment не ввімкнено.</string>
     <string name="validation_route_no_drop_unused">Не діє з методом drop.</string>

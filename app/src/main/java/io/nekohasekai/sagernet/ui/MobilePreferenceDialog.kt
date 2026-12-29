@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.os.Bundle
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.EditTextPreferenceDialogFragmentCompat
@@ -30,7 +32,7 @@ class MobilePreferenceDialog : EditTextPreferenceDialogFragmentCompat() {
                     row.addView(input,android.widget.LinearLayout.LayoutParams(0,-2,1f))
                     row.addView(android.widget.ImageButton(requireContext()).apply {
                         setImageResource(app.rawline.mobile.R.drawable.ic_mobile_copy_outline)
-                        contentDescription="Скопировать хеш VK"
+                        contentDescription=ru("Скопировать хеш VK")
                         background=null
                         imageTintList=android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
                         setPadding((12*density).toInt(),(12*density).toInt(),(12*density).toInt(),(12*density).toInt())

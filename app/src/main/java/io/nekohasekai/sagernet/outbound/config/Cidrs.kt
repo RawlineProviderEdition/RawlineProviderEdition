@@ -94,6 +94,55 @@ internal object Cidrs {
         return out
     }
 
+    /**
+     * Counts the plain routes that "everything minus the excluded prefixes" takes, which is what Android before 13 gets.
+     * Android hands the routes of a VPN to every app: a list of many thousands breaks the network of other apps
+     * without any error here.
+     */
+    class RouteBudget(private val limit: Int) {
+        private class Node(var zero: Node? = null, var one: Node? = null, var excluded: Boolean = false)
+
+        private val roots = HashMap<Int, Node>()
+        var routes = 0
+            private set
+
+        /** Takes the prefix when the routes still fit; false leaves everything as it was. */
+        fun add(prefix: Prefix): Boolean {
+            val root = roots[prefix.addr.size]
+            var node = root
+            var depth = 0
+            while (node != null && !node.excluded && depth < prefix.bits) {
+                val next = (if (bit(prefix.addr, depth) == 0) node.zero else node.one) ?: break
+                node = next
+                depth++
+            }
+            if (node != null && node.excluded) return true // covered
+            if (node != null && depth == prefix.bits) { // wider than earlier ones, whose routes go
+                routes -= routesUnder(node)
+                node.excluded = true
+                node.zero = null
+                node.one = null
+                return true
+            }
+            // One route beside every new level; the level it leaves the known ones at had a route of its own.
+            val added = if (root == null) prefix.bits else prefix.bits - depth - 2
+            if (routes + added > limit) return false
+            routes += added
+            var at = node ?: Node().also { roots[prefix.addr.size] = it }
+            for (level in depth until prefix.bits) {
+                val child = Node()
+                if (bit(prefix.addr, level) == 0) at.zero = child else at.one = child
+                at = child
+            }
+            at.excluded = true
+            return true
+        }
+
+        /** A missing branch is one route. */
+        private fun routesUnder(node: Node): Int =
+            if (node.excluded) 0 else (node.zero?.let(::routesUnder) ?: 1) + (node.one?.let(::routesUnder) ?: 1)
+    }
+
     private fun decimal(text: String): Int? = if (text.isNotEmpty() && text.all { it in '0'..'9' }) text.toIntOrNull() else null
 
     private fun bit(addr: ByteArray, index: Int): Int = (addr[index / 8].toInt() shr (7 - index % 8)) and 1

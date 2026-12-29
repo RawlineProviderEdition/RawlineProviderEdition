@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -114,12 +116,12 @@ open class DeployEditorFragment : Fragment() {
                     imageTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
                     setBackgroundColor(red);setPadding(dp(18),dp(18),dp(18),dp(18))
                 }
-                contentDescription="Удалить VPS из списка"
+                contentDescription=ru("Удалить VPS из списка")
                 setOnClickListener {
                     if(host.busy(server.id)) {
-                        Toast.makeText(context,"Дождитесь завершения операции",Toast.LENGTH_SHORT).show()
-                    } else MobileAlertDialogBuilder(requireContext()).setMessage("Удалить VPS из списка? Сервис на сервере останется.")
-                        .setPositiveButton("Удалить") { _,_ -> DeployStore.remove(server.id);build() }.setNegativeButton(android.R.string.cancel,null).show()
+                        Toast.makeText(context,ru("Дождитесь завершения операции"),Toast.LENGTH_SHORT).show()
+                    } else MobileAlertDialogBuilder(requireContext()).setMessage(ru("Удалить VPS из списка? Сервис на сервере останется."))
+                        .setPositiveButton(ru("Удалить")) { _,_ -> DeployStore.remove(server.id);build() }.setNegativeButton(android.R.string.cancel,null).show()
                 }
             }
             MobileSwipeTile(requireContext(),tile,View(requireContext()),View(requireContext()),delete,deleteOnly=true).apply {
@@ -216,29 +218,29 @@ open class DeployEditorFragment : Fragment() {
     private fun secrets(s: DeployServer) {
         if(s.kind=="csqtt" && s["password"].isBlank()) { s["password"]=CsqttDeployPolicy.password();refreshSaveAction() }
         val c=column().apply { setPadding(dp(20),dp(8),dp(20),dp(16)) }
-        val passwordInput=field(c,s,"password",if(s.kind=="wdttplus") "Главный пароль" else "Пароль туннеля",secret=true)
-        if(s.kind=="csqtt") button(c,"Сгенерировать пароль (16 символов)",R.drawable.ic_mobile_refresh) {
-            MobileAlertDialogBuilder(requireContext()).setTitle("Сменить пароль туннеля?")
-                .setMessage("Новый пароль применится при установке. Сохраните новую ссылку подключения.")
-                .setPositiveButton("Сгенерировать") { _,_ ->
+        val passwordInput=field(c,s,"password",if(s.kind=="wdttplus") ru("Главный пароль") else ru("Пароль туннеля"),secret=true)
+        if(s.kind=="csqtt") button(c,ru("Сгенерировать пароль (16 символов)"),R.drawable.ic_mobile_refresh) {
+            MobileAlertDialogBuilder(requireContext()).setTitle(ru("Сменить пароль туннеля?"))
+                .setMessage(ru("Новый пароль применится при установке. Сохраните новую ссылку подключения."))
+                .setPositiveButton(ru("Сгенерировать")) { _,_ ->
                     s["password"]=CsqttDeployPolicy.password()
                     passwordInput.setText(s["password"])
                     refreshSaveAction()
                 }.setNegativeButton(android.R.string.cancel,null).show()
         }
         if(s.kind=="wdttplus") {
-            heading(c,"DNS для клиентов (необязательно)")
-            field(c,s,"dns","DNS через запятую")
+            heading(c,ru("DNS для клиентов (необязательно)"))
+            field(c,s,"dns",ru("DNS через запятую"))
         } else if(s.kind=="qwdtt") {
-            heading(c,"Telegram-бот (необязательно)")
-            field(c,s,"adminId","ID администратора",number=true);field(c,s,"botToken","Токен бота",secret=true)
+            heading(c,ru("Telegram-бот (необязательно)"))
+            field(c,s,"adminId",ru("ID администратора"),number=true);field(c,s,"botToken",ru("Токен бота"),secret=true)
         } else {
-            heading(c,"Доступ к веб-панели")
-            field(c,s,"webUser","Логин WEB");field(c,s,"webPassword","Пароль WEB",secret=true)
+            heading(c,ru("Доступ к веб-панели"))
+            field(c,s,"webUser",ru("Логин WEB"));field(c,s,"webPassword",ru("Пароль WEB"),secret=true)
         }
-        if(s.kind!="csqtt") { heading(c,"SSH");field(c,s,"sshPort","Порт SSH",number=true) }
-        MobileAlertDialogBuilder(requireContext()).setTitle(if(s.kind=="csqtt") "Авторизация" else "Секреты деплоя")
-            .setView(ScrollView(requireContext()).apply { addView(c) }).setPositiveButton("Готово",null).show()
+        if(s.kind!="csqtt") { heading(c,"SSH");field(c,s,"sshPort",ru("Порт SSH"),number=true) }
+        MobileAlertDialogBuilder(requireContext()).setTitle(if(s.kind=="csqtt") ru("Авторизация") else ru("Секреты деплоя"))
+            .setView(ScrollView(requireContext()).apply { addView(c) }).setPositiveButton(ru("Готово"),null).show()
     }
     fun build() {
         if(!this::body.isInitialized) return
@@ -247,12 +249,12 @@ open class DeployEditorFragment : Fragment() {
         output=null;logScroll=null;status=null;progress=null;stop=null;consoleCard=null;details=null;toggle=null
         consoleHeader=null;configCard=null;configDetails=null;configArrow=null;configBox=null;shownConfig=null;displayedConfig=""
         val s=host.server
-        host.toolbar.title=if(s==null) "Деплой "+DeployActivity.title(host.kind) else "Управление сервером"
+        host.toolbar.title=if(s==null) ru("Деплой ")+DeployActivity.title(host.kind) else ru("Управление сервером")
         if(s==null) {
             fun list(servers: List<DeployServer>) {
                 body.removeAllViews()
-                for(item in servers) serverTile(item["name"],item["host"].ifBlank { "Укажите адрес VPS" },R.drawable.ic_mobile_core,item) { host.server=item;build() }
-                serverTile("Добавить VPS для деплоя",null,R.drawable.ic_mobile_add) {
+                for(item in servers) serverTile(item["name"],item["host"].ifBlank { ru("Укажите адрес VPS") },R.drawable.ic_mobile_core,item) { host.server=item;build() }
+                serverTile(ru("Добавить VPS для деплоя"),null,R.drawable.ic_mobile_add) {
                     host.server=DeployServer.create(host.kind)
                     build()
                 }
@@ -266,14 +268,14 @@ open class DeployEditorFragment : Fragment() {
                 result.onSuccess { servers ->
                     if(shown==null || servers.map { it.json.toString() }!=shown.map { it.json.toString() }) list(servers)
                 }.onFailure {
-                    Toast.makeText(context,"Не удалось загрузить список VPS",Toast.LENGTH_LONG).show()
+                    Toast.makeText(context,ru("Не удалось загрузить список VPS"),Toast.LENGTH_LONG).show()
                     if(shown==null) list(emptyList())
                 }
             }
             return
         }
         if(s.kind=="csqtt" && s["secretPath"].isBlank()) s["secretPath"]=java.util.UUID.randomUUID().toString()
-        saveAction=host.toolbar.menu.add("Сохранить").apply {
+        saveAction=host.toolbar.menu.add(ru("Сохранить")).apply {
             setIcon(R.drawable.ic_mobile_apply);setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener {
                 val snapshot=DeployServer(org.json.JSONObject(s.json.toString()))
@@ -283,111 +285,111 @@ open class DeployEditorFragment : Fragment() {
                     val result=withContext(Dispatchers.IO) { runCatching { snapshot.validateAddress();DeployStore.save(snapshot);DeployEngine.applyProfileLogin(snapshot) } }
                     if(host.server !== s) return@launch
                     saveAction?.isEnabled=true
-                    result.onSuccess { Toast.makeText(context,"Сервер сохранён",Toast.LENGTH_SHORT).show();host.saved(signature) }
-                        .onFailure { MobileAlertDialogBuilder(requireContext()).setMessage(it.message).setPositiveButton(android.R.string.ok,null).show() }
+                    result.onSuccess { Toast.makeText(context,ru("Сервер сохранён"),Toast.LENGTH_SHORT).show();host.saved(signature) }
+                        .onFailure { MobileAlertDialogBuilder(requireContext()).setMessage(it.message?.let(::ru)).setPositiveButton(android.R.string.ok,null).show() }
                 }
                 true
             }
         }
         refreshSaveAction()
         if(s.kind!="csqtt" && s.kind!="freeturn" && s.kind!="mrtt" && s.kind!="olcrtc") {
-            button(body,if(s.kind=="qwdtt") "Секреты (бот, пароли)" else "Авторизация",R.drawable.ic_baseline_vpn_key_24) { secrets(s) }
+            button(body,if(s.kind=="qwdtt") ru("Секреты (бот, пароли)") else ru("Авторизация"),R.drawable.ic_baseline_vpn_key_24) { secrets(s) }
         }
         val access=card()
-        if(s.kind=="csqtt") heading(access,"Деплой и SSH")
-        field(access,s,"name","Название сервера")
-        if(s.kind=="csqtt" && s["auth"]!="key") field(access,s,"host","IP сервера или домен")
-        else { field(access,s,"host","IP / домен");field(access,s,"user","Логин SSH") }
+        if(s.kind=="csqtt") heading(access,ru("Деплой и SSH"))
+        field(access,s,"name",ru("Название сервера"))
+        if(s.kind=="csqtt" && s["auth"]!="key") field(access,s,"host",ru("IP сервера или домен"))
+        else { field(access,s,"host",ru("IP / домен"));field(access,s,"user",ru("Логин SSH")) }
         if(s.kind=="csqtt" && s["manualPorts"]=="true") row(access) { r ->
             field(r,s,"sshPort","SSH",number=true,pair=true)
-            field(r,s,"peerPort","Туннель",number=true,pair=true)
+            field(r,s,"peerPort",ru("Туннель"),number=true,pair=true)
             field(r,s,"webPort","WEB",number=true,pair=true)
         }
-        if(s.kind!="csqtt") { heading(access,"Вход на сервер"); row(access) { r ->
-            for((value,label) in listOf("password" to "Пароль","key" to "SSH-ключ")) button(r,label,pair=true) { s["auth"]=value;build() }.apply {
+        if(s.kind!="csqtt") { heading(access,ru("Вход на сервер")); row(access) { r ->
+            for((value,label) in listOf("password" to ru("Пароль"),"key" to ru("SSH-ключ"))) button(r,label,pair=true) { s["auth"]=value;build() }.apply {
                 if(MobileStyle.new) glassButton(this,s["auth"]==value)
                 else { strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(if(s["auth"]==value) MobilePalette.accent(requireContext()) else MobilePalette.muted) }
             }
         } }
         if(s["auth"]=="key") {
-            button(access,if(s["key"].isBlank()) "Загрузить ключ" else "Сменить ключ",R.drawable.ic_baseline_vpn_key_24) { host.pickKey() }.apply {
+            button(access,if(s["key"].isBlank()) ru("Загрузить ключ") else ru("Сменить ключ"),R.drawable.ic_baseline_vpn_key_24) { host.pickKey() }.apply {
                 if(!MobileStyle.new) {
                     strokeWidth=dp(1);strokeColor=android.content.res.ColorStateList.valueOf(MobilePalette.accent(requireContext()))
                     backgroundTintList=android.content.res.ColorStateList.valueOf(MobilePalette.background)
                 }
             }
-            if(s["key"].isNotBlank()) button(access,"Удалить ключ",R.drawable.ic_mobile_delete) { s["key"]="";s["keyName"]="";build() }
-            if(s["key"].isNotBlank()) heading(access,"Ключ загружен: "+s["keyName"])
-            field(access,s,"keyPassword","Пароль SSH-ключа",secret=true);field(access,s,"sudoPassword","Пароль sudo (если требуется)",secret=true)
+            if(s["key"].isNotBlank()) button(access,ru("Удалить ключ"),R.drawable.ic_mobile_delete) { s["key"]="";s["keyName"]="";build() }
+            if(s["key"].isNotBlank()) heading(access,ru("Ключ загружен: ")+s["keyName"])
+            field(access,s,"keyPassword",ru("Пароль SSH-ключа"),secret=true);field(access,s,"sudoPassword",ru("Пароль sudo (если требуется)"),secret=true)
         } else if(s.kind=="csqtt") {
-            field(access,s,"user","Логин SSH");field(access,s,"sshPassword","Пароль SSH",secret=true)
-        } else field(access,s,"sshPassword","Пароль SSH",secret=true)
+            field(access,s,"user",ru("Логин SSH"));field(access,s,"sshPassword",ru("Пароль SSH"),secret=true)
+        } else field(access,s,"sshPassword",ru("Пароль SSH"),secret=true)
         if(s.kind=="csqtt") access.addView(SwitchMaterial(requireContext()).apply {
-            text="SSH-ключи";setTextColor(MobilePalette.text);minHeight=dp(48);isChecked=s["auth"]=="key"
+            text=ru("SSH-ключи");setTextColor(MobilePalette.text);minHeight=dp(48);isChecked=s["auth"]=="key"
             setOnCheckedChangeListener { _,checked -> s["auth"]=if(checked) "key" else "password";build() }
         })
         if(s.kind=="qwdtt") { field(access,s,"dns1","DNS 1");field(access,s,"dns2","DNS 2") }
         // As on the desktop: where the profiles of this server take TURN.
         if(s.kind in listOf("qwdtt","csqtt","wdttplus","freeturn"))
-            choice(access,s,"profileLogin","Вход в профилях",listOf("vk" to "Аккаунт VK","teams" to "VK Teams"),default="vk")
+            choice(access,s,"profileLogin",ru("Вход в профилях"),listOf("vk" to ru("Аккаунт VK"),"max" to ru("Аккаунт MAX"),"teams" to "VK Teams"),default="vk")
         if(s.kind=="freeturn") {
-            choice(access,s,"ftBackend","VPN на сервере",listOf("new" to "Новый WireGuard","external" to "Уже установлен"))
+            choice(access,s,"ftBackend",ru("VPN на сервере"),listOf("new" to ru("Новый WireGuard"),"external" to ru("Уже установлен")))
             if(s["ftBackend"]=="external") {
-                field(access,s,"ftConnect","Адрес VPN на сервере (хост:порт)")
-                choice(access,s,"ftMode","Протокол VPN",listOf("udp" to "UDP: WireGuard","tcp" to "TCP: Xray"))
+                field(access,s,"ftConnect",ru("Адрес VPN на сервере (хост:порт)"))
+                choice(access,s,"ftMode",ru("Протокол VPN"),listOf("udp" to "UDP: WireGuard","tcp" to "TCP: Xray"))
             }
-            choice(access,s,"ftMethod","Запуск",listOf("docker" to "Docker","systemd" to "systemd"))
-            choice(access,s,"ftObf","Обфускация",listOf("rtpopus3" to "rtpopus3","rtpopus2" to "rtpopus2","none" to "Нет"))
+            choice(access,s,"ftMethod",ru("Запуск"),listOf("docker" to "Docker","systemd" to "systemd"))
+            choice(access,s,"ftObf",ru("Обфускация"),listOf("rtpopus3" to "rtpopus3","rtpopus2" to "rtpopus2","none" to ru("Нет")))
         }
         if (s.kind == "olcrtc") {
-            field(access,s,"sshPort","Порт SSH",number=true)
-            choice(access,s,"olcService","Сервис звонков",listOf("jitsi" to "Jitsi","vkteams" to "VK Teams"),default="jitsi")
-            field(access,s,"olcRoom",if(s["olcService"]=="vkteams") "Приглашение VK Teams (пусто: сервер создаст звонок)" else "Ссылка на комнату Jitsi")
-        } else switch(access,s,"manualPorts","Ручное управление портами",true)
+            field(access,s,"sshPort",ru("Порт SSH"),number=true)
+            choice(access,s,"olcService",ru("Сервис звонков"),listOf("jitsi" to "Jitsi","vkteams" to "VK Teams"),default="jitsi")
+            field(access,s,"olcRoom",if(s["olcService"]=="vkteams") ru("Приглашение VK Teams (пусто: сервер создаст звонок)") else ru("Ссылка на комнату Jitsi"))
+        } else switch(access,s,"manualPorts",ru("Ручное управление портами"),true)
         if(s.kind=="mrtt") {
             if(s["manualPorts"]=="true") {
-                field(access,s,"sshPort","Порт SSH",number=true)
-                row(access) { r -> field(r,s,"peerPort","UDP-порт",number=true,pair=true);field(r,s,"adminPort","Порт API",number=true,pair=true) }
-                field(access,s,"mrttRawPort","UDP-порт RAW (необязательно)",number=true)
-                heading(access,"Приложение подключается к API сервера через SSH.")
+                field(access,s,"sshPort",ru("Порт SSH"),number=true)
+                row(access) { r -> field(r,s,"peerPort",ru("UDP-порт"),number=true,pair=true);field(r,s,"adminPort",ru("Порт API"),number=true,pair=true) }
+                field(access,s,"mrttRawPort",ru("UDP-порт RAW (необязательно)"),number=true)
+                heading(access,ru("Приложение подключается к API сервера через SSH."))
             }
             // MRTT 1.3 gives TURN through MDTT when the direct address is blocked; empty: no MDTT.
-            field(access,s,"mdttDomain","Домен MDTT (необязательно)")
-            heading(access,"Домен MDTT нужен для выдачи TURN аккаунтов сервера: его NS-запись должна указывать на этот сервер.")
+            field(access,s,"mdttDomain",ru("Домен MDTT (необязательно)"))
+            heading(access,ru("Домен MDTT нужен для выдачи TURN аккаунтов сервера: его NS-запись должна указывать на этот сервер."))
             row(access) { r -> field(r,s,"dns1","DNS 1",pair=true);field(r,s,"dns2","DNS 2",pair=true) }
-            switch(access,s,"docker","Установка в Docker")
+            switch(access,s,"docker",ru("Установка в Docker"))
         } else if(s.kind!="csqtt" && s.kind!="olcrtc" && s["manualPorts"]=="true") {
-            row(access) { r -> field(r,s,"peerPort","Порт туннеля",number=true,pair=true);field(r,s,"wgPort","Порт WG",number=true,pair=true) }
-            if(s.kind=="wdttplus") field(access,s,"localPort","Локальный порт клиента",number=true)
-            if(s.kind=="freeturn") field(access,s,"sshPort","Порт SSH",number=true)
+            row(access) { r -> field(r,s,"peerPort",ru("Порт туннеля"),number=true,pair=true);field(r,s,"wgPort",ru("Порт WG"),number=true,pair=true) }
+            if(s.kind=="wdttplus") field(access,s,"localPort",ru("Локальный порт клиента"),number=true)
+            if(s.kind=="freeturn") field(access,s,"sshPort",ru("Порт SSH"),number=true)
             if(s.kind=="qwdtt") {
-                row(access) { r -> field(r,s,"rawPort","Порт RAW",number=true,pair=true);field(r,s,"directPort","Прямой порт",number=true,pair=true) }
-                field(access,s,"adminPort","Порт админ-панели",number=true)
+                row(access) { r -> field(r,s,"rawPort",ru("Порт RAW"),number=true,pair=true);field(r,s,"directPort",ru("Прямой порт"),number=true,pair=true) }
+                field(access,s,"adminPort",ru("Порт админ-панели"),number=true)
             }
         }
         if(s.kind=="csqtt") {
-            switch(access,s,"docker","Установить в Docker")
-            button(access,"О Docker-установке") {
-                MobileAlertDialogBuilder(requireContext()).setTitle("Установить в Docker")
-                    .setMessage("Штатный установщик CSQTT установит Docker при необходимости и запустит сервер в контейнере. Данные и HTTPS-панель сохраняются в /etc/csqtt.")
+            switch(access,s,"docker",ru("Установить в Docker"))
+            button(access,ru("О Docker-установке")) {
+                MobileAlertDialogBuilder(requireContext()).setTitle(ru("Установить в Docker"))
+                    .setMessage(ru("Штатный установщик CSQTT установит Docker при необходимости и запустит сервер в контейнере. Данные и HTTPS-панель сохраняются в /etc/csqtt."))
                     .setPositiveButton(android.R.string.ok,null).show()
             }
-            heading(access,"Секретный путь и ссылка панели")
+            heading(access,ru("Секретный путь и ссылка панели"))
             panelShown=s.panelUrl()
-            access.addView(ServerUi(requireContext()).linkRow("Адрес HTTPS-панели",panelShown,lines=3))
-            button(access,"Открыть панель",R.drawable.baseline_public_24) {
+            access.addView(ServerUi(requireContext()).linkRow(ru("Адрес HTTPS-панели"),panelShown,lines=3))
+            button(access,ru("Открыть панель"),R.drawable.baseline_public_24) {
                 startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(s.panelUrl())))
             }
-            button(access,"Перегенерировать UUID",R.drawable.ic_mobile_refresh) {
-                MobileAlertDialogBuilder(requireContext()).setTitle("Перегенерация пути")
-                    .setMessage("Старый путь панели перестанет работать после следующей установки. Сохраните новый UUID.")
-                    .setPositiveButton("Перегенерировать") { _,_ -> s["secretPath"]=java.util.UUID.randomUUID().toString();build() }
+            button(access,ru("Перегенерировать UUID"),R.drawable.ic_mobile_refresh) {
+                MobileAlertDialogBuilder(requireContext()).setTitle(ru("Перегенерация пути"))
+                    .setMessage(ru("Старый путь панели перестанет работать после следующей установки. Сохраните новый UUID."))
+                    .setPositiveButton(ru("Перегенерировать")) { _,_ -> s["secretPath"]=java.util.UUID.randomUUID().toString();build() }
                     .setNegativeButton(android.R.string.cancel,null).show()
             }
-            button(body,"Авторизация",R.drawable.ic_baseline_vpn_key_24) { secrets(s) }
+            button(body,ru("Авторизация"),R.drawable.ic_baseline_vpn_key_24) { secrets(s) }
         }
-        operations+=button(body,"Установить / обновить",R.drawable.ic_mobile_core) { host.start(false) }
-        operations+=button(body,"Удалить сервис с VPS",R.drawable.ic_mobile_delete) { host.start(true) }
+        operations+=button(body,ru("Установить / обновить"),R.drawable.ic_mobile_core) { host.start(false) }
+        operations+=button(body,ru("Удалить сервис с VPS"),R.drawable.ic_mobile_delete) { host.start(true) }
         // The install's state: its step and bar while it runs, the result after; the log opens on request.
         val console=card();consoleCard=console.parent as View
         val content=column();console.addView(content);details=content
@@ -395,23 +397,23 @@ open class DeployEditorFragment : Fragment() {
         progress=MobileProgress.bar(requireContext());content.addView(progress,LinearLayout.LayoutParams(-1,dp(8)).apply { topMargin=dp(10);bottomMargin=dp(4) })
         val actions=LinearLayout(requireContext()).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
         content.addView(actions)
-        actions.addView(ServerUi(requireContext()).textButton("Журнал установки") { showLog() })
+        actions.addView(ServerUi(requireContext()).textButton(ru("Журнал установки")) { showLog() })
         actions.addView(View(requireContext()),LinearLayout.LayoutParams(0,1,1f))
         stop=MaterialButton(requireContext()).apply { visibility=View.GONE }
-        val cancel=ServerUi(requireContext()).textButton("Остановить") { host.cancelOperation() }
+        val cancel=ServerUi(requireContext()).textButton(ru("Остановить")) { host.cancelOperation() }
         actions.addView(cancel);stopLabel=cancel
         expand();render(host.currentState())
     }
     private fun expand() {}
     private var stopLabel: TextView?=null
     private fun showLog() {
-        val text=shownLog.ifBlank { "Журнал пуст" }
+        val text=shownLog.ifBlank { ru("Журнал пуст") }
         val ui=ServerUi(requireContext())
-        ui.sheet("Журнал установки") { body,_ ->
+        ui.sheet(ru("Журнал установки")) { body,_ ->
             body.addView(ui.text(text,12f,mono=true).apply { setTextIsSelectable(true);setPadding(dp(12),dp(12),dp(12),dp(12));background=ui.well() })
-            body.addView(ui.button("Поделиться") {
+            body.addView(ui.button(ru("Поделиться")) {
                 startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT,text),"Журнал установки"))
+                    .putExtra(android.content.Intent.EXTRA_TEXT,text),ru("Журнал установки")))
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         }
     }
@@ -436,14 +438,14 @@ open class DeployEditorFragment : Fragment() {
         }
         // Seen while this server's install runs and after it, until the screen is left.
         consoleCard?.visibility=if(relevant && (state.running || state.logs.isNotBlank())) View.VISIBLE else View.GONE
-        status?.text=if(relevant) state.step+(if(state.running && !state.installerProgress && state.percent in 45..99) "" else " · "+state.percent+"%") else ""
+        status?.text=if(relevant) ru(state.step)+(if(state.running && !state.installerProgress && state.percent in 45..99) "" else " · "+state.percent+"%") else ""
         shownLog=if(relevant) state.logs else ""
         progress?.progress=if(relevant) state.percent else 0
         progress?.isIndeterminate=relevant && state.running && !state.installerProgress && state.percent in 45..99
         stopLabel?.apply {
             visibility=if(relevant && state.running) View.VISIBLE else View.GONE
             isEnabled=relevant && state.running && !state.stopping
-            text=if(relevant && state.stopping) "Останавливаю…" else "Остановить"
+            text=if(relevant && state.stopping) ru("Останавливаю…") else ru("Остановить")
         }
         operations.forEach { it.isEnabled=!state.running }
         // Keep the encrypted record consistent with the operation's SSH/settings snapshot.

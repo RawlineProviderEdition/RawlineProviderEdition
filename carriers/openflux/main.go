@@ -40,20 +40,20 @@ type config struct {
 type openfluxCaptcha struct{}
 
 func (openfluxCaptcha) pendingCaptcha() string {
-	if mobile.PendingPromptOwn() || mobile.PendingPromptProxy() != "" || mobile.PendingPromptHTML() != "" {
+	if mobile.PendingCaptchaOwn() || mobile.PendingCaptchaProxy() != "" || mobile.PendingCaptchaHTML() != "" {
 		return ""
 	}
-	return mobile.PendingPromptURL()
+	return mobile.PendingCaptchaURL()
 }
 
 func (openfluxCaptcha) submitCaptcha(cookies string) error {
-	if msg := mobile.SubmitPromptCookies(cookies); msg != "" {
+	if msg := mobile.SubmitCaptchaCookies(cookies); msg != "" {
 		return fmt.Errorf("%s", msg)
 	}
 	return nil
 }
 
-func (openfluxCaptcha) cancelCaptcha() { mobile.CancelPrompt() }
+func (openfluxCaptcha) cancelCaptcha() { mobile.CancelCaptcha() }
 
 func readConfig(path string) (config, error) {
 	var c config
@@ -149,7 +149,7 @@ func printLogs(lastCaptcha *string) {
 			}
 		}
 	}
-	if pending := mobile.PendingPromptTransport(); pending != *lastCaptcha {
+	if pending := mobile.PendingCaptchaTransport(); pending != *lastCaptcha {
 		*lastCaptcha = pending
 		// Checks this client answers are reported by watchCaptcha; the rest only here.
 		if pending != "" && (openfluxCaptcha{}).pendingCaptcha() == "" {

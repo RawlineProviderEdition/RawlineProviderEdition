@@ -54,6 +54,8 @@ internal class HopChainOptions(
     /** The last hop's detour, an outbound built outside this chain. */
     val tailDetour: String = "",
     val tailResolvesViaDns: Boolean = false,
+    /** A MASQUE hop runs above: its QUIC to UDP/443 is what Vision refuses unless told otherwise. */
+    val carriesQuic: Boolean = false,
 )
 
 /** memberBridges (generate.cpp:1563-1574): the loopback bridges one auto-selector member chain will create. */
@@ -175,22 +177,22 @@ internal class ChainBuilder(
     }
 
     // chainScanError (:1215-1235)
-    private fun chainScanError(scan: ChainScan): String {
+    private fun chainScanError(scan: ChainScan, embed: Boolean): String {
         if (scan.hasCustomFullConfig)
             return "Custom full config profiles cannot be used in a chain; only custom outbound profiles are chainable"
         if (scan.extraCoreCount > 1)
             return "Only one extra-core profile is allowed in a chain"
         if (scan.xrayFullConfigCount > 1)
             return "Only one custom Xray full config profile is allowed in a chain"
-        if (scan.extraCoreCount > 0 && scan.xrayFullConfigCount > 0)
+        if (!embed && scan.extraCoreCount > 0 && scan.xrayFullConfigCount > 0)
             return "Extra-core and custom Xray full config profiles cannot be combined in a chain"
-        if (scan.xrayFullConfigCount > 0 && scan.xrayHopCount > 0)
+        if (!embed && scan.xrayFullConfigCount > 0 && scan.xrayHopCount > 0)
             return "Custom Xray full config cannot be combined with other Xray hops in a chain (only one Xray instance is supported at a time)"
         // The last hop is the entry side: an extra core's socks server must be dialed directly, nothing runs after it.
         if (scan.extraCoreCount == 1 && scan.hopCount > 1 && scan.extraCoreIdx != scan.hopCount - 1)
             return "Extra-core profiles can only be the final hop in a chain (top of the chain editor)"
         // Same for a custom Xray full config: traffic exits through its socks bridge into the user's Xray.
-        if (scan.xrayFullConfigCount == 1 && scan.hopCount > 1 && scan.xrayFullConfigIdx != scan.hopCount - 1)
+        if (!embed && scan.xrayFullConfigCount == 1 && scan.hopCount > 1 && scan.xrayFullConfigIdx != scan.hopCount - 1)
             return "Custom Xray full config can only be the final hop in a chain (top of the chain editor)"
         // A native transport is a SOCKS bridge on this phone's loopback: a hop in front of it would dial that address
         // from its own server, so it only works as the entry hop (the front proxy).
@@ -218,7 +220,7 @@ internal class ChainBuilder(
      * entIDListtoEntList (:1237-1294): resolves the hops exit-first and records where the walk enters and leaves
      * the Xray core, so the caller knows which loopback bridges it must create.
      */
-    private fun resolveHops(hopIds: List<Long>, hops: MutableList<Hop>, origin: HopOrigin): String {
+    private fun resolveHops(hopIds: List<Long>, hops: MutableList<Hop>, origin: HopOrigin, embed: Boolean = false): String {
         val scan = ChainScan()
         var inXray = false
         for (id in hopIds) {
@@ -239,7 +241,11 @@ internal class ChainBuilder(
             }
             val outbound = if(stored is app.rawline.mobile.bg.carrier.NativeCarrier) {
                 try {
-                    state.carrierPlans.getOrPut(id) { app.rawline.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored,interactive=!state.forTest) }.outbound()
+                    state.carrierPlans.getOrPut(id) {
+                        // While connected to the same server a test goes through that tunnel instead of taking it over.
+                        (if(state.forTest) app.rawline.mobile.bg.carrier.CarrierPlan.connectedWithOtherSettings(stored) else null)
+                            ?: app.rawline.mobile.bg.carrier.CarrierPlan.qwdtt(id,stored,interactive=!state.forTest)
+                    }.outbound()
                 } catch (e: app.rawline.mobile.outbound.types.MrttConfigError) {
                     return e.message ?: "MRTT: проверьте параметры профиля."
                 } catch(_:IllegalArgumentException) { return "Native transport: invalid configuration" }
@@ -251,15 +257,16 @@ internal class ChainBuilder(
                 }
             } else stored
             if (outbound.invalid) return "Profile $id has a type this build cannot use: ${outbound.type}"
-            if (!inXray && outbound.isXray()) {
+            val xray = outbound.isXray() || (embed && outbound.isXrayFullConfig())
+            if (!inXray && xray) {
                 state.singToXrayTransitioned = true
                 scan.coreTransitions++
             }
-            if (inXray && !outbound.isXray()) {
+            if (inXray && !xray) {
                 state.xrayToSingTransitioned = true
                 scan.coreTransitions++
             }
-            inXray = outbound.isXray()
+            inXray = xray
             if (outbound.type == "chain") return "Chain in Chain is not allowed"
             // A selector resolves to a different member over time; a chain hop has to stay put.
             if (outbound.type == "autoselector") return "An auto selector cannot be used as a hop; it is not a fixed server"
@@ -276,7 +283,18 @@ internal class ChainBuilder(
             hops.add(Hop(id, outbound))
         }
         scan.hopCount = hops.size
-        return chainScanError(scan)
+        return chainScanError(scan, embed)
+    }
+
+    /**
+     * A full Xray config (a balancer) that is not the only hop on the entry side runs inside the chain's own Xray
+     * instance, as one of its Xray hops ([XrayBalancers.chain]). Only the main chain: selector members and tests share
+     * one generated Xray config between many chains.
+     */
+    private fun embedsFullConfig(hopIds: List<Long>): Boolean {
+        val hops = hopIds.map { if (it == WarpHop.PROFILE_ID) null else profiles.get(it) }
+        return hops.any { it?.isXrayFullConfig() == true } &&
+            (hops.any { it?.isXray() == true } || hops.last()?.isXrayFullConfig() != true)
     }
 
     /**
@@ -316,7 +334,8 @@ internal class ChainBuilder(
         state.singToXrayTransitioned = false
         state.xrayToSingTransitioned = false
         val hops = ArrayList<Hop>()
-        val scanError = resolveHops(req.hopIds, hops, req.origin)
+        val embed = req.includeProxy && !state.forTest && req.tailDetour.isEmpty() && embedsFullConfig(req.hopIds)
+        val scanError = resolveHops(req.hopIds, hops, req.origin, embed)
         if (scanError.isNotEmpty()) {
             state.error = scanError
             return ingressTag
@@ -324,13 +343,33 @@ internal class ChainBuilder(
         val carrierIds = if (req.selectorMember) state.selectorCarriers else state.requiredCarriers
         hops.mapTo(carrierIds) { it.id }
 
-        val tcpOnly = hops.any { (profiles.get(it.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true }
+        fun carrierTcpOnly(hop: Hop) = (profiles.get(hop.id) as? app.rawline.mobile.bg.carrier.NativeCarrier)?.isTcpOnlyBridge == true
+        val tcpOnly = WarpHop.chainIsTcpOnly(hops, 0, ::carrierTcpOnly)
         if (tcpOnly) state.tcpOnlyTags.add(ingressTag)
         val warpError = WarpHop.adaptToTransport(hops.firstOrNull { it.id == WarpHop.PROFILE_ID }?.outbound, tcpOnly)
         if (warpError.isNotEmpty()) { state.error = warpError; return ingressTag }
+        // A WARP of the user's own keeps its settings: MASQUE falls back to HTTP/2 by itself, WireGuard cannot work there.
+        for (i in 0 until hops.size - 1) {
+            val own = hops[i].outbound
+            if (hops[i].id == WarpHop.PROFILE_ID || own !is app.rawline.mobile.outbound.types.WireGuard || !app.rawline.mobile.ui.warp.WarpProfiles.isWarp(own)) continue
+            if (!WarpHop.chainIsTcpOnly(hops, i + 1, ::carrierTcpOnly)) continue
+            state.error = "${own.name} работает по UDP, а следующий сервер цепочки передаёт только TCP. Создайте для этой цепочки WARP вида MASQUE."
+            return ingressTag
+        }
 
+        if (embed) {
+            val userXrayConfig = hops.firstNotNullOfOrNull { hop -> TypeAccess.asCustom(hop.outbound)?.takeIf { it.isXrayFullConfig() } }?.xrayRuntimeConfig()
+            if (userXrayConfig == null || userXrayConfig.isEmpty()) {
+                state.error = "Custom Xray full config is not valid JSON"
+                return ingressTag
+            }
+            if (ctx.xrayUseSystemCA) {
+                for (outbound in userXrayConfig.array("outbounds")) if (outbound is JsonObject) useXraySystemCA(outbound)
+            }
+            state.chainedFullConfig = userXrayConfig
+        }
         val last = hops.lastOrNull()
-        if (last != null && last.outbound.isXrayFullConfig()) {
+        if (!embed && last != null && last.outbound.isXrayFullConfig()) {
             val custom = TypeAccess.asCustom(last.outbound)
             if (custom == null) {
                 state.error = "Failed to cast to Custom for Xray full config hop"
@@ -389,7 +428,7 @@ internal class ChainBuilder(
         val xrayHops = ArrayList<Hop>()
         val tailingSingHops = ArrayList<Hop>()
         for (hop in hops) {
-            if (hop.outbound.isXray()) xrayHops.add(hop)
+            if (hop.outbound.isXray() || (embed && hop.outbound.isXrayFullConfig())) xrayHops.add(hop)
             else if (xrayHops.isEmpty()) initialSingHops.add(hop)
             else tailingSingHops.add(hop)
         }
@@ -430,6 +469,7 @@ internal class ChainBuilder(
         val leadingOpts = HopChainOptions(
             req.prefix, req.includeProxy, req.link, req.startSuffix, markIngress = false, warpWrap = req.warpWrap,
             tailDetour = if (xrayHops.isEmpty()) req.tailDetour else "", tailResolvesViaDns = req.tailResolvesViaDns,
+            carriesQuic = initialSingHops.any { WarpHop.carriesQuic(it.outbound) },
         )
         // The synthetic bridge socks hop counts, so the tailing numbering continues after it (D.8: proxy, config-1, config-2).
         val tailingStartSuffix = req.startSuffix + initialSingHops.size
@@ -532,7 +572,16 @@ internal class ChainBuilder(
             val nextTag = if (idx < hops.size - 1 || bridge.needed) hopTag(opts.prefix, opts.startSuffix + idx + 1) else ""
             if (opts.includeProxy && idx == 0) tag = Tags.PROXY
             if (idx == 0) state.xrayIngressTags.add(tag)
-            val result = hops[idx].outbound.buildXray(ctx)
+            if (hops[idx].outbound.isXrayFullConfig()) {
+                if (state.xrayOutbounds.any { (it as? JsonObject)?.obj("settings")?.string("inboundTag") == Tags.XRAY_FULL_CONFIG_IN }) {
+                    state.error = "В цепочке может быть только один полный конфиг Xray. Оставьте один такой сервер."
+                    return
+                }
+                state.chainedFullConfigNext = nextTag
+                state.xrayOutbounds.add(XrayBalancers.hop(Tags.XRAY_FULL_CONFIG_IN).also { it["tag"] = tag })
+                continue
+            }
+            val result = hops[idx].outbound.buildXray(if (opts.carriesQuic) ctx.copy(visionUdp443 = true) else ctx)
             if (!result.ok) {
                 state.error += result.error
                 return

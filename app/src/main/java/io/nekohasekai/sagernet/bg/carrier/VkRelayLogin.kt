@@ -17,6 +17,8 @@ internal object VkRelayLogin {
     val headers = mapOf("Accept-Language" to "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
     /** The old mobile site's empty blue header that m.vk shows a WebView above its login form. */
     const val hideHeader = "(function(){if(document.getElementById('rawline-mhead'))return;var s=document.createElement('style');s.id='rawline-mhead';s.textContent='#mhead,.mhead{display:none!important}';(document.head||document.documentElement).appendChild(s)})();"
+    /** m.vk opens VK ID without the number when its token request fails: remembers what was typed and fills the empty field once. */
+    fun carryLogin(typed: String) = """(function(typed){var f=document.querySelector('input[name="login"]');if(!f)return '';var d=f.value.replace(/\D/g,'');if(!/^id\.vk\.(ru|com)$/.test(location.hostname))return d.length>=10?f.value:'';var want=typed.replace(/\D/g,'');if(window.__rawlineLogin||want.length<10||d.length>3||want.indexOf(d)!==0||/[^+\d\s]/.test(f.value))return '';window.__rawlineLogin=true;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(f,typed);f.dispatchEvent(new Event('input',{bubbles:true}));return '';})""" + "('" + typed.filter { it.isDigit() || it == '+' || it == ' ' } + "')"
     val errorWatcher = """
         (function() {
             if(window.__rawline_login_watcher) return;

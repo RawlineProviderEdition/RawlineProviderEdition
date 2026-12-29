@@ -131,6 +131,10 @@ class SelectionMode(private val host: ConfigurationFragment) {
                 ProfileTests.startServiceProfiles(host, ids, groupId)
                 finish()
             }
+            R.id.action_selection_test_compound -> {
+                ProfileTests.startCompoundProfiles(host, ids, groupId)
+                finish()
+            }
             R.id.action_selection_all -> selectAll()
             R.id.action_selection_delete -> delete(ids)
             R.id.action_selection_clear_results -> clearResults(ids)
@@ -201,7 +205,7 @@ class SelectionMode(private val host: ConfigurationFragment) {
         }
     }
 
-    /** Android extra: to the end of another basic group (as the profile editor's "Move"). */
+    /** Android extra: to the end of another group, subscriptions included (as the profile editor's "Move"). */
     private fun moveToGroup(ids: List<Long>) {
         val sourceGroup = host.groups().firstOrNull { it.id == groupId }
         if (app.rawline.mobile.policy.SubscriptionAccessPolicy.isManaged(sourceGroup)) {
@@ -209,7 +213,7 @@ class SelectionMode(private val host: ConfigurationFragment) {
             return
         }
         val targets = host.groups().filter {
-            !it.isSubscription && it.id != groupId &&
+            !it.archive && !it.isSubscription && it.id != groupId &&
                 app.rawline.mobile.policy.SubscriptionAccessPolicy.canMoveProfileBetweenGroups(sourceGroup, it)
         }
         if (targets.isEmpty()) {

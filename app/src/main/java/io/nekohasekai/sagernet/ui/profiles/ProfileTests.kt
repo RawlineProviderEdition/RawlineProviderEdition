@@ -7,6 +7,7 @@ import app.rawline.mobile.bg.test.TestSpec
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.ui.ConfigurationFragment
+import app.rawline.mobile.ui.test.CompoundTestDialog
 import app.rawline.mobile.ui.test.TestSessionClient
 
 /**
@@ -56,6 +57,18 @@ internal object ProfileTests {
             report(host, TestSessionClient.startProfiles(TestSpec.KIND_SERVICE, ids, groupId))
         }
     }
+
+    /** Compound Test of the group's members. */
+    fun startCompoundGroup(host: ConfigurationFragment, groupId: Long) {
+        host.launchIo {
+            val ids = ProfileManager.memberIds(groupId)
+            host.onUi { startCompoundProfiles(this, ids, groupId) }
+        }
+    }
+
+    /** Compound Test of the selected profiles (or one). */
+    fun startCompoundProfiles(host: ConfigurationFragment, ids: List<Long>, groupId: Long) =
+        CompoundTestDialog.start(host.requireContext(), ids, groupId) { report(host, false) }
 
     /** startServiceChecks (mainwindow_setup.cpp): refused above the runner's limit, asked first above 20 profiles. */
     fun confirmService(context: Context, count: Int, start: () -> Unit) {

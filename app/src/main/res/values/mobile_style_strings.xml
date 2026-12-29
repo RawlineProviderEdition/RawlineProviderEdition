@@ -6,6 +6,7 @@
         <item>Rawline Pastel Dark</item>
         <item>Rawline Pastel Light</item>
         <item>Rawline Grey</item>
+        <item>Rawline Winter</item>
     </string-array>
     <string-array name="qmobile_surface_values_new" translatable="false">
         <item>oled</item>
@@ -13,6 +14,7 @@
         <item>pastel-dark</item>
         <item>pastel-light</item>
         <item>grey</item>
+        <item>winter</item>
     </string-array>
     <string name="qmobile_quick_menu">Quick actions</string>
     <string name="qmobile_orb_idle">Tap to connect</string>

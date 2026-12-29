@@ -307,7 +307,7 @@ private fun xrayStreamRange(text: String): Pair<Long, Long>? {
 // Xray transport/internet/tls/tls.go: PresetFingerprints, ModernFingerprints and OtherFingerprints, matched lower-cased.
 private val XRAY_STREAM_FINGERPRINTS = setOf(
     "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "randomizednoalpn", "unsafe",
-    "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "helloios_13",
+    "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "hellochrome_155", "helloios_13",
     "helloios_14", "helloedge_106", "hellosafari_26_3", "hello360_11_0", "helloqq_11_1",
     "hellogolang", "hellorandomized", "hellorandomizedalpn", "hellorandomizednoalpn", "hellofirefox_auto",
     "hellofirefox_55", "hellofirefox_56", "hellofirefox_63", "hellofirefox_65", "hellofirefox_99", "hellofirefox_102",
@@ -1581,7 +1581,7 @@ class XrayXhttp {
     fun parseFromLink(url: ParsedLink): Boolean {
         if (!url.isValid) return false
         val q = url.query
-        if (q.has("host")) host = q.value("host")
+        if (q.has("host")) host = q.valueFully("host")
         if (q.has("path")) path = q.valueFully("path")
         if (q.has("mode")) mode = q.value("mode")
         if (q.has("extra")) {
@@ -2222,7 +2222,8 @@ class XrayStreamSetting {
         if (obj.isEmpty()) return false
         if (obj.contains("finalmask") && obj.isObject("finalmask")) finalmask = obj.obj("finalmask").copy()
         if (ParseDiag.active()) upgradeXrayFinalmask(finalmask)
-        if (obj.contains("method")) network = obj.string("method")
+        // An empty or null "method" is no choice, as in Xray itself.
+        if (obj.string("method").isNotEmpty()) network = obj.string("method")
         else if (obj.contains("network")) network = obj.string("network")
         network = normalizeXrayNetwork(network)
         if (network !in xrayNetworks) return false
@@ -2280,7 +2281,7 @@ class XrayStreamSetting {
      */
     fun parseFromClash(proxy: ClashProxy): Boolean {
         val clashNetwork = proxy.string("network")
-        if (clashNetwork.isNotEmpty()) network = if (clashNetwork == "tcp") "raw" else clashNetwork
+        if (clashNetwork.isNotEmpty()) network = normalizeXrayNetwork(clashNetwork)
         if (network != "raw" && network != "ws" && network != "grpc" && network != "xhttp") return false
         if (proxy.bool("tls")) {
             if (proxy.obj("reality-opts").string("public-key").isEmpty()) {
@@ -2399,9 +2400,8 @@ class XrayStreamSetting {
     fun isXdns(): Boolean = normalizeXrayNetwork(network) == "kcp" && xrayFinalmaskHasXdns(finalmask)
 
     /**
-     * xrayStreamSetting::Build: binding and DNS are wired by the core, not the config. The XDNS resolver lines replace
-     * the resolvers of the xdns masks; [owner] names the profile in their error. Android has no IP lists, so only the
-     * lines build.
+     * xrayStreamSetting::Build: binding and DNS are wired by the core, not the config. The XDNS resolver lines and the
+     * resolver IP list replace the resolvers of the xdns masks; [owner] names the profile in their error.
      */
     fun build(ctx: BuildContext, owner: String = "XDNS"): BuildResult {
         val obj = exportToJson()
@@ -2462,9 +2462,6 @@ class XrayStreamSetting {
                 if (message.isEmpty()) continue
                 issues.addIssue(Severity.Error, root + "xdnsResolvers", message, line.trim())
                 break
-            }
-            if (xdnsResolvers.hasIpList()) {
-                issues.addIssue(Severity.Warning, root + "xdnsResolverList", vtr(R.string.validation_xray_xdns_resolver_list_android))
             }
         }
         val net = normalizeXrayNetwork(network)

@@ -9,6 +9,12 @@
             app:key="serviceMode"
             app:title="@string/service_mode"
             app:useSimpleSummaryProvider="true" />
+        <Preference
+            app:fragment="app.rawline.mobile.ui.settings.RootSettingsFragment"
+            app:icon="@drawable/baseline_developer_board_24"
+            app:isPreferenceVisible="false"
+            app:key="rootSettings"
+            app:title="@string/root_settings" />
         <SwitchPreference
             app:icon="@drawable/ic_communication_phonelink_ring"
             app:key="remember_enable"
@@ -19,6 +25,12 @@
             app:key="alwaysOnVpn"
             app:persistent="false"
             app:title="@string/always_on_vpn" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="kill_switch"
+            app:summary="@string/kill_switch_summary"
+            app:title="@string/kill_switch" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/cag_behaviour">

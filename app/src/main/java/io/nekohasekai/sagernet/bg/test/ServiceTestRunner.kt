@@ -1,8 +1,10 @@
 package app.rawline.mobile.bg.test
 
+import app.rawline.mobile.R
 import app.rawline.mobile.bg.CoreRuntime
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.ktx.Logs
+import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.json.JsonArray
 import app.rawline.mobile.outbound.json.JsonInput
@@ -14,9 +16,12 @@ import app.rawline.core.mobile.ServiceTestHandler
 /**
  * Service availability checks (runServiceChecks / runServiceProbe, TestRunner.cpp:387-455, 661-758): batches of
  * [SERVICE_BATCH_SIZE] through the core's embedded definitions; each result is stored as the desktop's
- * `profiles.service_checks` document.
+ * `profiles.service_checks` document. A compound test checks only the services of [only].
  */
-internal class ServiceTestRunner(session: TestSession) : LatencySweep(session) {
+internal class ServiceTestRunner(
+    session: TestSession,
+    private val only: List<String>? = null,
+) : LatencySweep(session) {
 
     override val batchSize: Int get() = SERVICE_BATCH_SIZE
 
@@ -24,27 +29,43 @@ internal class ServiceTestRunner(session: TestSession) : LatencySweep(session) {
     @Volatile
     private var categories: List<Category> = emptyList()
 
-    suspend fun runChecks(profiles: List<ProxyEntity>) {
+    @Volatile
+    private var checkIds: List<String> = emptyList()
+
+    /** The ids of the checks it ran, empty when none could run. */
+    suspend fun runChecks(profiles: List<ProxyEntity>): List<String> {
         if (profiles.size > TestSpec.SERVICE_MAX_PROFILES) {
             val reason = "A service check can test up to ${TestSpec.SERVICE_MAX_PROFILES} profiles at a time"
             Logs.w(reason)
             report(profiles.map { ProbeResult(it.id, error = reason, measured = false) })
-            return
+            return emptyList()
         }
-        categories = try {
-            parseCategories(Mobile.parseServiceChecks(""))
+        val catalog = try {
+            parseCatalog(Mobile.parseServiceChecks(""))
         } catch (e: Exception) {
             Logs.w("Service check failed: ${e.readableMessage}")
             report(profiles.map { ProbeResult(it.id, error = e.readableMessage, measured = false) })
-            return
+            return emptyList()
+        }
+        categories = catalog.categories
+        val chosen = only
+        checkIds = catalog.checks.map { it.id }.filter { chosen == null || it in chosen }
+        // The core runs every check when it is given none.
+        if (checkIds.isEmpty()) {
+            val reason = app.getString(R.string.compound_test_services_unlisted)
+            Logs.w(reason)
+            report(profiles.map { ProbeResult(it.id, error = reason, measured = false) })
+            return emptyList()
         }
         run(profiles)
+        return checkIds
     }
 
     override fun start(probe: TestProbe, batch: List<ProxyEntity>, emit: (ProbeResult) -> Unit, done: () -> Unit) {
         val request = probe.request().apply {
             timeoutMs = SERVICE_REQUEST_TIMEOUT_MS
             maxConcurrency = SERVICE_CONCURRENCY
+            if (only != null) for (id in checkIds) addServiceCheck(id)
         }
         val known = categories
         Mobile.startServiceTest(CoreRuntime.platform, request, object : ServiceTestHandler {
@@ -71,11 +92,43 @@ internal class ServiceTestRunner(session: TestSession) : LatencySweep(session) {
 
     class Category(val id: String, val name: String, val icon: String)
 
+    class Check(val id: String, val name: String, val category: String)
+
+    class Catalog(val categories: List<Category>, val checks: List<Check>)
+
     companion object {
         /** kTestRunnerServiceBatchSize / Concurrency / RequestTimeoutMs (TestRunner.cpp:88-90). */
         const val SERVICE_BATCH_SIZE = 25
         const val SERVICE_CONCURRENCY = 4
         const val SERVICE_REQUEST_TIMEOUT_MS = 10_000
+
+        /** ParseServiceChecks' description of the core's definitions, "" when it fails. */
+        fun describe(): String = try {
+            Mobile.parseServiceChecks("").orEmpty()
+        } catch (e: Exception) {
+            Logs.w(e)
+            ""
+        }
+
+        fun parseCatalog(description: String): Catalog = Catalog(
+            parseCategories(description),
+            JsonInput.parseObject(description).array("checks").mapNotNull { value ->
+                (value as? JsonObject)?.let { Check(it.string("id"), it.string("name"), it.string("category")) }
+            }.distinctBy { it.id },
+        )
+
+        /**
+         * ServiceChecks::Reaches: the stored [document] is a check from [since] on (epoch seconds) that ran, and found
+         * every one of [ids] available or partial.
+         */
+        fun reaches(document: String, ids: Collection<String>, since: Long): Boolean {
+            val root = JsonInput.parseObjectOrNull(document) ?: return false
+            if (root.integer("at") < since || root.string("error").isNotEmpty()) return false
+            val reached = root.array("checks").mapNotNull { it as? JsonObject }
+                .filter { it.string("status") == "available" || it.string("status") == "partial" }
+                .mapTo(HashSet()) { it.string("id") }
+            return ids.all { it in reached }
+        }
 
         /** The categories of a ParseServiceChecks description ({version, revision, categories, checks}). */
         fun parseCategories(description: String): List<Category> =

@@ -21,6 +21,7 @@ import app.rawline.mobile.appwidget.Widgets
 import app.rawline.mobile.bg.CoreRuntime
 import app.rawline.mobile.bg.SagerConnection
 import app.rawline.mobile.bg.autoselector.AutoSelectorRuntime
+import app.rawline.mobile.bg.root.RootExtras
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
@@ -93,7 +94,11 @@ class SagerNet : Application(),
         }
 
         if (isMainProcess) {
+            // Before MainActivity binds the mode's service: a disabled VpnService outlives a restore or a data clear.
+            RootExtras.syncVpnServiceComponent(this)
             DataStore.migrateTunProtectionModes()
+            DataStore.migrateQuicBlock()
+            app.rawline.mobile.ui.MobileHomeLayout.migrateJoined()
             if (!DataStore.configurationStore.getBoolean("mobile_gray_300_color_migrated", false)) {
                 DataStore.appTheme = app.rawline.mobile.utils.Theme.GREY
                 DataStore.useSystemTheme = false
@@ -102,7 +107,7 @@ class SagerNet : Application(),
             // 1.1.3 has one interface, Rawline, with three palettes: OLED, White and Pastel. The classic and the old
             // themes go; a palette that followed the system becomes the one in use now, Pastel stays as it was.
             if (!DataStore.configurationStore.getBoolean("rawline_only_113_migrated", false)) {
-                if (DataStore.uiStyle != "pastel" && DataStore.uiStyle != "grey") {
+                if (DataStore.uiStyle !in setOf("pastel", "grey", "winter")) {
                     DataStore.uiStyle = "new"
                     if (DataStore.nightTheme == 0) DataStore.nightTheme = if (app.rawline.mobile.utils.Theme.usingNightMode()) 1 else 2
                 }
@@ -131,6 +136,7 @@ class SagerNet : Application(),
             runOnDefaultDispatcher { File(filesDir, "custom_icon").deleteRecursively() }
             RemoteRouteUpdater.schedule()
             SubscriptionScheduler.schedule()
+            app.rawline.mobile.scan.ScannerStartup.start()
             app.rawline.mobile.update.GeoAssetScheduler.start()
             Widgets.watchSelection(this)
             app.rawline.mobile.route.ProviderGeoAssets.listen()
@@ -259,6 +265,7 @@ class SagerNet : Application(),
                     DataStore.serviceMode = Key.MODE_VPN
                 }
             }
+            RootExtras.syncVpnServiceComponent(application)
             ContextCompat.startForegroundService(
                 application, Intent(application, SagerConnection.serviceClass)
             )
@@ -272,6 +279,12 @@ class SagerNet : Application(),
 
         fun stopService() =
             application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))
+
+        fun killSwitchRelease() =
+            application.sendBroadcast(Intent(Action.KILL_SWITCH_RELEASE).setPackage(application.packageName))
+
+        fun killSwitchOff() =
+            application.sendBroadcast(Intent(Action.KILL_SWITCH_OFF).setPackage(application.packageName))
 
         var underlyingNetwork: Network? = null
 

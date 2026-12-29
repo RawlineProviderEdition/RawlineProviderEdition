@@ -61,7 +61,7 @@ func (p *rawlineTurn) GetCredentials(ctx context.Context, streamID int) (provide
 	request.Header.Set("Authorization", "Bearer "+p.key)
 	response, err := p.client.Do(request)
 	if err != nil {
-		return provider.Credentials{}, fmt.Errorf("VK Teams: %w", err)
+		return provider.Credentials{}, fmt.Errorf("TURN: %w", err)
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
@@ -69,7 +69,7 @@ func (p *rawlineTurn) GetCredentials(ctx context.Context, streamID int) (provide
 		return provider.Credentials{}, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return provider.Credentials{}, fmt.Errorf("VK Teams: %s", strings.TrimSpace(string(body)))
+		return provider.Credentials{}, fmt.Errorf("TURN: %s", strings.TrimSpace(string(body)))
 	}
 	var lease struct {
 		User string   `json:"u"`
@@ -77,7 +77,7 @@ func (p *rawlineTurn) GetCredentials(ctx context.Context, streamID int) (provide
 		URLs []string `json:"urls"`
 	}
 	if err := json.Unmarshal(body, &lease); err != nil {
-		return provider.Credentials{}, errors.New("VK Teams: invalid TURN helper answer")
+		return provider.Credentials{}, errors.New("TURN: invalid TURN helper answer")
 	}
 	credentials := provider.Credentials{User: lease.User, Pass: lease.Pass}
 	for _, raw := range lease.URLs {
@@ -87,7 +87,7 @@ func (p *rawlineTurn) GetCredentials(ctx context.Context, streamID int) (provide
 		}
 	}
 	if credentials.User == "" || credentials.Pass == "" || len(credentials.ServerAddrs) == 0 {
-		return provider.Credentials{}, errors.New("VK Teams: no TURN in the call")
+		return provider.Credentials{}, errors.New("TURN: no TURN in the call")
 	}
 	return credentials, nil
 }

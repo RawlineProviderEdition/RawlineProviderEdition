@@ -18,6 +18,15 @@ class AutoSelectorGroupsTest {
         assertEquals(1440, restored.siteMemoryMins)
     }
 
+    @Test fun stallCheckIsOptInAndSurvivesExport() {
+        val selector = AutoSelector()
+        assertFalse(selector.stallCheck)
+        selector.parseFromJson(JsonInput.parseObject("""{"type":"autoselector","name":"a","stall_check":true}"""))
+        val restored = AutoSelector()
+        restored.parseFromJson(selector.exportToJson())
+        assertTrue(restored.stallCheck)
+    }
+
     @Test fun singleGroupProfilesKeepTracking() {
         val old = AutoSelector()
         old.parseFromJson(JsonInput.parseObject("""{"type":"autoselector","name":"a","gid":5}"""))

@@ -12,9 +12,9 @@ from pathlib import Path
 
 MODULE = "github.com/xtls/xray-core"
 SOURCE = "github.com/throneproj/xray-core"
-VERSION = "v1.251015.1-0.20261210041922-72744fb93cbd"
-SUM = "h1:PZ27LuqszWuCZyIeCWedOY1Y8yVtl4Ex360epdY2ewA="
-MOD_SUM = "h1:Yp3F5b6xQq+76um/kiIhYgZks59lBrkITYOpN1bNZ0Q="
+VERSION = "v1.251015.1-0.20261223140228-6347fce92e09"
+SUM = "h1:jhnU2qfd2buYSmYchn1ZOxAJUK5jjQC9UoHHNixMpZQ="
+MOD_SUM = "h1:dBSBOKvWmlqnvZKc9s+I+fbNO9STPtxfbmQf6+HF1cc="
 
 
 def replace_once(path: Path, before: str, after: str):
@@ -58,14 +58,14 @@ def patch(core: Path):
     replace_once(client, "udpRequest, err := ClientHandshake(request, conn, conn)",
         "udpRequest, err := clientHandshake(handshakeRequest, conn, conn, mobileUDP != nil)")
     replace_once(client,
-        "\t\tudpConn, err := dialer.Dial(ctx, udpRequest.Destination())",
+        "\t\tudpConn, err := c.parent.StreamSettings.FinalMask.DialUDP(ctx, udpDest)",
         """\t\tvar udpConn net.Conn
 		var err error
 		if mobileUDP != nil {
 			err = mobileUDP.bindRemote(udpRequest.Address.IP(), int(udpRequest.Port))
 			udpConn = mobileUDP
 		} else {
-			udpConn, err = dialer.Dial(ctx, udpRequest.Destination())
+			udpConn, err = c.parent.StreamSettings.FinalMask.DialUDP(ctx, udpDest)
 		}""")
     protocol = target / "proxy" / "socks" / "protocol.go"
     signature = "func ClientHandshake(request *protocol.RequestHeader, reader io.Reader, writer io.Writer) (*protocol.RequestHeader, error) {"

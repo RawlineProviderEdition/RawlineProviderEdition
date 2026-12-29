@@ -9,6 +9,7 @@ import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
 import app.rawline.mobile.bg.CoreServiceClient
+import app.rawline.mobile.bg.root.RootClient
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
@@ -159,6 +160,15 @@ object DiagnosticsCapture {
         try {
             val attachments = ArrayList<String>()
             attachments.add(File(work, "client.json").apply { writeText(clientInfo()) }.path)
+            if (DataStore.rootMode) {
+                try {
+                    RootClient.dumpState()?.let { attachments.add(File(work, "root-state.txt").apply { writeText(it) }.path) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logs.w(e)
+                }
+            }
             if (options.includeLogs) {
                 try {
                     val forceRedact = SubscriptionAccessPolicy.shouldForceLogRedaction(GroupRepo.all())
@@ -232,7 +242,7 @@ object DiagnosticsCapture {
                 "service_state" to state.name.lowercase(Locale.ROOT),
                 "proxy_running" to state.started,
                 "running_profile_type" to profileType.orEmpty(),
-                "tun" to (DataStore.serviceMode == Key.MODE_VPN),
+                "tun" to (DataStore.serviceMode == Key.MODE_VPN || DataStore.rootMode),
                 "enable_stats" to SettingsRegistry.ENABLE_STATS.read(store),
                 "resolve_domain_strategy" to SettingsRegistry.DOMAIN_STRATEGY.read(store),
                 "fake_dns" to dns.fakeDns,

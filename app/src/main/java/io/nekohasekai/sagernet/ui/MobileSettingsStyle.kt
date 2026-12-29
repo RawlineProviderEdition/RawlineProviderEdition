@@ -42,7 +42,7 @@ object MobileSettingsStyle {
                         preference.key=="qmobileCore" -> app.rawline.mobile.R.drawable.ic_mobile_core
                         preference.key=="settingsBackup" -> app.rawline.mobile.R.drawable.ic_mobile_backup
                         preference.fragment?.contains("UpdateSettings")==true -> app.rawline.mobile.R.drawable.ic_mobile_update
-                        preference.fragment?.contains("Appearance")==true -> app.rawline.mobile.R.drawable.ic_mobile_pumpkin
+                        preference.fragment?.contains("Appearance")==true -> app.rawline.mobile.R.drawable.ic_mobile_style
                         preference.fragment?.contains("Testing")==true -> app.rawline.mobile.R.drawable.ic_mobile_test
                         preference.key=="qmobileRouting" -> app.rawline.mobile.R.drawable.ic_mobile_route
                         preference.fragment?.contains("Dns")==true -> app.rawline.mobile.R.drawable.ic_mobile_globe
@@ -91,6 +91,7 @@ object MobileSettingsStyle {
             if (view.background != null && styledBackgrounds[view] === view.background && oldKey == preference?.key) return
             if(preference != null) MobileSelector.bind(preference,view)
             val category=preference is PreferenceCategory
+            val plain=preference?.key == RelayImportDefaultsFragment.RESET_KEY
             val note=!category && preference?.isSelectable==false && preference.widgetLayoutResource==0 && preference.icon==null
             val iconFrame=view.findViewById<View>(androidx.preference.R.id.icon_frame)
             iconFrame?.visibility=if(!category && preference?.icon!=null) View.VISIBLE else View.GONE
@@ -99,7 +100,9 @@ object MobileSettingsStyle {
             val warning=preference?.key == "updateCurrentVersion" || preference?.key == "sharingInstructions" || preference?.key == "vkRelayAutoWarning" || preference?.key == "providerJsonWarning" || preference?.key?.startsWith("providerWarning") == true
             if(category || note) {
                 view.minimumHeight=0
-                view.setPadding(view.paddingLeft,(4*density).toInt(),view.paddingRight,(2*density).toInt())
+                // A note's text starts where the headings do, not at the edge of the cards.
+                val side=if(note) (16*density).toInt() else 0
+                view.setPaddingRelative(if(note) side else view.paddingStart,(4*density).toInt(),if(note) side else view.paddingEnd,(2*density).toInt())
             } else {
                 view.minimumHeight=(56*density).toInt()
                 view.setPaddingRelative((14*density).toInt(),(8*density).toInt(),(12*density).toInt(),(8*density).toInt())
@@ -114,7 +117,7 @@ object MobileSettingsStyle {
                     widget?.addView(android.widget.ImageButton(list.context).apply {
                         tag="socks-copy";contentDescription=list.context.getString(app.rawline.mobile.R.string.action_copy)
                         setImageResource(app.rawline.mobile.R.drawable.ic_mobile_clipboard)
-                        imageTintList=if(preference?.key == "vkRelayAccount" && preference.icon is androidx.core.graphics.drawable.RoundedBitmapDrawable) null else dimmedWhenDisabled(accent)
+                        imageTintList=if((preference?.key == "vkRelayAccount" && preference.icon is androidx.core.graphics.drawable.RoundedBitmapDrawable) || preference?.key?.startsWith("warpProfile") == true) null else dimmedWhenDisabled(accent)
                         setBackgroundColor(Color.TRANSPARENT)
                         setOnClickListener {
                             val value=if(preference?.key=="inbound_user") app.rawline.mobile.database.DataStore.inboundUser else app.rawline.mobile.database.DataStore.inboundPass
@@ -123,8 +126,8 @@ object MobileSettingsStyle {
                     },android.view.ViewGroup.LayoutParams((40*density).toInt(),(40*density).toInt()))
                 }
             }
-            view.background=if(!category && !warning && !note) MobilePalette.rowShape(root.context) else android.graphics.drawable.GradientDrawable().apply {
-                setColor(if(note) Color.TRANSPARENT else if(category || warning) background else surface)
+            view.background=if(!category && !warning && !note && !plain) MobilePalette.rowShape(root.context) else android.graphics.drawable.GradientDrawable().apply {
+                setColor(if(note || plain) Color.TRANSPARENT else if(category || warning) background else surface)
                 cornerRadius=MobilePalette.rowDp*density
             }
             // The installed version is set apart from the update actions by a line above it.
@@ -136,7 +139,7 @@ object MobileSettingsStyle {
             styledBackgrounds[view] = view.background
             view.findViewById<android.widget.ImageView>(android.R.id.icon)?.apply {
                 visibility=if(preference?.icon!=null) View.VISIBLE else View.GONE
-                imageTintList=if(preference?.key == "vkRelayAccount" && preference.icon is androidx.core.graphics.drawable.RoundedBitmapDrawable) null
+                imageTintList=if((preference?.key == "vkRelayAccount" && preference.icon is androidx.core.graphics.drawable.RoundedBitmapDrawable) || preference?.key?.startsWith("warpProfile") == true) null
                     // A solid mark would stand out among the outlined icons.
                     else android.content.res.ColorStateList.valueOf(if(preference?.key?.startsWith("qmobileVk")==true && !MobileStyle.pastel) androidx.core.graphics.ColorUtils.blendARGB(MobilePalette.text,MobilePalette.muted,.5f) else accent)
                 // Each icon in its own small plate.
@@ -145,7 +148,7 @@ object MobileSettingsStyle {
                 this.background=android.graphics.drawable.GradientDrawable().apply { setColor(MobilePalette.well); cornerRadius=12*density }
             }
             view.findViewById<TextView>(android.R.id.title)?.apply {
-                setTextColor(dimmedWhenDisabled(if(category) muted else textColor))
+                setTextColor(dimmedWhenDisabled(if(category) muted else if(plain) accent else textColor))
                 textSize=if(category) 14f else 16f
                 setTypeface(typeface,Typeface.BOLD)
                 isSingleLine=false;maxLines=Int.MAX_VALUE;ellipsize=null

@@ -55,6 +55,20 @@ class WdttPlusDeploySafetyTest {
         assertEquals(DeploymentOwnership.PreservedAndroidData, host.ownership())
     }
 
+    /** RawlineMobile#47: the unit of version 22 and later does not name wdtt0, and a whole install was called incomplete. */
+    @Test fun aUnitWithoutTheInterfaceNameIsStillOurDeploy() = Root().use { host ->
+        linux()
+        host.installAndroidDeploy()
+        host.unit.writeText("# Managed by WDTT Plus Android deploy\n# WDTT deploy compatibility: 1\n[Unit]\nDescription=TARVIS Server\n[Service]\n" +
+            "ExecStart=/usr/local/bin/wdtt-server -listen 0.0.0.0:56000 -wg-port 56001 -config-dir /etc/wdtt -wg-backend auto -manage-input\n")
+        assertEquals(DeploymentOwnership.AndroidDeploy, host.ownership())
+        File(host.config, "wg-keys.dat").delete()
+        assertEquals(DeploymentOwnership.IncompleteAndroidDeploy, host.ownership())
+        File(host.root, "var/lib/wdtt-server-installer").mkdirs()
+        File(host.root, "var/lib/wdtt-server-installer/transaction").writeText("install")
+        assertEquals(DeploymentOwnership.UnknownExisting, host.ownership())
+    }
+
     @Test fun dataLeftByOldUninstallIsRecognisedOnlyInItsExactShape() = Root().use { host ->
         linux()
         fun unmarked() = markerValue(bash(unmarkedRawlineDataProbe(host.root.path)), "WDTT_UNMARKED_RAWLINE_DATA")

@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.OutboundFactory
 import app.rawline.mobile.outbound.`import`.ProfileImport
 import app.rawline.mobile.outbound.link.Base64Strict
@@ -36,6 +37,39 @@ class MasqueLinkTest {
         assertEquals(3,restored.http_version)
         assertFalse(restored.disable_version_fallback)
         assertEquals(8443,restored.serverPort)
+    }
+
+    @Test fun handshakeThroughTheServerReachesTheCoreAndNeedsHttp3() {
+        val profile=Masque()
+        assertTrue(profile.parseFromLink(link.replace("network=h2","network=h3")))
+        assertFalse(profile.exportToLink().contains("detour_handshake_only"))
+        profile.detour_handshake_only=true
+        val restored=OutboundFactory.parseLink(profile.exportToLink()) as Masque
+        assertTrue(restored.detour_handshake_only)
+        assertEquals(true,restored.build(BuildContext()).json["detour_handshake_only"])
+        restored.http_version=2
+        assertTrue(restored.build(BuildContext()).error.contains("HTTP/3"))
+    }
+
+    @Test fun ownServerLinkKeepsTheHttpVersionOrIsNotOffered() {
+        fun own(alpn:String)="masque://vpn.example.com:8443?type=masque&security=tls&alpn=$alpn&headers=%7B%22Authorization%22%3A%22Basic%20dXNlcjpwYXNz%22%7D#Office"
+        fun read(link:String)=OutboundFactory.parseLink(link) as MasqueClient
+        for((alpn,version) in listOf("h3" to 0,"h2" to 2,"http%2F1.1" to 1,"h2%2Chttp%2F1.1" to 2,"h3%2Ch2" to 0)) {
+            val profile=read(own(alpn))
+            assertEquals(alpn,version,profile.version)
+            assertEquals(alpn,version!=0,profile.disable_version_fallback)
+            assertFalse(profile.exportToLink().contains("http_version"))
+        }
+        val profile=read(own("h3"))
+        profile.version=3;profile.disable_version_fallback=true
+        val restored=read(profile.exportToLink())
+        assertEquals(3,restored.version)
+        assertTrue(restored.disable_version_fallback)
+        assertNull(OutboundFactory.parseLink(own("h3").replace("#","&http_version=9#")))
+        profile.mtu=1400
+        assertEquals("",profile.exportToLink())
+        profile.mtu=0;profile.username=""
+        assertEquals("",profile.exportToLink())
     }
 
     @Test fun invalidEndpointsAddressesAndParametersAreRejected() {

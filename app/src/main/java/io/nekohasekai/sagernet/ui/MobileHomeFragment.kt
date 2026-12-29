@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -22,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.ui.MobileAlertDialogBuilder as MobileAlertDialogBuilder
 import app.rawline.mobile.bg.test.TestSpec
 import app.rawline.mobile.ui.profiles.ProfileTests
+import app.rawline.mobile.ui.test.CompoundTestDialog
 import app.rawline.mobile.ui.test.ServiceCheckDialog
 import app.rawline.mobile.ui.test.TestSessionClient
 import androidx.room.InvalidationTracker
@@ -49,6 +52,9 @@ import kotlinx.coroutines.withContext
 
 /** Marks the state cell standing in a removed mode switch's place. */
 private const val SWITCH_CELL = "switchCell"
+/** Servers drawn before a subscription is shown (more than a screen of them), and how many follow in each frame. */
+private const val FIRST_ROWS = 16
+private const val ROWS_PER_FRAME = 4
 
 /** Mobile dashboard backed by the existing Room repositories and subscription queue. */
 class MobileHomeFragment : ToolbarFragment() {
@@ -87,6 +93,7 @@ class MobileHomeFragment : ToolbarFragment() {
     private fun homeSwitchesOn()=DataStore.configurationStore.getString("qmobileHomeControl")=="switches"
     /** A switch starts or stops its own mode; turning on the other one moves the running connection over. */
     private fun pickMode(mode: String) {
+        val target=app.rawline.mobile.ui.settings.ServiceModes.ofSwitch(mode)
         val state=DataStore.serviceState
         if(powerCovered() || state==app.rawline.mobile.bg.BaseService.State.Stopping) return
         if(mode!=Key.MODE_VPN) {
@@ -98,11 +105,11 @@ class MobileHomeFragment : ToolbarFragment() {
             }
         }
         if(state.canStop) {
-            host().modeSwitch.request(DataStore.serviceMode, mode)
+            host().modeSwitch.request(DataStore.serviceMode, target)
             SagerNet.stopService()
         } else {
             host().modeSwitch.cancel()
-            DataStore.serviceMode=mode
+            app.rawline.mobile.ui.settings.ServiceModes.store(requireContext(),target)
             host().toggleService()
         }
     }
@@ -306,6 +313,7 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private fun selectGroup(id: Long) {
         if(reordering || id==renderedGroupId) return
+        chosenGroup=id
         groupScrollPositions[renderedGroupId]=serverScrollView?.scrollY ?: 0
         viewLifecycleOwner.lifecycleScope.launch {
             withContext(Dispatchers.IO) { GroupRepo.setCurrent(id) }
@@ -388,7 +396,8 @@ class MobileHomeFragment : ToolbarFragment() {
     /** Every tile, or only the corner ones. */
     private fun extendedTiles()=MobileHomeLayout.extendedTiles
     private data class ProfileContent(val id: Long, val type: String, val name: String?, val json: String)
-    private data class GroupContent(val group: ProxyGroup, val profiles: List<ProfileContent>, val collapsed: Boolean, val page: Int, val colors: List<Int>, val route: String = "")
+    /** [ids] is the whole subscription in list order, [profiles] only the page on the screen. */
+    private data class GroupContent(val group: ProxyGroup, val ids: List<Long>, val profiles: List<ProfileContent>, val collapsed: Boolean, val page: Int, val colors: List<Int>, val route: String = "", val warp: Set<Long> = emptySet(), val warpRoute: Boolean = false)
     private val groupViews = mutableMapOf<Long, Pair<GroupContent, View>>()
     private val profilePages = mutableMapOf<Long, Int>()
     private val refreshButtons = mutableMapOf<Long, ImageButton>()
@@ -591,13 +600,33 @@ class MobileHomeFragment : ToolbarFragment() {
             }
         }
     }
-    /** What decides the routing of the subscription in use, and where to change it, above the profiles. */
+    /** The provider's routing for the subscription in use again. */
+    private fun useProviderRouting(name: String) {
+        val gid=GroupRepo.currentId()
+        viewLifecycleOwner.lifecycleScope.launch {
+            app.rawline.mobile.ui.route.RouteQuickSwitch.useProvider(gid)
+            refresh()
+            snackbar(getString(R.string.qmobile_route_label_provider,name)).show()
+        }
+    }
+    /** A client profile for the subscription in use, whose provider's routing goes off when it was deciding. */
+    private fun useClientRoute(id: Long, name: String, locked: Boolean) {
+        val gid=GroupRepo.currentId()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val switch=app.rawline.mobile.ui.route.RouteQuickSwitch
+            val kept=if(locked) switch.leaveProvider(gid,id) else switch.switchTo(id)
+            refresh()
+            snackbar(switch.switchedMessage(this@MobileHomeFragment,name,kept)).show()
+        }
+    }
+    /** What decides the routing of the subscription in use above the profiles; the provider's own is chosen here too. */
     private fun routeSourceNotice(source: app.rawline.mobile.route.RouteSource.Info, close: () -> Unit)=LinearLayout(requireContext()).apply {
         // The card pads itself, as the rows under it do: text() padding on top set its text deeper than theirs.
         orientation=LinearLayout.VERTICAL;minimumHeight=dp(52);gravity=Gravity.CENTER_VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(12));background=tile(source.providerLocked)
-        addView(text(routeText(source),15f).apply { setTypeface(typeface,Typeface.BOLD);setPadding(0,0,0,0) })
-        addView(text(getString(if(source.providerLocked) R.string.qmobile_route_locked else R.string.qmobile_route_group_hint),12f,muted).apply { setPadding(0,dp(4),0,0) })
-        if(source.providerLocked) { isFocusable=true;setOnClickListener { close();openProviderRouting() };MobileFeedback.apply(this) }
+        val offered=source.provider.takeUnless { source.providerLocked }
+        addView(text(offered?.let { getString(R.string.qmobile_route_label_provider,it) } ?: routeText(source),15f).apply { setTypeface(typeface,Typeface.BOLD);setPadding(0,0,0,0) })
+        addView(text(getString(when { source.providerLocked -> R.string.qmobile_route_locked;offered!=null -> R.string.qmobile_route_offered;else -> R.string.qmobile_route_group_hint }),12f,muted).apply { setPadding(0,dp(4),0,0) })
+        if(source.provider!=null) { isFocusable=true;setOnClickListener { close();if(offered!=null) useProviderRouting(offered) else openProviderRouting() };MobileFeedback.apply(this) }
     }
     /** The routing profiles as the subscriptions' sheet shows them: switch, add, manage; hold one to move it, in the same order as the routing settings. */
     private fun routePicker() {
@@ -627,7 +656,7 @@ class MobileHomeFragment : ToolbarFragment() {
             body.addView(handle,LinearLayout.LayoutParams(dp(36),dp(4)).apply { gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(14) })
             val list=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL }
             val scroller=androidx.core.widget.NestedScrollView(MobilePalette.scrollContext(requireContext())).apply { addView(list) }
-            if(source!=null && source.kind!=app.rawline.mobile.route.RouteSource.Kind.CLIENT) body.addView(routeSourceNotice(source) { sheet.dismiss() },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
+            if(source!=null && (source.kind!=app.rawline.mobile.route.RouteSource.Kind.CLIENT || source.provider!=null)) body.addView(routeSourceNotice(source) { sheet.dismiss() },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
             val drag=MobileReorder(list,scroller,{},{ ids ->
                 viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     // Profiles the sheet does not show keep their places.
@@ -643,17 +672,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     background=tile(!locked && route.id==DataStore.currentRouteId);isFocusable=true
                     contentDescription=route.name+if(!locked && route.id==DataStore.currentRouteId) ", "+getString(R.string.route_profile_current) else ""
                     addView(text(route.name,15f).apply { setTypeface(typeface,Typeface.BOLD);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,0,0,0) })
-                    if(locked) alpha=.45f
-                    setOnClickListener {
-                        // A toast cuts a long text at two lines: the short one says it, the card above says where to change it.
-                        if(locked) { Toast.makeText(requireContext(),R.string.qmobile_route_locked_short,Toast.LENGTH_SHORT).show();return@setOnClickListener }
-                        sheet.dismiss()
-                        viewLifecycleOwner.lifecycleScope.launch {
-                            val kept=app.rawline.mobile.ui.route.RouteQuickSwitch.switchTo(route.id)
-                            refresh()
-                            snackbar(app.rawline.mobile.ui.route.RouteQuickSwitch.switchedMessage(this@MobileHomeFragment,route.name,kept)).show()
-                        }
-                    }
+                    setOnClickListener { sheet.dismiss();useClientRoute(route.id,route.name,locked) }
                     MobileFeedback.apply(this)
                 }
                 drag.bind(row,row,route.id)
@@ -818,6 +837,8 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private val profileRows=mutableMapOf<Long,View>()
     private var renderedStructure: List<GroupContent>? = null
+    /** Set when another subscription is chosen: the rows still being added to this one are no longer needed. */
+    private var chosenGroup: Long? = null
     private var pinnedProfileIds=emptySet<Long>()
     private fun ViewGroup.childrenList(): List<View> = (0 until childCount).map { getChildAt(it) }
     fun refresh() {
@@ -826,6 +847,7 @@ class MobileHomeFragment : ToolbarFragment() {
             (reordering && (previewGroup==null || previewGroup==renderedGroupId))) return
         if(load?.isActive==true) { refreshPending=true;return }
         refreshPending=false
+        chosenGroup=null
         readPalette()
         val colors=listOf(surface,blue,foregroundColor,muted,toolbarColor,backgroundColor)
         val pageSnapshot=profilePages.toMap()
@@ -840,28 +862,32 @@ class MobileHomeFragment : ToolbarFragment() {
             try {
             val selected=withContext(Dispatchers.IO) { DataStore.selectedProxy }
             val focusedGroup=withContext(Dispatchers.IO) { previewGroup ?: GroupRepo.currentId() }
-            val (groups,structure,windows)=withContext(Dispatchers.IO) {
+            val (groups,structure,pageOfFocused)=withContext(Dispatchers.IO) {
                 val pinned=pinnedGroups()
                 val pinnedServers=pinnedProfiles().also { pinnedProfileIds=it }
                 val groups=GroupRepo.all().sortedBy { if(it.id in pinned) 0 else 1 }.map {
                     // Pinned servers lead their group; the rest keep the group's order.
-                    it to if(it.id==focusedGroup) SagerDatabase.proxyDao.getByGroup(it.id).sortedBy { profile -> if(profile.id in pinnedServers) 0 else 1 } else emptyList()
-                }.filterNot { (group,profiles) ->
-                    false
+                    it to if(it.id==focusedGroup) SagerDatabase.proxyDao.getIdsByGroup(it.id).sortedBy { id -> if(id in pinnedServers) 0 else 1 } else emptyList()
                 }
-                val windows=groups.associate { (group,profiles) -> group.id to MobileProfilePaging.window(profiles.map { it.id },pageSnapshot[group.id],selected) }
-                val keys=groups.map { (group,profiles) -> GroupContent(group.copy(subOptions=group.subOptions.copy()),profiles.map { ProfileContent(it.id,it.type,it.name,it.outboundJson) },false,windows.getValue(group.id).page,colors,
-                    // Only the cards on the screen carry the line: grouped, that is the focused subscription alone.
-                    if(group.id==focusedGroup) routeLabel(group,profiles.firstOrNull { it.id==selected } ?: profiles.firstOrNull()) else "") }
-                // Parse only displayed profiles off the UI thread. A collapsed subscription creates no rows.
-                if(previousStructure != keys) groups.forEach { (group,profiles) ->
-                    if(group.id==focusedGroup) {
-                        val window=windows.getValue(group.id)
-                        profiles.subList(window.start,window.end).forEach { it.displayName();it.displaySubtitle() }
-                    }
+                val focusedIds=groups.firstOrNull { it.first.id==focusedGroup }?.second.orEmpty()
+                val window=MobileProfilePaging.window(focusedIds,pageSnapshot[focusedGroup],selected)
+                // Only the page is read whole, however many servers the subscription has.
+                val pageIds=focusedIds.subList(window.start,window.end)
+                val pageRows=SagerDatabase.proxyDao.getEntitiesSafe(pageIds).associateBy { it.id }
+                val shown=pageIds.mapNotNull { pageRows[it] }
+                val keys=groups.map { (group,ids) ->
+                    val focused=group.id==focusedGroup
+                    GroupContent(group.copy(subOptions=group.subOptions.copy()),ids,if(focused) shown.map { ProfileContent(it.id,it.type,it.name,it.outboundJson) } else emptyList(),false,if(focused) window.page else 0,colors,
+                        // Only the cards on the screen carry the line: grouped, that is the focused subscription alone.
+                        if(focused) routeLabel(group,pageRows[selected] ?: (if(selected in ids) selected else ids.firstOrNull())?.let { SagerDatabase.proxyDao.getByIdSafe(it) }) else "",
+                        if(focused) shown.filter { app.rawline.mobile.ui.warp.WarpMark.shown(it,group) }.mapTo(HashSet()) { it.id } else emptySet(),
+                        focused && app.rawline.mobile.ui.warp.WarpProfiles.connectionUsesWarp(group))
                 }
-                Triple(groups,keys,windows)
+                // Parse the first rows off the UI thread; the others are parsed as they are added.
+                if(previousStructure != keys) shown.take(FIRST_ROWS).forEach { it.displayName();it.displaySubtitle() }
+                Triple(groups,keys,window to shown)
             }
+            val (window,shownProfiles)=pageOfFocused
             if((reordering && previewGroup==null) || (previewGroup!=null && previewGroup!=groupDragPreview.previewGroupId)) return@launch
             val column = content ?: return@launch
             groups.forEach { (group, _) -> knownGroups.add(group.id) }
@@ -874,9 +900,7 @@ class MobileHomeFragment : ToolbarFragment() {
             // A moved tile bar rebuilds the screen even when the server list is the same.
             val unchanged=withContext(Dispatchers.Default) { previousStructure == structure } && renderedGroupId==focusedGroup && chromeKey?.endsWith(":$tilesKey")!=false
             if (unchanged) {
-                groups.forEach { (_, profiles) -> profiles.forEach { profile ->
-                    nextLatencyViews[profile.id]?.tag = profile.latency
-                } }
+                shownProfiles.forEach { nextLatencyViews[it.id]?.tag = it.latency }
                 updateLatencies()
                 updateState()
                 completed=true
@@ -996,14 +1020,6 @@ class MobileHomeFragment : ToolbarFragment() {
                         // The switch only shows the state of the service, so a declined VPN request leaves it off.
                         val switch=androidx.appcompat.widget.SwitchCompat(requireContext()).apply {
                             isClickable=false;isFocusable=false
-                            // The style's own drawables, set here: taken from the theme while the screen is rebuilt for
-                            // a new look, the switch could show the stock one until its state next changed.
-                            setThumbResource(R.drawable.mobile_switch_thumb_drop)
-                            setTrackResource(R.drawable.mobile_switch_track_new)
-                            thumbTintList=androidx.core.content.ContextCompat.getColorStateList(requireContext(),
-                                R.color.mobile_switch_thumb_alpha)
-                            thumbTintMode=android.graphics.PorterDuff.Mode.MULTIPLY
-                            trackTintList=null
                             jumpDrawablesToCurrentState()
                         }
                         pair.addView(LinearLayout(requireContext()).apply {
@@ -1246,7 +1262,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     body.addView(View(requireContext()), LinearLayout.LayoutParams(-1,0,1f))
                     val identity=LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL }
                     identity.addView(text("HWID: $hwid",14f,muted).apply { setPadding(dp(4),dp(4),dp(4),dp(4));maxLines=1;maxWidth=(resources.displayMetrics.widthPixels-dp(96)).coerceAtLeast(dp(120));ellipsize=android.text.TextUtils.TruncateAt.MIDDLE;contentDescription="HWID: $hwid" },LinearLayout.LayoutParams(-2,-2))
-                    identity.addView(iconAction(R.drawable.ic_mobile_copy_outline,"Скопировать HWID") { SagerNet.trySetPrimaryClip(hwid) }.apply {
+                    identity.addView(iconAction(R.drawable.ic_mobile_copy_outline,ru("Скопировать HWID")) { SagerNet.trySetPrimaryClip(hwid) }.apply {
                         imageTintList=android.content.res.ColorStateList.valueOf(blue)
                         setPadding(dp(13),dp(13),dp(13),dp(13))
                     },LinearLayout.LayoutParams(dp(40),dp(40)))
@@ -1317,7 +1333,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 { first,second -> (first in pinnedGroups())==(second in pinnedGroups()) },
                 {},{}).also { groupReorder=it }
             val desired=mutableListOf<View>()
-            val liveIds=groups.filter { it.first.id==focusedGroup }.flatMap { it.second }.map { it.id }.toSet()
+            val liveIds=groups.filter { it.first.id==focusedGroup }.flatMap { it.second }.toSet()
             nextLatencyViews.keys.retainAll(liveIds); nextProfileRows.keys.retainAll(liveIds)
             val liveGroups=groups.map { it.first.id }.toSet()
             nextGroupViews.keys.retainAll(liveGroups); nextRefreshButtons.keys.retainAll(liveGroups)
@@ -1328,13 +1344,13 @@ class MobileHomeFragment : ToolbarFragment() {
             nextProfileReorders.keys.retainAll(setOf(focusedGroup))
 
             var firstGroup = true
+            var rest: (suspend () -> Boolean)? = null
             for ((groupIndex, pair) in groups.withIndex()) {
-                val (group,profiles)=pair
+                val (group,ids)=pair
                 if(group.id!=focusedGroup) continue
                 val signature=structure[groupIndex]
-                val window=windows.getValue(group.id)
                 if(profilePages[group.id]==pageSnapshot[group.id]) profilePages[group.id]=window.page
-                val visibleProfiles=if(signature.collapsed) emptyList() else profiles.subList(window.start,window.end)
+                val visibleProfiles=if(signature.collapsed) emptyList() else shownProfiles
                 val retainedEntry=nextGroupViews[group.id]
                 val retained=if(withContext(Dispatchers.Default) { retainedEntry?.first==signature }) retainedEntry?.second else null
                 if(retained != null) {
@@ -1347,21 +1363,22 @@ class MobileHomeFragment : ToolbarFragment() {
                         }
                     }
                     desired.add(retained); firstGroup=false
-                    profiles.forEach { nextLatencyViews[it.id]?.tag=it.latency }
+                    visibleProfiles.forEach { nextLatencyViews[it.id]?.tag=it.latency }
                     continue
                 }
                 // A collapsed group or another page must release its old row references as well as its views.
-                profiles.forEach { nextLatencyViews.remove(it.id);nextProfileRows.remove(it.id) }
+                nextLatencyViews.clear();nextProfileRows.clear()
+                var built=0
                 val box = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
                 // The full list keeps each group's header with its rows; one subscription at a time pins it.
                 val head = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
                 val rows =LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL }
                 val profileDrag=MobileReorder(rows,serverScroll,{ reorderActive(it) },{
-                    saveReorder(group.id,MobileProfilePaging.reorder(profiles.map { p -> p.id },visibleProfiles.map { p -> p.id },it))
+                    saveReorder(group.id,MobileProfilePaging.reorder(ids,visibleProfiles.take(built).map { p -> p.id },it))
                 })
                 profileDrag.movable=!group.isManaged
                 val receiveProfile: (Long,Long?) -> Unit = { id,before ->
-                    moveProfile(id,group.id,before ?: profiles.getOrNull(window.end)?.id)
+                    moveProfile(id,group.id,before ?: ids.getOrNull(window.end))
                 }
                 if(!group.isManaged) {
                     profileDrag.acceptFrom(box,positioned=true,receive=receiveProfile)
@@ -1407,7 +1424,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 title.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
                 if (MobileHomeLayout.chipHidden) title.addView(subscriptionAction(R.drawable.ic_mobile_add,getString(R.string.qmobile_add)) { addMenu(title) },LinearLayout.LayoutParams(dp(40),dp(48)))
                 if (group.isSubscription) title.addView(subscriptionAction(R.drawable.ic_mobile_refresh,getString(R.string.qmobile_refresh)) { SubscriptionClient.refreshGroup(group.id,false) }.apply { isEnabled=!SubscriptionClient.states.value.containsKey(group.id); alpha=1f;nextRefreshButtons[group.id]=this },LinearLayout.LayoutParams(dp(40),dp(48)))
-                title.addView(subscriptionAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests)) { testMenu(profiles.map { it.id }.toLongArray(),group.displayName(),group.id,true) },LinearLayout.LayoutParams(dp(40),dp(48)))
+                title.addView(subscriptionAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests)) { testMenu(ids.toLongArray(),group.displayName(),group.id,true) },LinearLayout.LayoutParams(dp(40),dp(48)))
                 lateinit var more: ImageButton
                 more=subscriptionAction(R.drawable.ic_mobile_more,getString(R.string.qmobile_more)) { groupMenu(group,more) }
                 title.addView(more,LinearLayout.LayoutParams(dp(40),dp(48)))
@@ -1418,7 +1435,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     // Wraps rather than cutting the Xray part of the label off.
                     maxLines=3
                     setPaddingRelative(0,dp(4),dp(10),dp(4));compoundDrawablePadding=dp(6);gravity=Gravity.CENTER_VERTICAL
-                    val icon=androidx.core.content.ContextCompat.getDrawable(requireContext(),R.drawable.ic_mobile_route)?.mutate()?.apply { setTint(muted);setBounds(0,0,dp(14),dp(14)) }
+                    val icon=androidx.core.content.ContextCompat.getDrawable(requireContext(),if(signature.warpRoute) R.drawable.ic_warp_cloud else R.drawable.ic_mobile_route)?.mutate()?.apply { if(!signature.warpRoute) setTint(muted);setBounds(0,0,dp(14),dp(14)) }
                     setCompoundDrawablesRelative(icon,null,null,null)
                     contentDescription=signature.route
                     isFocusable=true;setOnClickListener { routePicker() };MobileFeedback.apply(this,radius=12f)
@@ -1466,9 +1483,7 @@ class MobileHomeFragment : ToolbarFragment() {
                         }
                     })
                 }
-                for ((profileIndex,profile) in visibleProfiles.withIndex()) {
-                    // Give input and animation callbacks a turn even when a page contains complex rows.
-                    if(previousStructure!=null && profileIndex>0 && profileIndex%12==0) kotlinx.coroutines.delay(1)
+                fun addRow(profile: ProxyEntity,selected: Long) {
                     val row = LinearLayout(requireContext()).apply {
                         gravity = Gravity.CENTER_VERTICAL; background = tile(profile.id == selected)
                         minimumHeight = dp(48)
@@ -1507,7 +1522,8 @@ class MobileHomeFragment : ToolbarFragment() {
                     })
                     row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
                     val pinnedServer=profile.id in pinnedProfileIds
-                    if(pinnedServer) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_pin); imageTintList=android.content.res.ColorStateList.valueOf(muted); contentDescription=getString(R.string.qmobile_pinned) },LinearLayout.LayoutParams(dp(16),dp(16)))
+                    if(pinnedServer) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_mobile_pin_small); imageTintList=android.content.res.ColorStateList.valueOf(muted); contentDescription=getString(R.string.qmobile_pinned) },LinearLayout.LayoutParams(dp(16),dp(16)))
+                    if(profile.id in signature.warp) row.addView(ImageView(requireContext()).apply { setImageResource(R.drawable.ic_warp_cloud); contentDescription=ru("Трафик идёт через Cloudflare WARP") },LinearLayout.LayoutParams(dp(18),dp(18)).apply { marginStart=dp(6) })
                     val latency=FrameLayout(requireContext()).apply { tag=profile.latency }
                     nextLatencyViews[profile.id]=latency
                     row.addView(latency,LinearLayout.LayoutParams(dp(62),dp(32)))
@@ -1520,19 +1536,19 @@ class MobileHomeFragment : ToolbarFragment() {
                             openSwipe?.closeActions(); startActivity(AutoSelectorStatusActivity.intent(requireContext(),profile.id))
                         } else null,
                         iconAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests),Color.rgb(36,171,85)) { openSwipe?.closeActions(); testMenu(longArrayOf(profile.id),profile.displayName(),group.id) },
-                        iconAction(R.drawable.ic_service_check, getString(R.string.service_check), Color.rgb(78,110,171)) {
+                        iconAction(R.drawable.ic_mobile_globe, getString(R.string.service_check), Color.rgb(78,110,171)) {
                             openSwipe?.closeActions()
                             profileServiceCheck(profile)
                         },
                         if(SubscriptionAccessPolicy.canCopyOrShareServer(group)) iconAction(R.drawable.ic_mobile_share,getString(R.string.qmobile_share),Color.rgb(60,132,190)) { shareProfile(profile, group) } else null,
-                        iconAction(R.drawable.ic_mobile_pin,getString(if(pinnedServer) R.string.qmobile_unpin else R.string.qmobile_pin),Color.rgb(201,140,40)) { openSwipe?.closeActions(); togglePinnedProfile(profile.id) },
+                        iconAction(if(pinnedServer) R.drawable.ic_mobile_pin_off else R.drawable.ic_mobile_pin,getString(if(pinnedServer) R.string.qmobile_unpin else R.string.qmobile_pin),Color.rgb(201,140,40)) { openSwipe?.closeActions(); togglePinnedProfile(profile.id) },
                         iconAction(R.drawable.ic_mobile_delete,getString(R.string.qmobile_delete),Color.rgb(220,66,61)) {
                             viewLifecycleOwner.lifecycleScope.launch {
                                 val result=withContext(Dispatchers.IO) { ProfileManager.batchDeleteProfiles(listOf(profile.id),stopRunning=true) }
                                 if(!result.ok) Toast.makeText(requireContext(),R.string.qmobile_delete_failed,Toast.LENGTH_LONG).show()
                                 else if(profile.type=="qwdtt" && profile.id !in result.kept) app.rawline.mobile.ktx.runOnDefaultDispatcher {
                                     if(app.rawline.mobile.deploy.QwdttProfileApi.releaseDeleted(listOf(profile))>0) withContext(Dispatchers.Main) {
-                                        Toast.makeText(app.rawline.mobile.ktx.app,"Устройство отвязано от сервера",Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(app.rawline.mobile.ktx.app,ru("Устройство отвязано от сервера"),Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -1543,9 +1559,33 @@ class MobileHomeFragment : ToolbarFragment() {
                     }
                     profileDrag.bind(row,swipe,profile.id)
                     if(activeProfileDrag?.draggedId==profile.id) swipe.visibility=View.INVISIBLE
-                    rows.addView(swipe, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(8),0,dp(8),dp(3)) })
+                    rows.addView(swipe,built, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(8),0,dp(8),dp(3)) })
+                    built++
                 }
-                if(!signature.collapsed && profiles.size>MobileProfilePaging.PAGE_SIZE) {
+                // As many as reach the place the list returns to; the others follow once these are on the screen.
+                val place=if(previousGroup==group.id) maxOf(previousPosition ?: 0,groupScrollPositions[group.id] ?: 0) else groupScrollPositions[group.id] ?: 0
+                val first=if(pendingMovedProfile!=null) visibleProfiles.size else minOf(visibleProfiles.size,FIRST_ROWS+place/dp(48))
+                for(index in 0 until first) {
+                    // Give input and animation callbacks a turn even when a page contains complex rows.
+                    if(previousStructure!=null && index>0 && index%12==0) kotlinx.coroutines.delay(1)
+                    addRow(visibleProfiles[index],selected)
+                }
+                if(first<visibleProfiles.size) rest={
+                    while(built<visibleProfiles.size && (chosenGroup==null || chosenGroup==group.id)) {
+                        val next=visibleProfiles.subList(built,minOf(built+ROWS_PER_FRAME,visibleProfiles.size))
+                        withContext(Dispatchers.Default) { next.forEach { it.displayName();it.displayProtocol() } }
+                        // One small batch a frame, so scrolling and animations stay smooth meanwhile.
+                        kotlinx.coroutines.android.awaitFrame()
+                        next.forEach { profile ->
+                            addRow(profile,renderedSelectedProxy)
+                            nextLatencyViews[profile.id]?.let { latencyViews[profile.id]=it }
+                            nextProfileRows[profile.id]?.let { profileRows[profile.id]=it }
+                        }
+                        updateLatencies()
+                    }
+                    built==visibleProfiles.size
+                }
+                if(!signature.collapsed && ids.size>MobileProfilePaging.PAGE_SIZE) {
                     val paging=LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL }
                     fun pageButton(label:Int,target:Int,enabled:Boolean)=action(getString(label)) {
                         profilePages[group.id]=target;refresh()
@@ -1556,7 +1596,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     rows.addView(paging)
                 }
                 rows.visibility=if(signature.collapsed) View.GONE else View.VISIBLE
-                if(hasServers && profiles.isEmpty()) rows.addView(text(getString(if(groups.any { it.first.isSubscription }) R.string.qmobile_group_empty else R.string.qmobile_empty),14f,muted).apply { gravity=Gravity.CENTER })
+                if(hasServers && ids.isEmpty()) rows.addView(text(getString(if(groups.any { it.first.isSubscription }) R.string.qmobile_group_empty else R.string.qmobile_empty),14f,muted).apply { gravity=Gravity.CENTER })
                 box.addView(rows)
 
                 box.layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=if(firstGroup) 0 else dp(16) }
@@ -1627,6 +1667,13 @@ class MobileHomeFragment : ToolbarFragment() {
                 power?.takeIf { it.isClickable }?.post { power?.requestFocus() }
             }
             completed=true
+            rest?.let { build ->
+                var whole=false
+                try { whole=build() } finally {
+                    // Left half-way: the next refresh builds this list anew.
+                    if(!whole) { groupViews.remove(focusedGroup);renderedStructure=null }
+                }
+            }
             } finally {
                 if(!completed) { renderedStructure=null;if(!reordering) chromeKey=null }
                 if(refreshPending) {
@@ -1673,7 +1720,8 @@ class MobileHomeFragment : ToolbarFragment() {
         val stopping = state == app.rawline.mobile.bg.BaseService.State.Stopping
         modeSwitches.forEach { (mode,switch) ->
             // Stopping still owns the old interface. Only Stopped confirms teardown.
-            switch.isChecked = (state.canStop || stopping) && DataStore.serviceMode == mode
+            switch.isChecked = (state.canStop || stopping) &&
+                DataStore.serviceMode == app.rawline.mobile.ui.settings.ServiceModes.ofSwitch(mode)
             switch.isEnabled = !stopping
         }
         val test=TestSessionClient.state.value
@@ -1885,7 +1933,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     return@launch
                 }
                 copy(withContext(Dispatchers.IO) {
-                    ProfileManager.members(group.id).map { if(deep) it.exportJsonLink() else it.exportLink() }.filter { it.isNotEmpty() }.joinToString("\n")
+                    ProfileManager.members(group.id).map { if(deep) it.exportJsonLink() else it.exportLink().ifEmpty { it.exportJsonLink() } }.filter { it.isNotEmpty() }.joinToString("\n")
                 })
             }
         }
@@ -1955,6 +2003,14 @@ class MobileHomeFragment : ToolbarFragment() {
                 ProfileTests.confirmService(requireContext(), ids.size) { startServiceCheck(ids, group.id) }
             }
         }
+        entry(getString(R.string.compound_test), R.drawable.ic_baseline_layers_24) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val ids = withContext(Dispatchers.IO) { ProfileManager.memberIds(group.id) }
+                CompoundTestDialog.start(requireContext(), ids, group.id) {
+                    Toast.makeText(context ?: return@start, R.string.profiles_test_busy, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         entry(getString(R.string.qmobile_search),R.drawable.ic_baseline_manage_search_24) { searchGroup(group) }
         if(group.isSubscription && SubscriptionAccessPolicy.canEditServerConfig(group)) entry(getString(R.string.profiles_resolve_domains),R.drawable.ic_action_dns) {
             requireContext().confirmAction(getString(R.string.confirm_resolve_domains),getString(R.string.confirm_resolve_domains_message,group.displayName()),R.string.confirm_resolve) {
@@ -1983,7 +2039,7 @@ class MobileHomeFragment : ToolbarFragment() {
             }
         }
         val pinned=group.id in pinnedGroups()
-        entry(getString(if(pinned) R.string.qmobile_unpin else R.string.qmobile_pin),R.drawable.ic_mobile_pin) { val ids=pinnedGroups().toMutableSet();if(pinned) ids.remove(group.id) else ids.add(group.id);DataStore.mobilePinnedGroups=ids.joinToString(",");refresh() }
+        entry(getString(if(pinned) R.string.qmobile_unpin else R.string.qmobile_pin),if(pinned) R.drawable.ic_mobile_pin_off else R.drawable.ic_mobile_pin) { val ids=pinnedGroups().toMutableSet();if(pinned) ids.remove(group.id) else ids.add(group.id);DataStore.mobilePinnedGroups=ids.joinToString(",");refresh() }
         entry(getString(R.string.qmobile_delete),R.drawable.ic_mobile_delete) {
             viewLifecycleOwner.lifecycleScope.launch {
                 val previous=groupAfterRemoval(renderedGroupOrder,group.id)
@@ -2019,7 +2075,9 @@ class MobileHomeFragment : ToolbarFragment() {
         var profiles=emptyList<ProxyEntity>()
         val searchAddress = SubscriptionAccessPolicy.canSearchServerAddress(group)
         val showAddress = SubscriptionAccessPolicy.canShowServerAddress(group)
+        var filling: kotlinx.coroutines.Job?=null
         fun show() {
+            filling?.cancel()
             val query=field.text.toString().trim()
             val found=if(query.isEmpty()) profiles else profiles.filter {
                 it.displayName().contains(query,true) ||
@@ -2029,7 +2087,7 @@ class MobileHomeFragment : ToolbarFragment() {
             results.removeAllViews()
             if(found.isEmpty()) { results.addView(text(getString(R.string.qmobile_search_nothing),15f,muted).apply { setPadding(dp(4),dp(16),dp(4),dp(8)) }); return }
             // A few hundred rows keep the sheet quick; the query narrows the rest.
-            for(profile in found.take(SEARCH_LIMIT)) {
+            fun addResult(profile: ProxyEntity) {
                 val row=LinearLayout(requireContext()).apply {
                     orientation=LinearLayout.VERTICAL; background=tile(profile.id==DataStore.selectedProxy); isFocusable=true
                     setPadding(dp(16),dp(10),dp(16),dp(10)); minimumHeight=dp(56); gravity=Gravity.CENTER_VERTICAL; contentDescription=profile.displayName()
@@ -2049,7 +2107,17 @@ class MobileHomeFragment : ToolbarFragment() {
                 }
                 results.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
             }
-            if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) })
+            val shown=found.take(SEARCH_LIMIT)
+            shown.take(FIRST_ROWS).forEach { addResult(it) }
+            fun addMore() { if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) }) }
+            if(shown.size<=FIRST_ROWS) addMore()
+            else filling=viewLifecycleOwner.lifecycleScope.launch {
+                for(batch in shown.drop(FIRST_ROWS).chunked(ROWS_PER_FRAME)) {
+                    kotlinx.coroutines.android.awaitFrame()
+                    batch.forEach { addResult(it) }
+                }
+                addMore()
+            }
         }
         field.addTextChangedListener(object: android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -2064,7 +2132,7 @@ class MobileHomeFragment : ToolbarFragment() {
         dialog.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         dialog.show()
         viewLifecycleOwner.lifecycleScope.launch {
-            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id) }
+            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id).onEach { it.displayName() } }
             show()
             field.requestFocus()
         }
@@ -2117,29 +2185,21 @@ class MobileHomeFragment : ToolbarFragment() {
             if(!anchor.isAttachedToWindow) return@launch
             val popup=androidx.appcompat.widget.PopupMenu(requireContext(),anchor)
             val locked=source?.providerLocked==true
-            // The provider's routing replaces the client's for this subscription: it is shown chosen, the others greyed.
-            if(locked) {
-                popup.menu.add(0, android.view.Menu.NONE, android.view.Menu.NONE, routeChipText(source)).apply { isCheckable=true;isChecked=true }
-                    .setOnMenuItemClickListener { openProviderRouting();true }
+            // The provider's routing replaces the client's for this subscription: one tap switches to it and back.
+            source?.provider?.let { provider ->
+                popup.menu.add(0, android.view.Menu.NONE, android.view.Menu.NONE, if(locked) routeChipText(source) else provider).apply { isCheckable=true;isChecked=locked }
+                    .setOnMenuItemClickListener { if(locked) openProviderRouting() else useProviderRouting(provider);true }
             }
             routes.forEach { route ->
                 popup.menu.add(1, android.view.Menu.NONE, android.view.Menu.NONE, route.name).apply {
                     isCheckable=true;isChecked=!locked && route.id==DataStore.currentRouteId
-                    setOnMenuItemClickListener {
-                        // Still tappable while the provider decides, to say why nothing changes.
-                        if(locked) { Toast.makeText(requireContext(),R.string.qmobile_route_locked_short,Toast.LENGTH_SHORT).show();return@setOnMenuItemClickListener true }
-                        viewLifecycleOwner.lifecycleScope.launch {
-                            val kept=app.rawline.mobile.ui.route.RouteQuickSwitch.switchTo(route.id)
-                            refresh()
-                            snackbar(app.rawline.mobile.ui.route.RouteQuickSwitch.switchedMessage(this@MobileHomeFragment,route.name,kept)).show()
-                        };true
-                    }
+                    setOnMenuItemClickListener { useClientRoute(route.id,route.name,locked);true }
                 }
             }
             androidx.core.view.MenuCompat.setGroupDividerEnabled(popup.menu,true)
             popup.menu.add(2, android.view.Menu.NONE, android.view.Menu.NONE, R.string.warp_enable).apply {
                 isCheckable=true;isChecked=DataStore.enableWarp
-                setOnMenuItemClickListener { app.rawline.mobile.ui.route.RouteQuickSwitch.setWarpEnabled(this@MobileHomeFragment,!isChecked);true }
+                setOnMenuItemClickListener { app.rawline.mobile.ui.route.RouteQuickSwitch.setWarpEnabled(this@MobileHomeFragment,!isChecked) { if(view!=null) refresh() };true }
             }
             popup.menu.add(2, android.view.Menu.NONE, android.view.Menu.NONE, R.string.qmobile_enable_adblock).apply {
                 isCheckable=true;isChecked=DataStore.adblockEnable
@@ -2161,7 +2221,7 @@ class MobileHomeFragment : ToolbarFragment() {
     private fun modeMenu(anchor: View) {
         val activeManaged = pickerGroups.firstOrNull { it.id == renderedGroupId }?.let { SubscriptionAccessPolicy.isManaged(it) } == true
         val popup=androidx.appcompat.widget.PopupMenu(requireContext(),anchor)
-        listOf(Key.MODE_VPN to R.string.service_mode_vpn, Key.MODE_PROXY to R.string.service_mode_proxy).forEach { (mode,label) ->
+        app.rawline.mobile.ui.settings.ServiceModes.offered().forEach { (mode,label) ->
             popup.menu.add(label).apply {
                 isCheckable=true;isChecked=DataStore.serviceMode==mode
                 isEnabled=!activeManaged || mode==Key.MODE_VPN
@@ -2170,10 +2230,8 @@ class MobileHomeFragment : ToolbarFragment() {
                         Toast.makeText(requireContext(), R.string.managed_by_provider, Toast.LENGTH_SHORT).show()
                         return@setOnMenuItemClickListener true
                     }
-                    if (DataStore.serviceMode != mode) {
-                        if (DataStore.serviceState.started) SagerNet.stopService()
-                        DataStore.serviceMode=mode
-                    }
+                    val context=requireContext()
+                    viewLifecycleOwner.lifecycleScope.launch { app.rawline.mobile.ui.settings.ServiceModes.change(context,mode) }
                     true
                 }
             }
@@ -2284,6 +2342,7 @@ class MobileHomeFragment : ToolbarFragment() {
             "ssh" to R.string.action_ssh,
             "wireguard" to R.string.action_wireguard,
             "masque" to R.string.action_masque,
+            "masque-client" to R.string.action_masque_client,
             "openvpn" to R.string.action_openvpn,
             "openconnect" to R.string.action_openconnect,
             "direct" to R.string.action_direct,

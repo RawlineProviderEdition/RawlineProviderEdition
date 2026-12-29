@@ -12,7 +12,7 @@ import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.MultiSelectListPreference
+
 import androidx.preference.Preference
 import androidx.preference.SwitchPreference
 import app.rawline.mobile.BootReceiver
@@ -20,11 +20,13 @@ import app.rawline.mobile.BuildConfig
 import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
+import app.rawline.mobile.bg.BaseService
 import app.rawline.mobile.bg.ServiceNotification
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.SettingsRegistry
+import app.rawline.mobile.ktx.needReload
 import app.rawline.mobile.ktx.remove
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.ui.MainActivity
@@ -46,14 +48,19 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
     private lateinit var autoConnect: SwitchPreference
     private lateinit var alwaysOn: Preference
     private lateinit var battery: Preference
+    private lateinit var rootSettings: Preference
+    private lateinit var serviceMode: SimpleMenuPreference
+    private lateinit var killSwitch: SwitchPreference
     private val managedGate = ManagedPreferenceGate()
     private var managedLockJob: kotlinx.coroutines.Job? = null
 
     override fun bind() {
-        pref<Preference>(Key.SERVICE_MODE).setOnPreferenceChangeListener { _, _ ->
+        serviceMode = pref(Key.SERVICE_MODE)
+        rootSettings = pref(KEY_ROOT_SETTINGS)
+        serviceMode.setOnPreferenceChangeListener { _, newValue ->
             if (managedGate.isLocked) return@setOnPreferenceChangeListener false
-            if (DataStore.serviceState.started) SagerNet.stopService()
-            true
+            changeMode(newValue.toString())
+            false
         }
         // The boot receiver follows the switch at once, not only at the next service start.
         autoConnect = pref(SettingsRegistry.REMEMBER_ENABLE.key)
@@ -69,6 +76,20 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
             true
         }
         reloadOn(Key.METERED_NETWORK)
+        killSwitch = pref(SettingsRegistry.KILL_SWITCH.key)
+        killSwitch.setOnPreferenceChangeListener { _, newValue ->
+            if (newValue == false) {
+                SagerNet.killSwitchOff()
+                // Kept root rules outlive a killed service, which would have taken the broadcast.
+                val state = DataStore.serviceState
+                if (DataStore.rootMode && (state == BaseService.State.Stopped || state == BaseService.State.Idle)) {
+                    ServiceModes.cleanUpRoot()
+                }
+            }
+            // It keeps the direct IPs of enable_tun_routing in the tun.
+            if (DataStore.enableTunRouting) needReload()
+            true
+        }
         reloadOn("allowAppsBypassVpn")
 
         alwaysOn = pref(KEY_ALWAYS_ON_VPN)
@@ -97,8 +118,40 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         refreshStates()
     }
 
+    /**
+     * The menu is off while the mode changes. Turning it back on rebinds it, which also drops a refused pick from its
+     * spinner: picking the same entry again would not reach the listener otherwise.
+     */
+    private fun changeMode(mode: String) {
+        if (managedGate.isLocked && mode != Key.MODE_VPN) return
+        serviceMode.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                ServiceModes.change(requireContext(), mode) { serviceMode.value = it }
+            } finally {
+                serviceMode.isEnabled = !managedGate.isLocked
+                showRootSettings()
+            }
+        }
+    }
+
+    /**
+     * Nothing about root shows without root this app could get, but a root setting still in use keeps what turns it
+     * off: Root mode its menu entry, "Use in TUN mode" the Root screen, which TUN mode keeps for TUN + root.
+     */
+    private fun showRootSettings() {
+        val modes = ServiceModes.offered()
+        val root = modes.any { it.first == Key.MODE_ROOT }
+        rootSettings.isVisible = !managedGate.isLocked && (root || DataStore.rootVpnRedirect) && DataStore.captureMode
+        killSwitch.setSummary(if (root) R.string.kill_switch_summary_root else R.string.kill_switch_summary)
+        if (modes.size == serviceMode.entryValues?.size) return
+        serviceMode.entryValues = Array<CharSequence>(modes.size) { modes[it].first }
+        serviceMode.entries = Array<CharSequence>(modes.size) { getString(modes[it].second) }
+    }
+
     private fun refreshStates() {
         if (!::battery.isInitialized) return
+        showRootSettings()
         val context = requireContext()
         battery.setSummary(
             when (BatteryOptimizations.state(context)) {
@@ -128,6 +181,8 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
                 val label = getString(R.string.managed_by_provider)
                 managedGate.lockPreference(findPreference(Key.SERVICE_MODE), label)
                 managedGate.lockSwitch(findPreference(Key.ALLOW_BYPASS), false, label)
+                managedGate.lockPreference(findPreference(KEY_ROOT_SETTINGS), label)
+                rootSettings.isVisible = false
             } else {
                 managedGate.markUnmanaged()
                 managedGate.unlock(findPreference(Key.SERVICE_MODE), enabled = true)
@@ -136,6 +191,8 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
                     enabled = true,
                     restoredChecked = DataStore.allowBypass,
                 )
+                managedGate.unlock(findPreference(KEY_ROOT_SETTINGS), enabled = true)
+                showRootSettings()
             }
         }
     }
@@ -145,7 +202,8 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         const val KEY_BATTERY_OPTIMIZATION = "batteryOptimization"
         const val KEY_BACKGROUND_RESTRICTIONS = "backgroundRestrictions"
         const val KEY_UPDATES = "cag_updates"
-        val MANAGED_GENERAL_KEYS = listOf(Key.SERVICE_MODE, Key.ALLOW_BYPASS)
+        const val KEY_ROOT_SETTINGS = "rootSettings"
+        val MANAGED_GENERAL_KEYS = listOf(Key.SERVICE_MODE, Key.ALLOW_BYPASS, KEY_ROOT_SETTINGS)
     }
 }
 
@@ -173,6 +231,7 @@ class AppearanceSettingsFragment : SettingsScreenFragment(R.xml.settings_appeara
                 DataStore.uiStyle = when (selected) {
                     "pastel-dark", "pastel-light" -> "pastel"
                     "grey" -> "grey"
+                    "winter" -> "winter"
                     else -> "new"
                 }
                 DataStore.amoledTheme = false
@@ -251,6 +310,7 @@ class AppearanceSettingsFragment : SettingsScreenFragment(R.xml.settings_appeara
             app.rawline.mobile.ui.MobileStyle.pastel ->
                 if (app.rawline.mobile.ui.MobilePalette.light) "pastel-light" else "pastel-dark"
             app.rawline.mobile.ui.MobileStyle.grey -> "grey"
+            app.rawline.mobile.ui.MobileStyle.winter -> "winter"
             DataStore.nightTheme == 2 -> "light"
             else -> "oled"
         }

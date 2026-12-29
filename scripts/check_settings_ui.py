@@ -72,24 +72,24 @@ def assert_main():
 tap('Settings')
 find('Logs')
 capture('40-settings-logs-entry')
-tap('Деплой протоколов')
+tap('Protocol deploy')
 assert_main()
-find('Деплой qWDTT')
+find('Deploy qWDTT')
 capture('41-protocol-deployment-settings')
-for title, name in [('Деплой qWDTT', 'qwdtt'), ('Деплой CSQTT', 'csqtt'), ('Деплой olcRTC', 'olcrtc')]:
+for title, name in [('Deploy qWDTT', 'qwdtt'), ('Deploy CSQTT', 'csqtt'), ('Deploy olcRTC', 'olcrtc')]:
     tap(title)
     assert_main()
-    find('Добавить VPS для деплоя')
-    assert 'Новый сервер' not in state(), 'Unsaved VPS appeared by default'
+    find('Add a VPS for deploy')
+    assert 'New server' not in state(), 'Unsaved VPS appeared by default'
     capture('42-deploy-' + name)
-    tap('Добавить VPS для деплоя')
+    tap('Add a VPS for deploy')
     assert 'DeployActivity' in shell('dumpsys', 'activity', 'top'), 'VPS editor did not open'
-    find('Название сервера')
+    find('Server name')
     if name == 'olcrtc':
-        find('Ссылка на комнату Jitsi')
+        find('Jitsi room link')
     back()
     assert_main()
-    find('Добавить VPS для деплоя')
+    find('Add a VPS for deploy')
     back()
 back()
 

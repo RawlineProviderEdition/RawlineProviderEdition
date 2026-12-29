@@ -56,7 +56,7 @@ object MobileHomeLayout {
         get() = store.getBoolean("qmobileChipHidden", false)
         set(value) = store.putBoolean("qmobileChipHidden", value)
     fun groupHeaderJoined(landscape: Boolean): Boolean =
-        store.getBoolean("qmobileGroupHeaderJoined", !landscape && scrollParts.isNotEmpty())
+        store.getBoolean("qmobileGroupHeaderJoined", !landscape)
 
     fun setGroupHeaderJoined(joined: Boolean) {
         store.putBoolean("qmobileGroupHeaderJoined", joined)
@@ -68,7 +68,7 @@ object MobileHomeLayout {
         set(value) = store.putBoolean("qmobileChipNearList", value)
     /** The parts ("tiles", "chip", "control") above the server list that scroll away with it (portrait); the rest stay on the screen. */
     var scrollParts: Set<String>
-        get() = store.getString("qmobileScrollParts").orEmpty().split(',').filter { it.isNotEmpty() }.toSet().let { stored ->
+        get() = (store.getString("qmobileScrollParts") ?: defaultScrollParts()).split(',').filter { it.isNotEmpty() }.toSet().let { stored ->
             // Joined parts lie together right above the list: the subscription between a joined control and the list
             // scrolls too, and one above a control that stays on the screen does not.
             val joined = if (chipBottom || controlBottom) stored
@@ -77,6 +77,23 @@ object MobileHomeLayout {
             if (chipHidden) joined - "chip" else joined
         }
         set(value) = store.putString("qmobileScrollParts", value.sorted().joinToString(","))
+
+    /** Until the user separates something, all but the header scrolls; a header between the control and the list has to go with them. */
+    private fun defaultScrollParts() = if (tilesNearList && !tilesBottom && !controlBottom) "chip,control,tiles" else "chip,control"
+
+    /** Back to one scroll for everything under the header, where the parts stand is kept. */
+    fun joinAll() {
+        store.remove("qmobileScrollParts")
+        store.remove("qmobileGroupHeaderJoined")
+    }
+
+    /** Once, with the update that made one scroll the default; what the user separates later stays. */
+    fun migrateJoined() {
+        val marker = "home_parts_joined_migrated"
+        if (store.getBoolean(marker, false)) return
+        joinAll()
+        store.putBoolean(marker, true)
+    }
     /** A smaller connect button, or lower switches. */
     var compactControl: Boolean
         get() = store.getBoolean("qmobileCompactControl", false)

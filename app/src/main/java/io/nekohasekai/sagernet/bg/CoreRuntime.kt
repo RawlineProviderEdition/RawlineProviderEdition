@@ -65,6 +65,8 @@ object CoreRuntime {
         })
         CoreLog.write("[Info] core: sing-box ${Mobile.version()}, xray ${Mobile.xrayVersion()}, ${Mobile.goVersion()}")
         Mobile.setLogSink(CoreLogSink)
+        runCatching { Mobile.setCrashOutput(CoreLog.crashFile.absolutePath) }
+            .onFailure { CoreLog.write("[Warning] core: crash output unavailable: ${it.message}") }
     }
 
     /**

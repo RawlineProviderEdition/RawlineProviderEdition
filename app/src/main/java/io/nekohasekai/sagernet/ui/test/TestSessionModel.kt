@@ -9,13 +9,18 @@ import app.rawline.mobile.database.GroupSort
 import app.rawline.mobile.database.ProxyEntity
 import kotlin.math.min
 
-/** Mutable state of one session; every call happens under [TestSessionClient]'s lock. */
+/**
+ * Mutable state of one session; every call happens under [TestSessionClient]'s lock. A compound session's [kind] is the
+ * step that runs, each step starting the rows and aggregates over ([beginStep]).
+ */
 internal class TestSessionModel(
-    val kind: Int,
+    var kind: Int,
     var scopeLabel: String,
     var groupId: Long,
     val testCurrent: Boolean,
 ) {
+    val compound = kind == TestSpec.KIND_COMPOUND
+
     var speedMode = TestUiState.SPEED_MODE_FULL
 
     /** Effective `speed_test_timeout_ms` and `test_concurrent`, for the speed test's time-based progress. */
@@ -107,9 +112,36 @@ internal class TestSessionModel(
     // URL, IP, service and country lookups run in engine batches of [batch] ids in list order and report no "started"
     // event, so the rows of the batch in flight are shown as testing until all of them reported.
     private val batched: Boolean
-        get() = !testCurrent && (kind != TestSpec.KIND_SPEED || speedMode == TestUiState.SPEED_MODE_COUNTRY)
+        get() = !testCurrent && kind != TestSpec.KIND_COMPOUND && (kind != TestSpec.KIND_SPEED || speedMode == TestUiState.SPEED_MODE_COUNTRY)
 
-    private val batch = if (kind == TestSpec.KIND_SERVICE) ServiceTestRunner.SERVICE_BATCH_SIZE else BATCH
+    private val batch: Int
+        get() = if (kind == TestSpec.KIND_SERVICE) ServiceTestRunner.SERVICE_BATCH_SIZE else BATCH
+
+    /** A compound step of [kind] over [ids] begins: the previous step's rows and aggregates give way to its own. */
+    fun beginStep(kind: Int, ids: LongArray) {
+        this.kind = kind
+        order = LongArray(0)
+        position.clear()
+        rows.clear()
+        reported.clear()
+        done = 0
+        ok = 0
+        failed = 0
+        testing = 0
+        windowStart = 0
+        windowLeft = 0
+        bins.fill(0)
+        binsFailed = 0
+        binsConnectOnly = 0
+        histogramDirty = true
+        countryCounts.clear()
+        ips.clear()
+        countriesDirty = true
+        working.clear()
+        rankingDirty = true
+        live = null
+        setIds(ids)
+    }
 
     fun setIds(ids: LongArray) {
         order = ids.distinct().toLongArray()
@@ -316,6 +348,7 @@ internal class TestSessionModel(
             speed = speed,
             testingProgress = testingProgress(),
             removed = if (removed.isEmpty()) emptySet() else removed.toSet(),
+            compound = compound,
         )
     }
 

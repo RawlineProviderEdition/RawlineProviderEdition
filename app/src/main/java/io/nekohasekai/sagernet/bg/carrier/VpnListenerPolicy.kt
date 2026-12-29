@@ -5,11 +5,15 @@ import app.rawline.mobile.outbound.json.JsonObject
 
 /** Custom full configurations must not reopen the per-app VPN bypass through local listeners. */
 object VpnListenerPolicy {
-    fun check(config:String, allowSharing: Boolean = false) {
+    /** [tproxy]: Root mode without an interface, whose captured traffic and DNS come in through two listeners of ours. */
+    fun check(config:String, allowSharing: Boolean = false, tproxy: Boolean = false) {
         val json=JsonInput.parseObject(config)
         for(value in json.array("inbounds")) {
             val inbound=value as? JsonObject ?: error("Invalid VPN inbound configuration")
             if(inbound.string("type")=="tun") continue
+            if(tproxy && inbound.string("tag")=="tproxy-in" && inbound.string("type")=="root_tproxy") continue
+            if(tproxy && inbound.string("tag")=="dns-in" && inbound.string("type")=="direct" &&
+                inbound.string("listen")=="127.0.0.1") continue
             check(inbound.string("type") in listOf("socks","http","mixed")) {
                 "VPN custom configuration contains an unsupported listening inbound; use the TUN inbound"
             }

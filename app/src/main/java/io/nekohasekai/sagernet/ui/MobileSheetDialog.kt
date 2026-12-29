@@ -56,7 +56,13 @@ class MobileSheetDialog(context: Context) : BottomSheetDialog(context) {
         window?.let { window ->
             window.setDimAmount(MobilePalette.windowDim)
             // Under the sheet: the theme's coloured bar would show as a stripe along the bottom.
-            window.navigationBarColor=if (MobileStyle.pastel) MobilePalette.frosted else MobilePalette.background
+            // Android 7 has only white buttons: on a light sheet they need a dark bar.
+            window.navigationBarColor=when {
+                android.os.Build.VERSION.SDK_INT < 26 && MobilePalette.light -> android.graphics.Color.BLACK
+                MobileStyle.pastel -> MobilePalette.frosted
+                else -> MobilePalette.background
+            }
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars=MobilePalette.light
             if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
         }
         if (android.os.Build.VERSION.SDK_INT >= 31) window?.let { window ->

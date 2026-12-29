@@ -329,7 +329,7 @@ class RemoteLanAndSharingTest {
     }
     @Test fun browsersFallBackFromQuicAndUnusableIpv6() {
         val proxy=Socks().apply { server="192.0.2.1";serverPort=1080 }
-        val config=JsonInput.parseObject(ConfigGenerator(ProfileProvider { proxy },GeneratorSettings(vpnMode=true,ipv6Enabled=false)).build(1).coreConfig)
+        val config=JsonInput.parseObject(ConfigGenerator(ProfileProvider { proxy },GeneratorSettings(vpnMode=true,ipv6Enabled=false,blockQuic=true)).build(1).coreConfig)
         assertTrue(config.obj("route").array("rules").filterIsInstance<JsonObject>().any {
             it.string("network")=="udp" && it.string("action")=="reject" && it.int("port")==443
         })
@@ -355,10 +355,10 @@ class RemoteLanAndSharingTest {
         val guarded=guardQuic(rules,1,finalIsProxy=true).filterIsInstance<JsonObject>()
         assertEquals(listOf("sniff","route","reject","route","reject"),guarded.map { it.string("action") })
         assertEquals("logical",guarded[2].string("type"))
-        assertEquals(jsonObjectOf("network" to "udp","port" to 443,"action" to "reject"),guarded.last())
+        assertEquals(jsonObjectOf("network" to "udp","port" to 443,"action" to "reject","no_drop" to true),guarded.last())
         assertEquals(4,guardQuic(rules,1,finalIsProxy=false).size)
         val proxy=Socks().apply { server="192.0.2.1";serverPort=1080 }
-        val open=JsonInput.parseObject(ConfigGenerator(ProfileProvider { proxy },GeneratorSettings(vpnMode=true,blockQuic=false)).build(1).coreConfig)
+        val open=JsonInput.parseObject(ConfigGenerator(ProfileProvider { proxy },GeneratorSettings(vpnMode=true)).build(1).coreConfig)
         // The TCP owner guard is logical too; only an actual UDP/443 condition denotes the QUIC block.
         assertTrue(open.obj("route").array("rules").filterIsInstance<JsonObject>().none {
             it.int("port")==443 || it.array("rules").filterIsInstance<JsonObject>().any { condition ->

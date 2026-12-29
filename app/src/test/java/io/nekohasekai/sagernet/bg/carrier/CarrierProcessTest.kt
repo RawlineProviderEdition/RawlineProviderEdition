@@ -342,10 +342,15 @@ class CarrierProcessTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun everyTransportRunsOnTheOldestAndroidTheAppInstallsOn() {
+        // A CSQTT and MRTT limit of Android 8 refused to connect on 7, though their clients need nothing newer.
+        for (kind in CarrierKind.entries) assertEquals(kind.name, 24, kind.minimumApi)
+    }
+
     @Test fun csqttRejectsUnsupportedAndroidBeforeLaunching() = runBlocking {
         var launched = false
         val error = runCatching {
-            CarrierProcess.start(CarrierKind.CSQTT, File("missing"), File("missing"), 24, "{}", 12345, CarrierBridgeCredentials.fresh()) {
+            CarrierProcess.start(CarrierKind.CSQTT, File("missing"), File("missing"), 23, "{}", 12345, CarrierBridgeCredentials.fresh()) {
                 launched = true
                 error("must not launch")
             }

@@ -21,7 +21,7 @@ fetch_source() {
   git -C "$folder" checkout -q --detach FETCH_HEAD
   test "$(git -C "$folder" rev-parse HEAD)" = "$revision"
 }
-AIVPN=80deb78b42edc96684f703dbe1fa0c196181134f
+AIVPN=76fbbc4305ecdb6a0960deff8d60a62e0a615d2e
 fetch_source "$SOURCE/aivpn" https://github.com/infosave2007/aivpn.git "$AIVPN"
 python3 carriers/aivpn/patch_aivpn.py "$SOURCE/aivpn"
 rustup toolchain install 1.97.1 --profile minimal
@@ -32,10 +32,12 @@ export PATH="$RUNNER_TEMP/rawline-cargo-tools/bin:$PATH"
 (cd "$SOURCE/aivpn"; cargo +1.97.1 ndk -t "$ABI" -P 24 build --release --locked -p aivpn-client --bin aivpn-client)
 cp "$SOURCE/aivpn/target/$RUST/release/aivpn-client" "$OUT/libaivpn.so"
 cp "$SOURCE/aivpn/LICENSE" "$OUT/AIVPN-LICENSE"
-FEDARISHA=a04f4c09972b2aa7d6255197732c1c20e3fdc8a1
+FEDARISHA=5a3184e175b4126f585060f6a991d749844bdd56
 fetch_source "$SOURCE/fedarisha" https://github.com/Fedarisha/Xray-core-fedarisha.git "$FEDARISHA"
 mkdir -p "$SOURCE/fedarisha/main/rawline-s3bypass"
 cp carriers/s3bypass/*.go "$SOURCE/fedarisha/main/rawline-s3bypass/"
+# pion/dtls before 3.1.13 has known holes (GHSA-7c2r-jhm9-43vf, GHSA-jm57-r6vj-mwg9), upstream still pins 3.1.5.
+(cd "$SOURCE/fedarisha"; env -u GOARM CGO_ENABLED=0 go get github.com/pion/dtls/v3@v3.1.16)
 export GOARCH GOOS=android CGO_ENABLED=1
 export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${CLANG}24-clang"
 (cd "$SOURCE/fedarisha"; go build -trimpath -buildmode=pie -ldflags='-s -w -buildid= -checklinkname=0' -o "$OUT/libs3bypass.so" ./main/rawline-s3bypass)

@@ -21,9 +21,9 @@ import java.util.zip.GZIPInputStream
 
 /** MRTT's own server release: deploy.sh, the server and MDTT for each architecture. */
 object MrttBundle {
-    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v2.6/mrtt_server-v2.6.tar.gz"
-    const val SHA256 = "2dce5185a56729802e9f3c5051f8b8ed253921e79655ee97f28245e6a0d23599"
-    private const val DIR = "mrtt-server-v2.6/"
+    const val URL = "https://github.com/ttrroyy/MRTT/releases/download/v2.7/mrtt_server-v2.7.tar.gz"
+    const val SHA256 = "7f025dd9aedbd302a2387990329f6ed3358ee01d1d1b181b5e3efd1097389afa"
+    private const val DIR = "mrtt-server-v2.7/"
     @Synchronized fun load(vararg names: String): Map<String,ByteArray> {
         val cached = File(app.cacheDir,"mrtt-server-$SHA256.tar.gz")
         fun digest(file: File): String {
@@ -97,7 +97,7 @@ object MrttBundle {
 class MrttApiException(message: String): IOException(message)
 
 /**
- * An MRTT 2.6 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
+ * An MRTT 2.7 server: its configs go through the qWDTT admin API (QwdttAdmin, tunnelled over SSH), its own VK and MAX
  * accounts and their bindings to configs over SSH, as ProviderSharing.kt of the app and the desktop's mrttAdmin keep them.
  */
 class MrttAdmin(private val server: DeployServer) {
@@ -188,7 +188,7 @@ class MrttAdmin(private val server: DeployServer) {
         require(ACCOUNT_ID.matches(id)) { "Некорректный ID аккаунта" }
         run("$ACCOUNTS$BINDINGS --provider-remove '$id'")
     }
-    /** The server accounts a config gets its TURN from: provider → account ID. */
+    /** The server accounts a config gets its TURN from: provider → account IDs, joined with commas since MRTT 2.7. */
     fun binding(password: String): Map<String,String> {
         if(password.isEmpty()) return emptyMap()
         val output = run("test -s /etc/mrtt/turn-bindings.json || { echo '[]'; exit 0; }\n/usr/local/bin/mrtt-server$BINDINGS --list-turn-bindings",
@@ -198,9 +198,14 @@ class MrttAdmin(private val server: DeployServer) {
         return first.keys().asSequence().associateWith { first.optString(it) }
     }
     fun bind(password: String,accounts: List<String>,days: Int) {
-        require(password.isNotEmpty() && accounts.size<=2 && accounts.all(ACCOUNT_ID::matches))
-        run("$ACCOUNTS$BINDINGS --issue-turn-binding",JSONObject().put("accounts",JSONArray(accounts))
+        require(password.isNotEmpty() && accounts.size<=64 && accounts.all(ACCOUNT_ID::matches))
+        try { run("$ACCOUNTS$BINDINGS --issue-turn-binding",JSONObject().put("accounts",JSONArray(accounts))
             .put("peer",Hosts.displayAddress(server["host"],server.port("peerPort"))).put("days",days.coerceIn(1,365)).put("password",password).toString())
+        } catch(e: MrttApiException) {
+            // What a server before 2.7 answers to several accounts of one service.
+            if(ONE_ACCOUNT.containsMatchIn(e.message.orEmpty())) throw MrttApiException("Несколько аккаунтов одного сервиса поддерживает сервер MRTT 2.7 и новее. Обновите сервер.")
+            throw e
+        }
     }
     /** A config's link, made as the deploy makes the owner's. */
     fun link(password: String,name: String,diagKey: String = ""): String {
@@ -215,6 +220,7 @@ class MrttAdmin(private val server: DeployServer) {
     companion object {
         private const val ACCOUNTS = "/usr/local/bin/mrtt-server --provider-accounts-dir /etc/mrtt/max-accounts --provider-key-file /etc/mrtt/max.key"
         private const val BINDINGS = " --turn-bindings /etc/mrtt/turn-bindings.json"
+        private val ONE_ACCOUNT = Regex("expected one built-in account per provider|invalid binding request")
         private val ACCOUNT_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /** A lab slot on the server: account-2 → vk-2, max → max. */

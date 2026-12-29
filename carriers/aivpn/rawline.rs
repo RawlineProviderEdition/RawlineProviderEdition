@@ -31,10 +31,9 @@ fn loopback(address: &str) -> bool {
     address.parse::<SocketAddrV4>().is_ok_and(|a| a.ip().is_loopback() && a.port() != 0)
 }
 
-pub fn argv() -> Vec<OsString> {
-    let args: Vec<OsString> = std::env::args_os().collect();
+pub fn argv(args: &[OsString]) -> Vec<OsString> {
     if args.len() != 3 || args[1] != "--rawline-config" {
-        return args;
+        return args.to_vec();
     }
     let data = std::fs::read(&args[2]).unwrap_or_else(|_| fail("cannot read the private configuration"));
     let c: Config = serde_json::from_slice(&data).unwrap_or_else(|_| fail("invalid private configuration"));

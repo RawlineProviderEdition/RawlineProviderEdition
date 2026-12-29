@@ -20,6 +20,7 @@ import androidx.core.os.bundleOf
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
@@ -338,6 +339,7 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         selection.reset()
         lists.clear()
         pendingReveal = null
+        tabScrollPending = false
         searchView = null
         super.onDestroyView()
     }
@@ -513,7 +515,9 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
     }
 
     private fun applyGroups(groups: List<ProxyGroup>, targetGroupId: Long) {
-        if (!pagerAdapter.submit(groups)) {
+        if (pagerAdapter.submit(groups)) {
+            scrollTabsAfterLayout()
+        } else {
             groups.forEachIndexed { index, group -> tabLayout.getTabAt(index)?.text = tabLabel(group) }
         }
         val single = groups.size < 2
@@ -522,6 +526,23 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         val index = pagerAdapter.indexOf(targetGroupId).takeIf { it >= 0 } ?: 0
         if (pager.currentItem != index) pager.setCurrentItem(index, false)
         onPageShown()
+    }
+
+    private var tabScrollPending = false
+
+    /**
+     * TabLayoutMediator rebuilds every tab on a structural change and scrolls the strip at once, before the new tabs have
+     * their bounds, so the selected one could end up off screen. The strip is scrolled again once they are laid out.
+     */
+    private fun scrollTabsAfterLayout() {
+        if (tabScrollPending) return
+        tabScrollPending = true
+        val tabs = tabLayout
+        tabs.doOnNextLayout {
+            if (tabs === tabLayout) tabScrollPending = false
+            val selected = tabs.selectedTabPosition
+            if (selected >= 0) tabs.setScrollPosition(selected, 0f, false)
+        }
     }
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {

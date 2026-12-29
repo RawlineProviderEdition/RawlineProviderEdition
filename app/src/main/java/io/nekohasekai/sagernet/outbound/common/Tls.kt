@@ -149,6 +149,12 @@ private fun pcsFromCertificateSha256(hashes: List<String>): String {
     return pcs.joinToString(",")
 }
 
+private val PEM_MARKER = Regex("-----(BEGIN|END)[+ A-Z0-9]+-----")
+
+/** A link's PEM blocks. Other apps write the markers' spaces as '+', which stays a '+' in the base64 itself. */
+internal fun tlsPemsFromLink(text: String): MutableList<String> =
+    QtStrings.splitSkipEmpty(PEM_MARKER.replace(text) { it.value.replace('+', ' ') }, ",")
+
 /** CertificatePinsFromHex (TLS.cpp): pins pasted as hex SHA-256 (as openssl prints them, colons allowed) in the base64 form sing-box takes; others unchanged. */
 fun certificatePinsFromHex(pins: List<String>): MutableList<String> {
     val out = ArrayList<String>()
@@ -467,7 +473,7 @@ class Ech {
             }
         }
         if (q.has("ech_enabled")) enabled = q.value("ech_enabled") == "true"
-        if (q.has("ech_config")) config = normalizeConfig(QtStrings.splitSkipEmpty(q.value("ech_config"), ","))
+        if (q.has("ech_config")) config = normalizeConfig(QtStrings.splitSkipEmpty(q.valueFully("ech_config"), ","))
         if (q.has("ech_config_path")) config_path = q.value("ech_config_path")
         if (q.has("ech_server_name")) serverName = q.value("ech_server_name")
         return true
@@ -760,26 +766,28 @@ class Tls {
         if (q.has("tls_curve_preferences")) {
             curve_preferences = tlsKnownCurves(QtStrings.split(q.value("tls_curve_preferences"), ","), "tls_curve_preferences")
         }
-        if (q.has("tls_certificate")) certificate = QtStrings.split(q.value("tls_certificate"), ",")
+        if (q.has("tls_certificate")) certificate = tlsPemsFromLink(q.valueFully("tls_certificate"))
         if (q.has("tls_certificate_path")) certificate_path = q.value("tls_certificate_path")
         if (q.has("pcs")) certificate_sha256 = certificateSha256FromPcs(q.valueFully("pcs"), "pcs")
         else if (q.has("pinSHA256") && url.scheme.lowercase() !in listOf("hysteria", "hysteria2", "hy2")) {
             // Hysteria parses its own pin formats.
             certificate_sha256 = certificateSha256FromPcs(q.valueFully("pinSHA256"), "pinSHA256")
         }
-        if (q.has("tls_certificate_public_key_sha256")) certificate_public_key_sha256 = tlsLinkList(q.value("tls_certificate_public_key_sha256"))
-        if (q.has("tls_client_certificate")) client_certificate = QtStrings.split(q.value("tls_client_certificate"), ",")
+        if (q.has("tls_certificate_public_key_sha256")) certificate_public_key_sha256 = certificatePinsFromHex(tlsLinkList(q.valueFully("tls_certificate_public_key_sha256")))
+        if (q.has("tls_client_certificate")) client_certificate = tlsPemsFromLink(q.valueFully("tls_client_certificate"))
         if (q.has("tls_client_certificate_path")) client_certificate_path = q.value("tls_client_certificate_path")
-        if (q.has("tls_client_key")) client_key = QtStrings.split(q.value("tls_client_key"), ",")
+        if (q.has("tls_client_key")) client_key = tlsPemsFromLink(q.valueFully("tls_client_key"))
         if (q.has("tls_client_key_path")) client_key_path = q.value("tls_client_key_path")
         if (q.has("tls_fragment")) {
-            fragment = q.value("tls_fragment") == "true"
+            // sing-box 1.15 names the method instead: segment, disorder (its variant) or record.
+            fragment = q.value("tls_fragment") in listOf("true", "segment", "disorder")
             fragment_unspecified = false
         } else {
             fragment_unspecified = true
         }
         fragment_fallback_delay = checked("tls_fragment_fallback_delay", fragment_fallback_delay) { Validation.duration(it) }
         if (q.has("tls_record_fragment")) record_fragment = q.value("tls_record_fragment") == "true"
+        else if (q.value("tls_fragment") == "record") record_fragment = true
         if (q.has("tls_spoof")) spoof = q.value("tls_spoof").trim()
         if (q.has("tls_spoof_method")) spoof_method = q.value("tls_spoof_method").trim()
         if (q.has("tls_spoof_enabled")) {
@@ -845,13 +853,14 @@ class Tls {
         if (obj.contains("client_key")) client_key = tlsPemLines(obj["client_key"], "tls.client_key")
         if (obj.contains("client_key_path")) client_key_path = obj.string("client_key_path")
         if (obj.contains("fragment")) {
-            fragment = obj.bool("fragment")
+            fragment = obj.bool("fragment") || obj.string("fragment") in listOf("segment", "disorder")
             fragment_unspecified = false
         } else {
             fragment_unspecified = true
         }
         fragment_fallback_delay = checked("fragment_fallback_delay", fragment_fallback_delay) { Validation.duration(it) }
         if (obj.contains("record_fragment")) record_fragment = obj.bool("record_fragment")
+        else if (obj.string("fragment") == "record") record_fragment = true
         if (obj.contains("spoof")) spoof = obj.string("spoof")
         if (obj.contains("spoof_method")) spoof_method = obj.string("spoof_method").trim()
         if (obj.contains("spoof_enabled")) {
@@ -1010,16 +1019,19 @@ class Tls {
         if (client_key_path.isNotEmpty()) obj["client_key_path"] = client_key_path
         // the "custom" implementation is emitted at the dialer level by Outbound.baseBuild instead
         if (fragmentEffectivelyOn(ctx) && ctx.fragmentImplementation != "custom") {
-            obj["fragment"] = true
+            // Since sing-box 1.15 the core takes one method and refuses a profile that turns both on: segment wins.
+            obj["fragment"] = "segment"
             if (fragment_fallback_delay.isNotEmpty()) obj["fragment_fallback_delay"] = fragment_fallback_delay
+        } else if (record_fragment) {
+            obj["fragment"] = "record"
         }
-        if (record_fragment) obj["record_fragment"] = record_fragment
         if (tlsTricksEffectivelyOn(ctx)) obj["tls_tricks"] = jsonObjectOf("mixedcase_sni" to true)
         ech.build(ctx).let { if (it.isNotEmpty()) obj["ech"] = it }
         val utlsObj = utls.build(ctx)
         if (utlsObj.isNotEmpty()) {
             obj["utls"] = utlsObj
-        } else if (reality.enabled) {
+        } else if (reality.enabled || reality.public_key.isNotEmpty()) {
+            // A key alone turns REALITY on, and the core refuses it without uTLS.
             obj["utls"] = jsonObjectOf("enabled" to true, "fingerprint" to "random")
         }
         reality.build(ctx).let { if (it.isNotEmpty()) obj["reality"] = it }

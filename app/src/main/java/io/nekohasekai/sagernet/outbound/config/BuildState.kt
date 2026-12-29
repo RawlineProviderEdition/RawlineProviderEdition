@@ -29,6 +29,7 @@ internal object Tags {
     const val DNS_IN = "dns-in"
     const val MIXED_IN = "mixed-in"
     const val TUN_IN = "tun-in"
+    const val TPROXY_IN = "tproxy-in"
     const val XRAY_FULL_CONFIG_IN = "rawline-bridge"
     /** The full Xray config's inbound for traffic a Rawline rule sends to `proxy` ([XrayExplicitRouting]). */
     const val XRAY_EXPLICIT_IN = "rawline-bridge-rules"
@@ -173,6 +174,10 @@ internal class BuildState(val forTest: Boolean, val ports: PortLease) {
     val coreConfig = JsonObject()
     val routeRuleOrigins = IdentityHashMap<JsonObject, RouteRuleOrigin>()
     var xrayConfig = JsonObject()
+
+    /** The full Xray config that is a hop of the main chain, and the tag its servers dial through ("" = directly). */
+    var chainedFullConfig: JsonObject? = null
+    var chainedFullConfigNext = ""
 
     /** [Tags.PROXY_EXPLICIT] when the main server is a full Xray config whose routing would send proxied traffic out directly. */
     var explicitProxyTag: String? = null

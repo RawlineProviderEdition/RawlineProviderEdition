@@ -101,8 +101,9 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         binding.scroolview.applyListInsets()
 
         lastLog = null
+        FirstFrame.hold(view) { viewBinding?.textview?.text?.isNotEmpty() != false }
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     reloadSession()
                     delay(1000)

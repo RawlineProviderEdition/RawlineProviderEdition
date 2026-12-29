@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -74,6 +74,7 @@
         <activity android:name=".ui.DeployActivity" android:exported="false" />
         <activity android:name=".ui.ServerActivity" android:exported="false" />
         <activity android:name=".ui.QwdttAccessActivity" android:exported="false" />
+        <activity android:name=".ui.MrttMonitoringActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusClientsActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusExitActivity" android:exported="false" />
         <activity android:name=".ui.WdttPlusBackupsActivity" android:exported="false" />
@@ -214,6 +215,7 @@
                 <data android:scheme="happ" />
                 <data android:scheme="incy" />
                 <data android:scheme="csqtt" />
+                <data android:scheme="mrttsub" />
                 <data android:scheme="sstp" />
                 <data android:scheme="json" />
             </intent-filter>
@@ -294,10 +296,22 @@
             android:name="app.rawline.mobile.ui.profile.MasqueSettingsActivity"
             android:configChanges="uiMode" />
         <activity
+            android:name="app.rawline.mobile.ui.profile.MasqueClientSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
             android:name="app.rawline.mobile.ui.profile.OpenVpnSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="app.rawline.mobile.ui.profile.OpenConnectSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="app.rawline.mobile.ui.profile.TailscaleSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="app.rawline.mobile.ui.profile.NetBirdSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="app.rawline.mobile.ui.profile.SudokuSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="app.rawline.mobile.ui.profile.ChainSettingsActivity"
@@ -348,6 +362,24 @@
             android:name="app.rawline.mobile.ui.AppListActivity"
             android:configChanges="uiMode" />
         <activity android:name="app.rawline.mobile.ui.route.RouteTesterActivity" android:exported="false" />
+        <activity
+            android:name="app.rawline.mobile.ui.iplist.IpListsActivity"
+            android:exported="false"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="app.rawline.mobile.ui.iplist.IpListEditActivity"
+            android:exported="false"
+            android:configChanges="uiMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="app.rawline.mobile.ui.scan.WarpFinderActivity"
+            android:exported="false"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity
+            android:name="app.rawline.mobile.ui.scan.ResolverScanActivity"
+            android:exported="false"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name="app.rawline.mobile.ui.route.RouteProfileActivity"
             android:configChanges="uiMode"
@@ -450,10 +482,27 @@
         </service>
 
         <service
+            android:name="app.rawline.mobile.bg.RootTunService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            android:process=":bg"
+            tools:ignore="ForegroundServicePermission" />
+
+        <!-- The root helper's calls for the other processes: only :bg binds the libsu root service. -->
+        <service
+            android:name="app.rawline.mobile.bg.root.RootBridgeService"
+            android:exported="false"
+            android:process=":bg" />
+
+        <service
             android:name="app.rawline.mobile.bg.CoreService"
             android:exported="false"
-            android:foregroundServiceType="dataSync"
-            android:process=":bg" />
+            android:foregroundServiceType="specialUse"
+            android:process=":bg">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="core" />
+        </service>
 
         <service
             android:name="app.rawline.mobile.bg.TileService"

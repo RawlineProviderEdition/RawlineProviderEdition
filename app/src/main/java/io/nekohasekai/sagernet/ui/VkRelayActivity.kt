@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.webkit.*
@@ -22,7 +24,7 @@ class VkRelayActivity : ThemedActivity() {
         super.onCreate(state)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(MobilePalette.screen) }
         val toolbar = Toolbar(this).apply {
-            title = "Деплой протоколов"; setTitleTextColor(MobilePalette.text)
+            title = if(intent.getBooleanExtra("login",false)) ru("Вход VK") else ru("Деплой протоколов"); setTitleTextColor(MobilePalette.text)
             setNavigationIcon(R.drawable.baseline_arrow_back_24); setNavigationOnClickListener { finish() }
         }
         val content = FrameLayout(this).apply { id = android.R.id.content + 2 }
@@ -53,8 +55,8 @@ class VkRelayActivity : ThemedActivity() {
                 if(completedLogin || retryingLogin || lastRetry == loginAttempt) return
                 lastRetry = loginAttempt
                 if(loginAttempt >= 2) {
-                    MobileAlertDialogBuilder(this).setTitle("Вход VK")
-                        .setMessage("VK отклонил все три варианта входа. Попробуйте привязать аккаунт позже.")
+                    MobileAlertDialogBuilder(this).setTitle(ru("Вход VK"))
+                        .setMessage(ru("VK отклонил все три варианта входа. Попробуйте привязать аккаунт позже."))
                         .setPositiveButton(android.R.string.ok,null).show()
                     return
                 }
@@ -103,6 +105,11 @@ class VkRelayActivity : ThemedActivity() {
                     }
                 }
                 webViewClient = object : WebViewClient() {
+                    // onPageFinished waits for every resource, so VK's empty header would stay on screen until then.
+                    override fun onPageCommitVisible(view: WebView,url: String?) {
+                        if(url != null && runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(url)) }.getOrDefault(false))
+                            view.evaluateJavascript(VkRelayLogin.hideHeader,null)
+                    }
                     override fun onPageFinished(view: WebView,url: String?) {
                         retryingLogin=false
                         if(url != null && runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(url)) }.getOrDefault(false))
@@ -114,10 +121,10 @@ class VkRelayActivity : ThemedActivity() {
                             val userAgent=view.settings.userAgentString
                             lifecycleScope.launch {
                                 val result=withContext(Dispatchers.IO) { runCatching { app.rawline.mobile.bg.carrier.AccountLab.vk(slot).verifyAndLink(sessionCookies,userAgent) } }
-                                if(result.getOrNull() == "") { Toast.makeText(this@VkRelayActivity,"Аккаунт VK привязан",Toast.LENGTH_SHORT).show();finish() }
+                                if(result.getOrNull() == "") { Toast.makeText(this@VkRelayActivity,ru("Аккаунт VK привязан"),Toast.LENGTH_SHORT).show();finish() }
                                 else {
                                     completedLogin=false
-                                    Toast.makeText(this@VkRelayActivity,result.getOrNull() ?: "VK не подтвердил вход. Проверьте сеть и повторите авторизацию.",Toast.LENGTH_LONG).show()
+                                    Toast.makeText(this@VkRelayActivity,result.getOrNull() ?: ru("VK не подтвердил вход. Проверьте сеть и повторите авторизацию."),Toast.LENGTH_LONG).show()
                                     if (result.isSuccess) finish()
                                 }
                             }
@@ -140,6 +147,17 @@ class VkRelayActivity : ThemedActivity() {
                 } else loadUrl(VkRelayLogin.startUrl(loginAttempt),VkRelayLogin.headers)
             }
             content.addView(web,FrameLayout.LayoutParams(-1,-1))
+            lifecycleScope.launch {
+                var typed=""
+                while(isActive) {
+                    delay(400)
+                    val view=web ?: break
+                    if(!runCatching { app.rawline.mobile.bg.carrier.VkRelayOAuth.trustedHttps(java.net.URI(view.url.orEmpty())) }.getOrDefault(false)) continue
+                    view.evaluateJavascript(VkRelayLogin.carryLogin(typed)) { value ->
+                        value?.trim('"')?.takeIf { it.isNotEmpty() && it != "null" }?.let { typed=it }
+                    }
+                }
+            }
         } else if(state == null) supportFragmentManager.beginTransaction().replace(content.id,Screen()).commit()
     }
     override fun onDestroy() { web?.apply { stopLoading(); (parent as? android.view.ViewGroup)?.removeView(this); destroy() }; web = null; super.onDestroy() }
@@ -159,11 +177,11 @@ class VkRelayActivity : ThemedActivity() {
         private fun build() {
             preferenceScreen.removeAll()
             // The deploy first, then the modes of new profiles; VK and MAX accounts live in the account lab.
-            val deploy = PreferenceCategory(requireContext()).apply { title = "Управление серверами" }
+            val deploy = PreferenceCategory(requireContext()).apply { title = ru("Управление серверами") }
             preferenceScreen.addPreference(deploy)
             // Each protocol's own deploy.
             for(kind in listOf("mrtt","qwdtt","csqtt","wdttplus","freeturn","olcrtc")) deploy.addPreference(Preference(requireContext()).apply {
-                title = "Деплой " + DeployActivity.title(kind)
+                title = ru("Деплой ") + DeployActivity.title(kind)
                 setIcon(R.drawable.ic_mobile_core);widgetLayoutResource=R.layout.qmobile_preference_arrow
                 fragment=DeployListFragment::class.java.name
                 extras.putString("kind",kind)
@@ -176,8 +194,8 @@ class VkRelayActivity : ThemedActivity() {
             })
             // What each relay protocol's new and imported profiles take where their link names nothing: a screen per protocol.
             val modes = PreferenceCategory(requireContext()).apply {
-                title = "Режимы по умолчанию"
-                summary = "Параметры импорта, если ссылка или подписка их не задаёт. Выбор в самом профиле остаётся и после обновления подписки"
+                title = ru("Режимы по умолчанию")
+                summary = ru("Параметры импорта, если ссылка или подписка их не задаёт. Выбор в самом профиле остаётся и после обновления подписки")
             }
             preferenceScreen.addPreference(modes)
             for (protocol in app.rawline.mobile.outbound.RelayImportDefaults.protocols) modes.addPreference(Preference(requireContext()).apply {

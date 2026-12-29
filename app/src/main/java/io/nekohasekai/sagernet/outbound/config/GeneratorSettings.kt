@@ -26,7 +26,7 @@ data class GeneratorSettings(
     // ---- inbounds
     /** core_dns_in_port (SettingsRepo.h:297). */
     val dnsInPort: Int = 5533,
-    /** !disable_mixed_inbound (SettingsRepo.h:203); the proxy-only service mode always keeps the mixed inbound. */
+    /** !disable_mixed_inbound (SettingsRepo.h:203); the proxy-only and Root service modes always keep the mixed inbound. */
     val mixedInboundEnabled: Boolean = true,
     /** inbound_address (SettingsRepo.h:204): the mixed inbound's listen address, "::" once LAN access is allowed. */
     val inboundAddress: String = "127.0.0.1",
@@ -40,9 +40,23 @@ data class GeneratorSettings(
     /** custom_inbound (SettingsRepo.h:207): a JSON object whose `inbounds` array is appended verbatim. */
     val customInboundJson: String = "",
 
-    // ---- tun (only in VPN mode)
-    /** spmode_vpn (SettingsRepo.h:48) <- DataStore.serviceMode == Key.MODE_VPN. */
+    // ---- tun (only in VPN and Root mode)
+    /**
+     * spmode_vpn (SettingsRepo.h:48) <- the VPN or Root service mode, which both run the tun inbound ([tproxyRoot]: a
+     * `root_tproxy` one instead).
+     */
     val vpnMode: Boolean = false,
+    /**
+     * DataStore.rootMode (Android-only): the root helper opens the tun, not a VpnService, and its uid rules pick the
+     * apps. FakeIP is off since the apps outside the tun share the system resolver's cache.
+     */
+    val rootMode: Boolean = false,
+    /** DataStore.rootHideInterface: Root mode's tun has no address, so it gets the network's MTU and the gVisor stack. */
+    val rootHideInterface: Boolean = false,
+    /** DataStore.rootTproxy (Android-only): Root mode without an interface, see [tproxyRoot]. */
+    val rootTproxy: Boolean = false,
+    /** DataStore.rootVpnRedirect (Android-only): VPN mode's tun gets `auto_redirect`, which root runs for the platform. */
+    val rootVpnRedirect: Boolean = false,
     /** vpn_mtu (SettingsRepo.h:236). */
     val tunMtu: Int = 1500,
     val tunStack: String = "",
@@ -107,7 +121,7 @@ data class GeneratorSettings(
     /** dns_predefined_enable / dns_predefined_rules (hosts-file lines). */
     val dnsPredefinedEnable: Boolean = true,
     val dnsPredefinedRules: List<String> = listOf("127.0.0.1 localhost"),
-    /** fakedns (SettingsRepo.h:219). */
+    /** fakedns (SettingsRepo.h:219); ignored in [rootMode]. */
     val fakeDns: Boolean = false,
     /** fakeip_disable_ipv6 (SettingsRepo.h:220). */
     val fakeIpDisableIpv6: Boolean = false,
@@ -124,10 +138,12 @@ data class GeneratorSettings(
     val enableDnsRouting: Boolean = true,
     /** enable_tun_routing (SettingsRepo.h:222): the route profile's direct ip_cidr values bypass the tun. */
     val enableTunRouting: Boolean = true,
+    /** kill_switch: keeps the direct ip_cidr values in the tun even with [enableTunRouting]. */
+    val killSwitch: Boolean = false,
     val blockUnownedTun: Boolean = true,
     val blockUnownedTunStrict: Boolean = true,
     /** block_quic (SettingsRepo.h): QUIC (UDP 443) headed for a proxy is refused so browsers fall back to TCP. */
-    val blockQuic: Boolean = true,
+    val blockQuic: Boolean = false,
     /** Off: the sniffed domain replaces the destination, so the server gets the domain instead of the IP. */
     val sniffRouteOnly: Boolean = true,
     /** Off: the shared HTTP proxy (VPN mode with LAN sharing) takes no login; the SOCKS one keeps it. */
@@ -164,6 +180,8 @@ data class GeneratorSettings(
     // ---- warp (SettingsRepo.h:252-267), the built-in WARP hop of WarpHop
     /** enable_warp. */
     val enableWarp: Boolean = false,
+    /** warp_profile: the WARP profile used instead of the identity below when > 0. */
+    val warpProfile: Long = -1L,
     /** warp_mode: "wireguard", "amnezia" (the WireGuard identity as AmneziaWG) or "masque". */
     val warpMode: String = "wireguard",
     val warpAmneziaPackets: List<String> = emptyList(),
@@ -189,9 +207,23 @@ data class GeneratorSettings(
      * ([ConfigGenerator.EMPTY_RULE_SET_PATH]) and downloads through `proxy`; DNS rules leave rule-sets out.
      */
     val deferRuleSets: Boolean = false,
+    /** Tags of the rule-sets the app bundles and has unpacked ([ConfigGenerator.BUNDLED_RULE_SET_DIR]). */
+    val bundledRuleSets: Set<String> = emptySet(),
 ) {
     /** The mixed inbound's `listen`: inbound_address as stored. */
     val mixedListen: String get() = inboundAddress
+
+    /** [fakeDns] as built. */
+    val fakeIp: Boolean get() = fakeDns && !rootMode
+
+    /** Root mode's tun without an address ([rootHideInterface]). */
+    val hiddenRootTun: Boolean get() = rootMode && rootHideInterface && !rootTproxy
+
+    /** Root mode without a tun: the root helper TPROXYs the captured traffic into a `root_tproxy` inbound. */
+    val tproxyRoot: Boolean get() = rootMode && rootTproxy
+
+    /** VPN + root: VPN mode with [rootVpnRedirect]. */
+    val vpnRedirect: Boolean get() = vpnMode && !rootMode && rootVpnRedirect
 
     companion object {
         /** defaultTunPrivateRanges (SettingsRepo.h:18-21). */

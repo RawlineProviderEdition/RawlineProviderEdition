@@ -3,7 +3,6 @@ package app.rawline.mobile.deploy
 import app.rawline.mobile.bg.carrier.AccountLab
 import app.rawline.mobile.bg.carrier.NativeHashPolicy
 import app.rawline.mobile.database.DataStore
-import app.rawline.mobile.group.DeviceDetails
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.bg.carrier.VkRelayAccount
 import app.rawline.mobile.outbound.types.WdttPlus
@@ -48,7 +47,8 @@ object DeployEngine {
         job?.cancel();trustReply?.complete(false);questionReply?.complete(-1);download?.cancel()
         scope.launch { session?.disconnect();runCatching { socket?.close() } }
     }
-    /** "Вход в профилях", as on the desktop: VK Teams for every profile of this server, or each profile's own choice.
+    private fun loginSource(server: DeployServer?) = when(server?.get("profileLogin")) { "teams" -> AccountLab.TEAMS; "max" -> AccountLab.ANY_MAX; else -> "" }
+    /** "Вход в профилях", as on the desktop: VK Teams or the first MAX account for every profile of this server, or each profile's own choice.
      *  Applied when the server is saved and when it is installed (the tunnel port may have moved). */
     fun applyProfileLogin(server: DeployServer) {
         if(server.kind !in listOf("qwdtt","csqtt","wdttplus","freeturn") || server["host"].isBlank()) return
@@ -58,8 +58,9 @@ object DeployEngine {
             // default port (its install moves it) must not change that server's choice.
             if(runCatching { DeployStore.all() }.getOrDefault(emptyList()).any { it.id != server.id && it.kind == server.kind &&
                     it["host"].trim().equals(host, true) && runCatching { it.port("peerPort") }.getOrNull() == port }) return
-            if(server["profileLogin"]=="teams") AccountLab.setProfileAccount(server.kind,host,port,"teams")
-            else if(AccountLab.profileAccount(server.kind,host,port)=="teams") AccountLab.clearProfileAccount(server.kind,host,port)
+            val login=loginSource(server)
+            if(login.isNotEmpty()) AccountLab.setProfileAccount(server.kind,host,port,login)
+            else if(AccountLab.profileAccount(server.kind,host,port) in listOf(AccountLab.TEAMS,AccountLab.ANY_MAX)) AccountLab.clearProfileAccount(server.kind,host,port)
         }
     }
     /** [removeData] chooses WDTT Plus's full removal over keeping /etc/wdtt; other protocols ignore it. */
@@ -82,8 +83,12 @@ object DeployEngine {
                     val peer = runCatching { copy.port("peerPort") }.getOrDefault(0)
                     val owner = saved.firstOrNull { it.id != copy.id && it.kind == copy.kind &&
                             it["host"].trim().equals(copy["host"].trim(), true) && runCatching { it.port("peerPort") }.getOrNull() == formerPeer }
-                    if(peer != formerPeer && formerPeer > 0 && owner?.get("profileLogin") != "teams")
-                        runCatching { if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)=="teams") AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer) }
+                    if(peer != formerPeer && formerPeer > 0 && loginSource(owner) != loginSource(copy))
+                        runCatching { 
+                            if(AccountLab.profileAccount(copy.kind,copy["host"].trim(),formerPeer)==loginSource(copy)) {
+                                if(loginSource(owner).isEmpty()) AccountLab.clearProfileAccount(copy.kind,copy["host"].trim(),formerPeer)
+                                else AccountLab.setProfileAccount(copy.kind,copy["host"].trim(),formerPeer,loginSource(owner))
+                            } }
                     applyProfileLogin(copy)
                 }
             }
@@ -193,10 +198,11 @@ object DeployEngine {
             "armv7l","armv7" -> "assets/csqtt-linux-armv7"
             else -> error("Архитектура VPS не поддерживается: $machine")
         }
+        var uploaded = false
         val sftp = ssh.openChannel("sftp") as ChannelSftp
-        sftp.connect(30_000)
         try {
-            fun upload(path: String,bytes: ByteArray) { sftp.put(bytes.inputStream(),path);sftp.chmod(384,path) }
+            sftp.connect(30_000)
+            fun upload(path: String,bytes: ByteArray) { sftp.putPrivate(bytes.inputStream(),path) }
             ZipFile(apk).use { zip ->
                 fun entry(name: String): ByteArray {
                     val item = zip.getEntry(name) ?: error("Нет файла установщика $name")
@@ -226,7 +232,13 @@ object DeployEngine {
                     }
                 }
             }
-        } finally { sftp.disconnect() }
+            currentCoroutineContext().ensureActive()
+            uploaded = true
+        } finally {
+            sftp.disconnect()
+            // Once deploy.sh runs, it takes these files itself.
+            if(!uploaded) removeUpload(ssh,server,root("rm -f /tmp/wdtt-main.password /tmp/wdtt-admin.token /tmp/wdtt-bot.token /tmp/.csqtt-upload-web.env /tmp/.csqtt-upload-overrides.json"))
+        }
         val env = if(server.kind == "qwdtt") "WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_RAW_PORT=${server.port("rawPort")} WDTT_DIRECT_PORT=${server.port("directPort")} WDTT_ADMIN_PORT=${server.port("adminPort")} WDTT_SSH_PORT=${server.port("sshPort")} WDTT_ADMIN_ID=${quote(server["adminId"])} WDTT_DNS_SERVERS=${quote(server["dns1"]+","+server["dns2"])}"
             else "CSQTT_PEER_PORT=${server.port("peerPort")} CSQTT_WEB_PORT=${server.port("webPort")} CSQTT_SSH_PORT=${server.port("sshPort")} CSQTT_DEPLOY_MODE=${if(server["docker"] == "true") "docker" else "systemd"} CSQTT_PUBLIC_IP=${quote(server["host"])} CSQTT_WEB_SECRET_PATH=${quote(server["secretPath"])}"
         update(45,if(uninstall) "Удаление" else "Установка и запуск сервиса")
@@ -310,8 +322,8 @@ object DeployEngine {
             else { update(5,"Создаю постоянную копию перед деплоем...");createPersistentSafetyBackup(server) }
         }
         update(6,"Загрузка официального установщика")
-        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v22/TARVIS-v22-arm64-v8a-release.apk",
-            "fdfbb40dbe697895e24ef226f3267ccd3b5a1bf4b63bc03709ce46b235a3cd36")
+        val apk = artifact("https://github.com/Ivan4537/WDTT-Plus/releases/download/v24/TARVIS-v24-arm64-v8a-release.apk",
+            "24b9da1b25d7f39592a51bafd459605ca7e6e6dbfdf78dbed7186cfe42245261")
         val (script,binary) = ZipFile(apk).use { zip ->
             fun entry(name: String): ByteArray {
                 val item = zip.getEntry(name) ?: error("Нет файла установщика $name")
@@ -362,7 +374,7 @@ object DeployEngine {
             val sftp = ssh.openChannel("sftp") as ChannelSftp
             sftp.connect(30_000)
             try {
-                fun upload(path: String,bytes: ByteArray,permissions: Int) { sftp.put(bytes.inputStream(),path);sftp.chmod(permissions,path) }
+                fun upload(path: String,bytes: ByteArray,permissions: Int) { sftp.putPrivate(bytes.inputStream(),path,permissions) }
                 upload("$dir/deploy.sh",script,384)
                 upload("$dir/server",binary,448)
                 upload("$dir/passwords.json",database.toByteArray(),384)
@@ -375,7 +387,10 @@ object DeployEngine {
                     "rm -f /etc/systemd/system/wdtt.service /usr/local/bin/wdtt-server; systemctl daemon-reload",attemptId),30_000L)
             }
             update(45,when(mode) { DeployMode.PreserveData -> "Обновление с сохранением данных"; DeployMode.ResetAll -> "Сброс и установка"; else -> "Установка и запуск сервиса" })
-            val installCommand = "env WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_SSH_PORT=${server.port("sshPort")} " +
+            // Left by an interrupted removal, it stops the original's next update; a live install does not need it.
+            val clearStale = if(mode == DeployMode.PreserveData && (ownership == DeploymentOwnership.AndroidDeploy || ownership == DeploymentOwnership.LegacyAndroidDeploy))
+                "rm -f /etc/wdtt/.android-deploy-preserved\n" else ""
+            val installCommand = clearStale + "env WDTT_DTLS_PORT=${server.port("peerPort")} WDTT_WG_PORT=${server.port("wgPort")} WDTT_SSH_PORT=${server.port("sshPort")} " +
                 "WDTT_INSTALL_MODE=${when(mode) { DeployMode.FreshInstall -> "fresh"; DeployMode.PreserveData -> "preserve"; DeployMode.ResetAll -> "reset" }} " +
                 "WDTT_PRESERVE_DATA=${if(mode == DeployMode.PreserveData) 1 else 0} " +
                 "WDTT_STAGED_SERVER=${quote("$dir/server")} WDTT_STAGED_DB=${quote("$dir/passwords.json")} " +
@@ -409,9 +424,16 @@ object DeployEngine {
             if(preparationStarted && !installationVerified) withContext(NonCancellable) { recoverWdttPlus(ssh,server,attemptId) }
             throw e
         } finally {
-            staging?.let { dir -> withContext(NonCancellable) { if(ssh.isConnected) runCatching {
-                exec(ssh,server,rootCommand("rm -f -- ${quote("$dir/deploy.sh")} ${quote("$dir/server")} ${quote("$dir/passwords.json")}; rmdir -- ${quote(dir)}"),10_000,quiet=true)
-            } } }
+            staging?.let { dir -> removeUpload(ssh,server,rootCommand("rm -f -- ${quote("$dir/deploy.sh")} ${quote("$dir/server")} ${quote("$dir/passwords.json")}; rmdir -- ${quote(dir)}")) }
+        }
+    }
+    /** Removes an installation's files with its secrets. Stop closes the connection, so then a new one does it. */
+    private suspend fun removeUpload(ssh: Session,server: DeployServer,command: String) = withContext(NonCancellable) {
+        if(ssh.isConnected && runCatching { exec(ssh,server,command,10_000,quiet=true).first }.getOrNull() == 0) return@withContext
+        // Never asks about an unknown server key: without a remembered one nothing was uploaded.
+        if(server["hostKey"].isNotBlank()) runCatching {
+            val cleanup = connect(server,stoppable=false)
+            try { exec(cleanup,server,command,10_000,quiet=true) } finally { cleanup.disconnect() }
         }
     }
     /** One recovery connection after a failed or stopped update, as WDTT Plus's recoverServerUpdateAfterFailure. */
@@ -493,7 +515,7 @@ object DeployEngine {
         val script=artifact(FreeturnRpc.INSTALLER,FreeturnRpc.INSTALLER_SHA256).readBytes()
         val sftp=ssh.openChannel("sftp") as ChannelSftp
         sftp.connect(30_000)
-        try { sftp.put(script.inputStream(),"/tmp/.freeturn-install.sh");sftp.chmod(384,"/tmp/.freeturn-install.sh") } finally { sftp.disconnect() }
+        try { sftp.putPrivate(script.inputStream(),"/tmp/.freeturn-install.sh") } finally { sftp.disconnect() }
         val target=quote(FreeturnRpc.SCRIPT)
         update(25,if(uninstall) "Удаление" else "Установка и запуск сервиса")
         val prepare="install -D -m 0700 /tmp/.freeturn-install.sh $target && rm -f /tmp/.freeturn-install.sh && bash $target "
@@ -517,13 +539,13 @@ object DeployEngine {
         val script = app.assets.open("olcrtc_install.sh").bufferedReader().use { it.readText() }.replace("\r\n", "\n")
         val action = if (uninstall) "remove" else "install"
         val room = server["olcRoom"].trim().let { if (server["olcService"] == "vkteams" && it.isNotEmpty()) DeployServer.teamsRoom(it) else it }
-        // Jitsi: a room the user gives. VK Teams: the server makes its own guest call; the provider is Rawline's
-        // olcRTC patch, which the installer builds in (carriers/olcrtc/patch, copied into the assets).
+        // Jitsi: a room the user gives. VK Teams: the server makes its own guest call, which is Rawline's addition
+        // to olcRTC; the installer builds it in (carriers/olcrtc/patch, copied into the assets).
         val teams = server["olcService"] == "vkteams"
         fun asset(name: String) = android.util.Base64.encodeToString(app.assets.open("olcrtc/$name").use { it.readBytes() }
             .toString(Charsets.UTF_8).replace("\r\n", "\n").toByteArray(), android.util.Base64.NO_WRAP)
         val command = "bash -c ${quote(script)} olcrtc ${quote(action)} ${quote(server.id)} ${quote(room)}" +
-            if (teams) " vkteams ${asset("vkteams.go.txt")} ${asset("vkteams_engine.go.txt")}" else ""
+            if (teams) " vkteams ${asset("rawline_create.go.txt")}" else ""
         update(20, "olcRTC: подготовка сервиса на VPS")
         val (status, output) = exec(ssh, server, root(command), 20 * 60_000L, quiet = true)
         check(status == 0) { "Установка или удаление olcRTC завершилось с кодом $status" }
@@ -601,6 +623,5 @@ object DeployEngine {
             return channel.exitStatus to output.toString()
         } finally { channel.disconnect() }
     }
-    private fun ownDeviceId(): String =
-        NativeHashPolicy.defaultDeviceId(DeviceDetails.get().hwid)
+    private fun ownDeviceId(): String = NativeHashPolicy.ownDeviceId()
 }

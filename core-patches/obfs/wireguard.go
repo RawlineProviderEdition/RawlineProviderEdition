@@ -93,7 +93,7 @@ func newWireGuardEndpoint(ctx context.Context, router adapter.Router, logger log
 	if err != nil {
 		return nil, err
 	}
-	options.DialerOptions = option.DialerOptions{Detour: hidden}
+	options.DialerOptions = option.DialerOptions{Detour: option.OutboundReference{Tag: hidden}}
 	return wireguard.NewEndpoint(ctx, router, logger, tag, options.WireGuardEndpointOptions)
 }
 

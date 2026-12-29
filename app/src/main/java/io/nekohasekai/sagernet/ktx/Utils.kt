@@ -1,5 +1,6 @@
 package app.rawline.mobile.ktx
 
+import app.rawline.mobile.utils.RuText
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.ActivityNotFoundException
@@ -28,6 +29,7 @@ import app.rawline.mobile.SagerNet
 import app.rawline.mobile.aidl.ISagerNetService
 import app.rawline.mobile.bg.BaseService
 import app.rawline.mobile.bg.SagerConnection
+import app.rawline.mobile.bg.root.RootExtras
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.ui.MainActivity
 import app.rawline.mobile.ui.MessageStore
@@ -48,7 +50,7 @@ inline fun <T> Iterable<T>.forEachTry(action: (T) -> Unit) {
 }
 
 val Throwable.readableMessage
-    get() = localizedMessage.takeIf { !it.isNullOrBlank() } ?: javaClass.simpleName
+    get() = localizedMessage?.takeIf { it.isNotBlank() }?.let(RuText::translate) ?: javaClass.simpleName
 
 fun broadcastReceiver(callback: (Context, Intent) -> Unit): BroadcastReceiver =
     object : BroadcastReceiver() {
@@ -74,7 +76,8 @@ fun View.crossFadeFrom(other: View) {
     if (isVisible && other.isGone) return
     alpha = 0F
     visibility = View.VISIBLE
-    animate().alpha(1F).duration = shortAnimTime
+    // The animator keeps the listener of an earlier fade-out, which would hide this view again.
+    animate().setListener(null).alpha(1F).duration = shortAnimTime
     other.animate().alpha(0F).setListener(object : AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: Animator) {
             other.visibility = View.GONE
@@ -184,6 +187,8 @@ fun triggerFullRestart(ctx: Context) {
         SagerNet.stopService()
         delay(500)
         SagerConnection.restartingApp = true
+        // A restore may have left Root mode while the VpnService was hidden: the bind below needs it.
+        RootExtras.syncVpnServiceComponent(ctx)
         val connection = SagerConnection(SagerConnection.CONNECTION_ID_RESTART_BG)
         connection.connect(ctx, RestartCallback {
             ProcessPhoenix.triggerRebirth(ctx, Intent(ctx, MainActivity::class.java))

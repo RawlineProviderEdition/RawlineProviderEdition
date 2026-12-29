@@ -130,6 +130,8 @@ data class SubscriptionOptions(
     /** Android-only (#53): name filters applied on every update; desktop's codec drops these keys. */
     var nameInclude: String = "",
     var nameExclude: String = "",
+    /** Exit countries by IP test ("HK,JP" keeps, "!RU" drops), stored normalized; see CountryRules. */
+    var countryFilter: String = "",
     /** Android-only: the subscription info card above the profiles; stored only when off. */
     var showInfoCard: Boolean = true,
     var routingProvider: String = "",
@@ -199,6 +201,7 @@ data class SubscriptionOptions(
         if (hideServerSettings) json["hide_server_settings"] = true
         if (nameInclude.isNotEmpty()) json["name_include"] = nameInclude
         if (nameExclude.isNotEmpty()) json["name_exclude"] = nameExclude
+        if (countryFilter.isNotEmpty()) json["country_filter"] = countryFilter
         if (!showInfoCard) json["show_info_card"] = false
         if (routingProvider.isNotEmpty()) {
             json["routing_provider"] = routingProvider
@@ -268,6 +271,7 @@ data class SubscriptionOptions(
                 hideServerSettings = json.bool("hide_server_settings"),
                 nameInclude = json.string("name_include"),
                 nameExclude = json.string("name_exclude"),
+                countryFilter = json.string("country_filter"),
                 showInfoCard = !json.isBool("show_info_card") || json.bool("show_info_card"),
                 routingProvider = json.string("routing_provider"),
                 providerRoutingEnabled = !json.isBool("provider_routing_enabled") || json.bool("provider_routing_enabled"),

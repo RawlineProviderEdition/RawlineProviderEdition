@@ -53,6 +53,11 @@
             app:summary="@string/grp_sub_show_change_popup_tip"
             app:title="@string/grp_sub_show_change_popup" />
         <SwitchPreference
+            app:icon="@drawable/ic_baseline_call_split_24"
+            app:key="sub_split_xray_balancers"
+            app:summary="@string/sub_split_xray_balancers_sum"
+            app:title="@string/sub_split_xray_balancers" />
+        <SwitchPreference
             app:icon="@drawable/ic_baseline_fingerprint_24"
             app:key="sub_send_hwid"
             app:defaultValue="true"

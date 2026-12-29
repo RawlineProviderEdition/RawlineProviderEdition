@@ -59,6 +59,33 @@ class NativeSessionPolicyTest {
         assertFalse(NativeSessionPolicy.sharesRemoteSession(CarrierKind.CSQTT,"{}",CarrierKind.CSQTT,"{}"))
     }
 
+    @Test fun testsGoThroughTheConnectedTunnelOnlyWithTheSamePassword() {
+        for(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT)) {
+            val active="""{"peer":"server.example:46000","password":"shared","device_id":"phone","workers":36}"""
+            assertTrue(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("36","100")))
+            assertFalse(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("shared","other")))
+            assertFalse(NativeSessionPolicy.sameAccess(kind,active,kind,active.replace("server.example","other.example")))
+        }
+        val plus="""{"args":["-peer","server.example:56000","-device-id","phone","-n","36"],"start":{"connection_password":"shared"}}"""
+        assertTrue(NativeSessionPolicy.sameAccess(CarrierKind.WDTTPLUS,plus,CarrierKind.WDTTPLUS,plus.replace("36","9")))
+        assertFalse(NativeSessionPolicy.sameAccess(CarrierKind.WDTTPLUS,plus,CarrierKind.WDTTPLUS,plus.replace("shared","other")))
+    }
+
+    @Test fun aServerNamedByItsAddressIsTheConnectedOne() {
+        val names=mapOf("server.example" to setOf("192.0.2.7"),"192.0.2.7" to setOf("192.0.2.7"),"192.0.2.8" to setOf("192.0.2.8"))
+        fun same(kind:CarrierKind,a:String,b:String)=NativeSessionPolicy.sameAccessByAddress(kind,a,b) { names.getValue(it) }
+        for(kind in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT)) {
+            val active="""{"peer":"server.example:46000","password":"shared","device_id":"phone","workers":36}"""
+            assertTrue(same(kind,active,active.replace("server.example","192.0.2.7")))
+            assertFalse(same(kind,active,active.replace("server.example","192.0.2.8")))
+            assertFalse(same(kind,active,active.replace("server.example","192.0.2.7").replace("shared","other")))
+        }
+        val plus="""{"args":["-peer","server.example:56000","-device-id","phone","-n","36"],"start":{"connection_password":"shared"}}"""
+        assertTrue(same(CarrierKind.WDTTPLUS,plus,plus.replace("server.example","192.0.2.7")))
+        assertFalse(same(CarrierKind.WDTTPLUS,plus,plus.replace("server.example","192.0.2.8")))
+        assertFalse("another port is another installation",same(CarrierKind.WDTTPLUS,plus,plus.replace("server.example:56000","192.0.2.7:56010")))
+    }
+
     @Test fun mrttProbeAndVpnUseTheSameServerEpoch() {
         val kind = CarrierKind.MRTT
         val active = """{"peer":"Server.example:46000","password":"shared","device_id":"phone"}"""
@@ -117,6 +144,11 @@ class NativeSessionPolicyTest {
             NativeSessionPolicy.exitReason("2026/12/13 19:39:50.389349 [ГРУППА #1] Ошибка кредов: VK: VPS не получил токен звонка (messages.getCallToken)"))
         assertNull(NativeSessionPolicy.exitReason("[КЛИЕНТ] Все воркеры завершены"))
         assertNull(NativeSessionPolicy.exitReason("[ГРУППА #1] Ошибка кредов:   "))
+    }
+    @Test fun refusedAivpnKeyNamesItsCause() {
+        assertEquals("Доступ по этому ключу AIVPN отозван на сервере", NativeSessionPolicy.startupFailure("ERROR aivpn: Handshake rejected by server: access revoked — not retrying"))
+        assertTrue(NativeSessionPolicy.startupFailure("Handshake rejected by server: client expired — not retrying")!!.contains("истёк"))
+        assertNull(NativeSessionPolicy.startupFailure("Handshake rejected by server: client disabled (reason=3)"))
     }
     @Test fun bridgeAndServerRefusalsKeepTheirExactCause() {
         val bound = NativeSessionPolicy.rejectionMessage("device_mismatch")

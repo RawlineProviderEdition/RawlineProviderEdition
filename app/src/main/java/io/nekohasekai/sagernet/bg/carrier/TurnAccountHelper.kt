@@ -1,5 +1,8 @@
 package app.rawline.mobile.bg.carrier
 
+import app.rawline.mobile.utils.kill
+import app.rawline.mobile.utils.running
+import app.rawline.mobile.utils.waitEnd
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -14,11 +17,11 @@ class TurnAccountHelper private constructor(
     private val lost: AtomicReference<String?>,
 ) : AutoCloseable {
     /** Why the helper stopped serving TURN after it announced its address; null while it serves. */
-    fun lostReason(): String? = lost.get() ?: if (process.isAlive) null else "Помощник TURN для WDTT Plus завершился"
+    fun lostReason(): String? = lost.get() ?: if (process.running()) null else "Помощник TURN для WDTT Plus завершился"
 
     override fun close() {
         runCatching { process.outputStream.write("STOP\n".toByteArray()); process.outputStream.close() }
-        if (!runCatching { process.waitFor(2, TimeUnit.SECONDS) }.getOrDefault(false)) runCatching { process.destroyForcibly() }
+        if (!runCatching { process.waitEnd(2000) }.getOrDefault(false)) runCatching { process.kill() }
     }
 
     fun environment(env: MutableMap<String, String>) {
@@ -32,12 +35,12 @@ class TurnAccountHelper private constructor(
         /** Why the helper will not announce an address, from one of its lines; null while it may still. */
         internal fun failure(line: String): String? = when {
             line.startsWith("CAPTCHA_SOLVE|") ->
-                "VK запросил капчу при получении TURN для WDTT Plus. Повторите подключение позже или заново войдите в аккаунт VK в «Лаборатории аккаунтов»"
+                "Сервис запросил капчу при получении TURN для WDTT Plus. Повторите подключение позже или заново войдите в аккаунт в «Лаборатории аккаунтов»"
             else -> NativeSessionPolicy.startupFailure(line)
         }
 
         /** A credentials error the helper may still retry: it ends nothing, but names the cause if the helper exits. */
-        internal fun lastError(line: String): String? = NativeSessionPolicy.exitReason(line)?.let { "Аккаунт VK не выдал TURN для WDTT Plus: $it" }
+        internal fun lastError(line: String): String? = NativeSessionPolicy.exitReason(line)?.let { "Аккаунт не выдал TURN для WDTT Plus: $it" }
 
         /** The helper's address and key from its announcement line, null for any other line. */
         internal fun parse(line: String): Pair<String, String>? = LINE.find(line.trim())?.let { it.groupValues[1] to it.groupValues[2] }
@@ -69,16 +72,16 @@ class TurnAccountHelper private constructor(
                     }
                 } }
                 // End of output: the helper is gone, so no address will follow (or the announced one stops working).
-                val end = reason ?: "Аккаунт VK не выдал TURN для WDTT Plus: помощник завершился"
+                val end = reason ?: "Аккаунт не выдал TURN для WDTT Plus: помощник завершился"
                 if (announced.get()) lost.compareAndSet(null, end) else outcome.offer(Result.failure(IllegalStateException(end)))
             }, "Rawline-turn-account").apply { isDaemon = true; start() }
             // Interrupted (a cancelled start under runInterruptible) or failed: the helper goes with it.
             val found = try {
                 val result = outcome.poll(timeoutMs.coerceAtLeast(1), TimeUnit.MILLISECONDS)
-                    ?: Result.failure(IllegalStateException("Аккаунт VK не выдал TURN для WDTT Plus"))
+                    ?: Result.failure(IllegalStateException("Аккаунт не выдал TURN для WDTT Plus"))
                 result.getOrThrow()
             } catch (error: Throwable) {
-                runCatching { process.destroyForcibly() }
+                runCatching { process.kill() }
                 throw error
             }
             return TurnAccountHelper(process, found.first, found.second, lost)

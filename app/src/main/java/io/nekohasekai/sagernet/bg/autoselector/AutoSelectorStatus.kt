@@ -53,7 +53,7 @@ data class AutoSelectorStatus(
         val name: String = "",
         val selected: Boolean = false,
         val selectedUdp: Boolean = false,
-        /** ok | degraded | untested | dead | cooldown. */
+        /** ok | degraded | untested | dead | cooldown | suspect | stalled. */
         val state: String = "",
         val rank: Int = 0,
         val qualified: Boolean = false,
@@ -190,6 +190,8 @@ data class AutoSelectorStatus(
         const val STATE_UNTESTED = "untested"
         const val STATE_DEAD = "dead"
         const val STATE_COOLDOWN = "cooldown"
+        const val STATE_SUSPECT = "suspect"
+        const val STATE_STALLED = "stalled"
 
         @JvmField
         val IDLE = AutoSelectorStatus()

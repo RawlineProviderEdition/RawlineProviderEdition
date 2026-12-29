@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -30,7 +32,8 @@ import kotlinx.coroutines.withContext
 class DeployListFragment : Fragment() {
     private lateinit var body: LinearLayout
     private var load: Job? = null
-    private var cachedItems: List<DeployServer> = emptyList()
+    /** What is drawn, null before the first list. */
+    private var shown: String? = null
     private var openSwipe: MobileSwipeTile? = null
     private val kind get() = arguments?.getString("kind").takeIf { it in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "olcrtc") } ?: "mrtt"
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -42,7 +45,9 @@ class DeployListFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(24))
         }
-        render(cachedItems)
+        // The list in memory is there at once; the stored one then redraws it only when it differs.
+        shown = null
+        DeployStore.cached()?.let { all -> render(all.filter { it.kind == kind && !it.isEmptyDraft() }) }
         return ScrollView(requireContext()).apply {
             setBackgroundColor(MobilePalette.screen); isVerticalScrollBarEnabled = false
             addView(body); applyListInsets()
@@ -52,6 +57,7 @@ class DeployListFragment : Fragment() {
     override fun onViewCreated(view: View, state: Bundle?) {
         super.onViewCreated(view, state)
         if (kind == "mrtt") (parentFragment as? ToolbarFragment)?.toolbar?.let { MrttDeployJobs.attach(requireActivity(), it, viewLifecycleOwner) }
+        refresh()
     }
 
     override fun onResume() {
@@ -61,23 +67,28 @@ class DeployListFragment : Fragment() {
 
     private fun refresh() {
         load?.cancel()
-        load = viewLifecycleOwner.lifecycleScope.launch {
+        val loading = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
                 DeployStore.savedServers().filter { it.kind == kind }
             } }
-            result.onSuccess { items -> cachedItems = items; render(items) }
-                .onFailure { Toast.makeText(requireContext(), "Не удалось загрузить список VPS", Toast.LENGTH_LONG).show() }
+            result.onSuccess { items -> render(items) }
+                .onFailure { Toast.makeText(requireContext(), ru("Не удалось загрузить список VPS"), Toast.LENGTH_LONG).show() }
         }
+        load = loading
+        if (shown == null) view?.let(loading::holdFirstFrame)
     }
 
     private fun render(items: List<DeployServer>) {
+        val now = items.joinToString("\n") { it.json.toString() }
+        if (now == shown && openSwipe == null) return
+        shown = now
         body.removeAllViews(); openSwipe = null
         items.forEach { server ->
             val named = server["name"].isNotBlank()
             val subtitle = server["host"].takeIf { named }
             tile(if (named) server["name"] else server["host"], subtitle, R.drawable.ic_mobile_core, server) { open(server.id) }
         }
-        tile("Добавить VPS для деплоя", null, R.drawable.ic_mobile_add) { open(null) }
+        tile(ru("Добавить VPS для деплоя"), null, R.drawable.ic_mobile_add) { open(null) }
     }
 
     private fun open(id: String?) {
@@ -112,7 +123,7 @@ class DeployListFragment : Fragment() {
                 imageTintList = ColorStateList.valueOf(red)
                 this.background = MobilePalette.actionShape(context, red); MobileFeedback.apply(this)
                 setPadding(dp(20), dp(12), dp(20), dp(12))
-                contentDescription = "Удалить VPS из списка"
+                contentDescription = ru("Удалить VPS из списка")
                 setOnClickListener { confirmRemove(server) }
             }
             MobileSwipeTile(requireContext(), tile, View(requireContext()), View(requireContext()), delete, deleteOnly = true).apply {
@@ -128,13 +139,13 @@ class DeployListFragment : Fragment() {
     private fun confirmRemove(server: DeployServer) {
         val context = requireContext()
         if ((DeployEngine.state.value.running && DeployEngine.state.value.serverId == server.id) || app.rawline.mobile.deploy.MrttDeploy.running(server.id))
-            Toast.makeText(context, "Дождитесь завершения операции", Toast.LENGTH_SHORT).show()
-        else MobileAlertDialogBuilder(context).setMessage("Удалить VPS из списка? Сервис на сервере останется.")
+            Toast.makeText(context, ru("Дождитесь завершения операции"), Toast.LENGTH_SHORT).show()
+        else MobileAlertDialogBuilder(context).setMessage(ru("Удалить VPS из списка? Сервис на сервере останется."))
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Удалить") { _, _ -> viewLifecycleOwner.lifecycleScope.launch {
+            .setPositiveButton(ru("Удалить")) { _, _ -> viewLifecycleOwner.lifecycleScope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { DeployStore.remove(server.id) } }
                 if (result.isSuccess) refresh()
-                else Toast.makeText(context, "Не удалось удалить VPS", Toast.LENGTH_LONG).show()
+                else Toast.makeText(context, ru("Не удалось удалить VPS"), Toast.LENGTH_LONG).show()
             } }.show()
     }
 }

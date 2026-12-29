@@ -40,6 +40,23 @@ class PreferenceWidgetLayoutTest {
         }
     }
 
+    /** findPreference returns only the first row of a key, so a repeated row is drawn but does nothing. */
+    @Test fun noFormRepeatsARow() {
+        val app = "http://schemas.android.com/apk/res-auto"
+        val android = "http://schemas.android.com/apk/res/android"
+        val forms = File("src/main/res/xml").listFiles { file -> file.extension == "xml" }!!.sorted()
+        assertTrue(forms.isNotEmpty())
+        val repeated = forms.flatMap { file ->
+            val elements = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(file).getElementsByTagName("*")
+            (0 until elements.length).map { elements.item(it) as Element }
+                .map { it.getAttributeNS(app, "key").ifEmpty { it.getAttributeNS(android, "key") } }
+                .filter { it.isNotEmpty() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+                .map { "${file.name}: $it" }
+        }
+        org.junit.Assert.assertEquals(emptyList<String>(), repeated)
+    }
+
     @Test fun widgetContainerIsVisibleWhenAndroidXInflatesASwitch() {
         val android = "http://schemas.android.com/apk/res/android"
         val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }

@@ -32,8 +32,8 @@ sed -i -e 's/ThroneCore.aar/RawlineCore.aar/g' -e 's/-javapkg=io.throneproj/-jav
 DEST="$PWD/app/libs"
 (cd "$CORE_DIR" && DEST="$DEST" bash script/build_android.sh)
 test -s "$DEST/RawlineCore.aar"
-# Native transport clients are not built here: the release stages them from the verified archives in
-# native-transports.lock.json (scripts/stage_native_transports.py), which a from-source build must replace.
+# Native transport clients are not built here: the release unpacks the verified ones of native/
+# (native-transports.lock.json, scripts/stage_native_transports.py), which a from-source build must replace.
 
 SCHEMA="$PWD/app/src/main/assets/schema/sing-box.json"
 mkdir -p "$(dirname "$SCHEMA")"
@@ -49,6 +49,7 @@ curl -fsSL --retry 3 -o "$ROUTES/srslist.h" https://raw.githubusercontent.com/th
 test -s "$ROUTES/srslist.h"
 curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile \
   | tar -xz --strip-components=1 -C "$ROUTES/profile"
+bash buildScript/fetch_rulesets.sh "$PWD/app/src/main/assets/rule-sets" "$ROUTES/srslist.h"
 
 # Bundle the sing-box dashboard (same as .github/actions/sing-box-dashboard).
 DASHBOARD="$PWD/app/src/main/assets/sb-dashboard"

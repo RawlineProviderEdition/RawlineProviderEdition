@@ -102,7 +102,7 @@ object TestSessionClient {
             if(model?.running==true && spec.kind==TestSpec.KIND_URL && !spec.testCurrent) {
                 val active=mutableState.value.rows.filterValues { it.phase!=RowPhase.DONE }.keys
                 val waiting=mutableQueuedProfiles.value
-                val ping=model?.let { it.kind==TestSpec.KIND_URL && !it.testCurrent }==true
+                val ping=model?.let { it.kind==TestSpec.KIND_URL && !it.compound && !it.testCurrent }==true
                 if(!ping) {
                     // Speed tests stay exclusive: a ping waits for them.
                     val ids=spec.profileIds.filter { it !in active && it !in waiting }.toLongArray()
@@ -146,7 +146,7 @@ object TestSessionClient {
 
     /** Tests every member of group [groupId] in list order. */
     fun startGroup(kind: Int, groupId: Long): Boolean {
-        if (kind == TestSpec.KIND_URL && synchronized(lock) { model?.let { it.running && it.kind == TestSpec.KIND_URL && !it.testCurrent } == true }) {
+        if (kind == TestSpec.KIND_URL && synchronized(lock) { model?.let { it.running && it.kind == TestSpec.KIND_URL && !it.compound && !it.testCurrent } == true }) {
             scope.launch(Dispatchers.IO) {
                 val group = GroupRepo.get(groupId) ?: return@launch
                 start(TestSpec(kind, ProfileManager.memberIds(groupId).toLongArray(), scopeLabel = group.displayName(), sortGroupId = groupId), groupId)
@@ -164,7 +164,7 @@ object TestSessionClient {
 
     /** Tests [profileIds] (a selection or one profile); pass their [groupId] to offer "Sort" afterwards. */
     fun startProfiles(kind: Int, profileIds: List<Long>, groupId: Long = 0L): Boolean {
-        if (kind == TestSpec.KIND_URL && synchronized(lock) { model?.let { it.running && it.kind == TestSpec.KIND_URL && !it.testCurrent } == true })
+        if (kind == TestSpec.KIND_URL && synchronized(lock) { model?.let { it.running && it.kind == TestSpec.KIND_URL && !it.compound && !it.testCurrent } == true })
             return start(TestSpec(kind, profileIds.distinct().toLongArray()), groupId)
         val m = begin(kind, "", groupId, false) ?: return false
         prepare(m) {
@@ -175,6 +175,21 @@ object TestSessionClient {
                 app.getString(R.string.test_panel_scope_selected, ids.size)
             }
             TestSpec(kind, ids.toLongArray(), scopeLabel = label)
+        }
+        return true
+    }
+
+    /** Runs the compound test's [plan] over [profileIds]; false when another session is running. */
+    fun startCompound(profileIds: List<Long>, groupId: Long, plan: CompoundPlan): Boolean {
+        val m = begin(TestSpec.KIND_COMPOUND, "", groupId, false) ?: return false
+        prepare(m) {
+            val ids = profileIds.distinct()
+            val label = if (ids.size == 1) {
+                ProfileManager.getProfile(ids[0])?.let(::profileLabel).orEmpty()
+            } else {
+                app.getString(R.string.test_panel_scope_selected, ids.size)
+            }
+            plan.applyTo(TestSpec(TestSpec.KIND_COMPOUND, ids.toLongArray(), scopeLabel = label))
         }
         return true
     }
@@ -502,6 +517,9 @@ object TestSessionClient {
 
         override fun onServiceResult(profileId: Long, error: String?) =
             event(m) { onServiceResult(profileId, error.orEmpty()) }
+
+        override fun onStep(session: Int, kind: Int, profileIds: LongArray?) =
+            event(m) { beginStep(kind, profileIds ?: LongArray(0)) }
 
         override fun onDone(session: Int, cancelled: Boolean) {
             synchronized(lock) { finishLocked(m, cancelled, TestFailure.NONE) }

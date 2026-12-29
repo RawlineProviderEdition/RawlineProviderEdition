@@ -44,28 +44,56 @@ private fun readJsonCount(obj: JsonObject, key: String, current: Int?): Int? {
     return value
 }
 
+/** readMultiplexCount (xrayMultiplex.cpp): Xray refuses a negative count in settings.multiplex. */
+private fun readMultiplexCount(obj: JsonObject, key: String): Int {
+    val value = obj.int(key)
+    val text = value.toString()
+    if (ParseDiag.active() && !acceptOptional("settings.multiplex.$key", Validation.int(text, 0, XRAY_MUX_MAX_COUNT.toLong()), text)) return 0
+    return value
+}
+
 /** XrayMuxSettings (xrayMultiplex.h:20-35, xrayMultiplex.cpp:154-180): the global preset, or a profile's own under Custom. */
 data class XrayMuxSettings(
-    /** Streams per connection; 0 is Xray's 8 and -1 sends TCP outside the mux. */
+    /** Streams per connection; 0 stands for the old default of 8 and -1 sends TCP outside the mux. */
     val concurrency: Int = 8,
     /** Throne's Xray fork caps the pool here; 0 leaves it unbounded. */
     val max_connections: Int = 0,
-    /** 0 carries UDP on the TCP connections, -1 sends it outside the mux. */
+    /** 0 carries UDP on the TCP connections, -1 gives each UDP flow its own connection. */
     val xudp_concurrency: Int = 16,
     val xudp_proxy_udp443: String = "reject",
 ) {
-    /** XrayMuxSettings::Build (xrayMultiplex.cpp:172-180): the enabled mux object for the Xray config. */
+    /** XrayMuxSettings::Build : the VLESS/VMess settings.multiplex object; empty when neither TCP nor UDP is muxed. */
     fun build(): JsonObject {
+        // In settings.multiplex 0 turns a pool off and UDP without a pool rides the TCP one; UDP kept out of a TCP mux gets a connection per flow.
+        val tcp = if (concurrency < 0) 0 else if (concurrency == 0) 8 else concurrency
+        val udp = if (xudp_concurrency >= 0) xudp_concurrency else if (tcp > 0) 1 else 0
+        if (tcp == 0 && udp == 0) return JsonObject()
         val obj = JsonObject()
-        obj["enabled"] = true
-        if (concurrency != 0) obj["concurrency"] = concurrency
+        if (tcp > 0) obj["maxInnerConns"] = tcp
+        if (udp > 0) obj["xudpMaxInnerConns"] = udp
         if (max_connections > 0) obj["maxConnections"] = max_connections
-        if (xudp_concurrency != 0) obj["xudpConcurrency"] = xudp_concurrency
         if (xudp_proxy_udp443.isNotEmpty()) obj["xudpProxyUDP443"] = xudp_proxy_udp443
         return obj
     }
 
     companion object {
+        /** Xray 26.12.22 renamed both counts of settings.multiplex and ignores the old names, which would switch Mux off. */
+        fun currentMultiplex(multiplex: JsonObject): JsonObject {
+            val out = multiplex.copy()
+            for ((old, now) in listOf("concurrency" to "maxInnerConns", "xudpConcurrency" to "xudpMaxInnerConns")) {
+                if (!out.contains(old)) continue
+                val value = out[old]
+                out.remove(old)
+                if (!out.contains(now)) out[now] = value
+            }
+            return out
+        }
+
+        /** xrayMultiplex::FromLegacyMux: the settings.multiplex of an outbound that still carries the old top-level mux. */
+        fun fromLegacyMux(mux: JsonObject): JsonObject = if (!mux.bool("enabled")) JsonObject() else XrayMuxSettings(
+            mux.int("concurrency"), mux.int("maxConnections"), mux.int("xudpConcurrency"), mux.string("xudpProxyUDP443"),
+        ).build()
+
         /** XrayMuxSettings::Preset (xrayMultiplex.cpp:154-162). */
         @JvmStatic
         fun preset(ctx: BuildContext) = XrayMuxSettings(
@@ -163,6 +191,25 @@ class XrayMultiplex : MuxStateModel<XrayMuxSettings> {
             if (xudpProxyUDP443.isNotEmpty()) q.add("mux_xudp_proxy_udp443" to xudpProxyUDP443)
         }
         return q
+    }
+
+    /** xrayMultiplex::ParseFromMultiplex: Xray's own settings.multiplex, where a count of 0 turns that pool off. */
+    fun parseFromMultiplex(obj: JsonObject) {
+        val renamed = XrayMuxSettings.currentMultiplex(obj)
+        val tcp = readMultiplexCount(renamed, "maxInnerConns")
+        val xudp = readMultiplexCount(renamed, "xudpMaxInnerConns")
+        val connections = readMultiplexCount(obj, "maxConnections")
+        var udp443 = XrayMuxSettings().xudp_proxy_udp443
+        if (obj.contains("xudpProxyUDP443")) {
+            val value = obj.string("xudpProxyUDP443")
+            if (!ParseDiag.active() || acceptOptional("settings.multiplex.xudpProxyUDP443", XrayMuxChecks.xrayXudpProxyUDP443(value), value)) {
+                if (value.isNotEmpty()) udp443 = value
+            }
+        }
+        useDefault = false
+        enabled = tcp > 0 || xudp > 0
+        // Every field is set, so neither the preset nor the legacy xudp default can fill one in.
+        if (enabled) setCustomSettings(XrayMuxSettings(if (tcp > 0) tcp else -1, connections, xudp, udp443)) else clearOwnSettings()
     }
 
     /** xrayMultiplex::ExportToJson (xrayMultiplex.cpp:90-101): {} for Keep Default, {enabled:false} for Off. */

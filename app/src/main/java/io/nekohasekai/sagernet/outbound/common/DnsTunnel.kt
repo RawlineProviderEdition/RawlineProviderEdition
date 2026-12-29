@@ -3,6 +3,7 @@ package app.rawline.mobile.outbound.common
 import app.rawline.mobile.R
 import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.QtStrings
+import app.rawline.mobile.outbound.json.JsonArray
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.link.Base64Strict
@@ -240,6 +241,7 @@ object DnsTunnels {
             if (link.tag.isNotEmpty()) root["tag"] = link.tag
             root["transport"] = transport
             root["backend"] = backend
+            if (link.resolvers.isNotEmpty()) root["resolvers"] = JsonArray.of(*link.resolvers.toTypedArray())
             return "dnst://" + Base64Strict.encode(root.toCompact(), urlSafe = true, padding = false)
         }
         val text = StringBuilder("dnst://${link.domain}/${link.transport}/${link.backend}")

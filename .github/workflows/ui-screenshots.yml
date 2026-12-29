@@ -15,6 +15,9 @@ on:
         description: Capture every settings screen before the VPN checks
         type: boolean
         default: true
+      apis:
+        description: Android API levels to run on
+        default: '[35, 24, 25, 26, 27]'
 permissions:
   contents: read
   actions: read
@@ -23,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 25, 26, 27]
+        api: ${{ fromJSON(inputs.apis) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -44,7 +47,7 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
           IMAGE=google_apis
-          if [[ "${{ matrix.api }}" == 27 ]]; then IMAGE=default; fi
+          if [[ "${{ matrix.api }}" == 27 || "${{ matrix.api }}" == 24 ]]; then IMAGE=default; fi
           yes | "$SDK/sdkmanager" "system-images;android-${{ matrix.api }};$IMAGE;x86_64" 'emulator' 'platform-tools' > /dev/null || test -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/$IMAGE/x86_64"
           "$SDK/avdmanager" create avd -n rawline-preview -k "system-images;android-${{ matrix.api }};$IMAGE;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/rawline-preview.avd" --force
           test -f "$ANDROID_AVD_HOME/rawline-preview.ini"
@@ -53,10 +56,11 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd rawline-preview -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
           for attempt in $(seq 1 180); do
-            if test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
+            # adb itself can hang on an emulator that is still starting: 40 minutes were lost to one call once.
+            if test "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
             sleep 3
           done
-          test "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
           "$ANDROID_HOME/platform-tools/adb" shell input keyevent 82
           "$ANDROID_HOME/platform-tools/adb" shell settings put global window_animation_scale 0
           "$ANDROID_HOME/platform-tools/adb" shell settings put global transition_animation_scale 0
@@ -74,6 +78,21 @@ jobs:
           PACKAGE=$("$ANDROID_HOME/platform-tools/adb" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\).*/\1/p' | tr -d '\r')
           test -n "$PACKAGE"
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package "$PACKAGE" | grep -F 'primaryCpuAbi=x86_64'
+      - name: Verify every transport client starts on old Android
+        if: matrix.api <= 27
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          PACKAGE=$("$ADB" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\).*/\1/p' | tr -d '\r' | head -1)
+          APK_PATH=$("$ADB" shell pm path "$PACKAGE" | tr -d '\r' | sed -n 's/^package://p' | head -1)
+          DIR="$(dirname "$APK_PATH")/lib/x86_64"
+          for NAME in qwdtt mrtt mdtt csqtt_transport csqtt_compat csqttr csqtt26 wdttplus freeturn openflux openfluxkey olcrtc dnstun slipstream masterdns cottendns soar s3bypass aivpn sstp; do
+            # No configuration: the client complains or waits. The system linker's refusal is the failure looked for.
+            "$ADB" shell "test -f $DIR/lib$NAME.so && echo PRESENT; $DIR/lib$NAME.so </dev/null 2>&1 & P=\$!; sleep 2; kill \$P 2>/dev/null; true" | tr -d '\r' | head -c 600 > client.txt || true
+            printf '== %s\n' "$NAME" | cat - client.txt; echo
+            grep -q PRESENT client.txt
+            if grep -qiE 'CANNOT LINK|cannot locate symbol|not executable|Permission denied|inaccessible|bad ELF' client.txt; then exit 1; fi
+          done | tee ui-screenshots/old-android-clients.txt
       - name: Capture real application screens
         if: ${{ inputs.full_ui || matrix.api <= 27 }}
         env:
@@ -102,7 +121,7 @@ jobs:
           TEST_PACKAGE=$("$ADB" shell pm list packages | sed -n 's/^package:\(app.rawline.mobile[^[:space:]]*\.test\).*/\1/p' | tr -d '\r')
           PACKAGE=${TEST_PACKAGE%.test}
           "$ADB" shell am instrument -w -e class app.rawline.mobile.LogsAndAuthRegressionTest,app.rawline.mobile.LargeSubscriptionUiRegressionTest,app.rawline.mobile.LocalProxySecurityTest,app.rawline.mobile.TransportRegressionTest "$TEST_PACKAGE/androidx.test.runner.AndroidJUnitRunner" | tee ui-screenshots/logs-auth-regression.txt
-          grep -F 'OK (7 tests)' ui-screenshots/logs-auth-regression.txt
+          grep -F 'OK (9 tests)' ui-screenshots/logs-auth-regression.txt
           for IMAGE in openconnect-auth-form.png openconnect-auth-groups.png logs-follow-bottom.png large-subscription-expanded.png mrtt-editor.png; do
             "$ADB" exec-out run-as "$PACKAGE" cat "files/$IMAGE" > "ui-screenshots/$IMAGE"
           done

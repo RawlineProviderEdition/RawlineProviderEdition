@@ -389,7 +389,11 @@ object RouteShare {
             "override_address" -> rule.override_address = scalar
             "override_port" -> rule.override_port = scalar
             "disabled" -> rule.disabled = scalar == "true"
-            "tls_fragment" -> rule.tls_fragment = scalar == "true"
+            // sing-box 1.15 names the method instead: segment, disorder (its variant) or record.
+            "tls_fragment" -> {
+                rule.tls_fragment = scalar in listOf("true", "segment", "disorder")
+                if (scalar == "record") rule.tls_record_fragment = true
+            }
             "tls_fragment_fallback_delay" -> rule.tls_fragment_fallback_delay = scalar
             "tls_record_fragment" -> rule.tls_record_fragment = scalar == "true"
             "tls_spoof" -> rule.tls_spoof = scalar

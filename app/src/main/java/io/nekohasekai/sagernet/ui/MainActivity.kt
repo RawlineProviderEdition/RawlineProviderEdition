@@ -88,7 +88,7 @@ class MainActivity : ThemedActivity(),
     private fun finishModeSwitch(state: BaseService.State) {
         if (!modeSwitchForeground) return
         val mode = modeSwitch.takeAfterStop(state) ?: return
-        DataStore.serviceMode = mode
+        app.rawline.mobile.ui.settings.ServiceModes.store(this, mode)
         app.rawline.mobile.ui.test.TestSessionClient.stop()
         startFromUi()
     }
@@ -219,6 +219,7 @@ class MainActivity : ThemedActivity(),
             }
         })
 
+        FirstFrame.animate(supportFragmentManager)
         val restored = supportFragmentManager.findFragmentById(R.id.fragment_holder)
         if (savedInstanceState == null || restored is ConfigurationFragment) {
             displayFragmentWithId(homeId)
@@ -382,7 +383,7 @@ class MainActivity : ThemedActivity(),
         if (scheme == "content" || scheme == "file") return openFile(uri)
         val link = uri.toString()
         if (SubscribeFlows.subscribeLink(link) != null) displayFragmentWithId(homeId)
-        if (scheme == "happ" || scheme == "incy" || scheme == "http" || scheme == "https" || scheme == "clash" || (scheme == "rawline" || scheme == "throne") && !uri.host.equals("add", ignoreCase = true)) {
+        if (scheme == "mrttsub" || scheme == "happ" || scheme == "incy" || scheme == "http" || scheme == "https" || scheme == "clash" || (scheme == "rawline" || scheme == "throne") && !uri.host.equals("add", ignoreCase = true)) {
             SubscribeFlows.importText(this, link)
         } else {
             runOnDefaultDispatcher { importProfile(uri) }
@@ -420,7 +421,7 @@ class MainActivity : ThemedActivity(),
     suspend fun importProfile(uri: Uri) {
         val link = uri.toString()
         val result = try {
-            ProfileImport.parse(link, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext())
+            ProfileImport.parse(link, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext(), DataStore.subSplitBalancers)
         } catch (e: Exception) {
             onMainDispatcher {
                 alert(e.readableMessage).show()
@@ -477,6 +478,9 @@ class MainActivity : ThemedActivity(),
                 home.refresh()
                 return
             }
+        }
+        supportFragmentManager.findFragmentById(R.id.fragment_holder)?.let {
+            if (FirstFrame.isOpening(it) && it.javaClass == fragment.javaClass) return binding.drawerLayout.closeDrawers()
         }
         currentMainFragment = fragment
         val transaction=supportFragmentManager.beginTransaction()
@@ -601,8 +605,9 @@ class MainActivity : ThemedActivity(),
         if (errorBar?.isShownOrQueued == true && errorShown == message) return
         errorShown = message
         val warpTransportError = message.contains(app.rawline.mobile.outbound.config.WarpHop.TCP_ONLY_ERROR)
-        val bar = snackbar(if (warpTransportError) getString(R.string.warp_tcp_only_error) else message).setDuration(Snackbar.LENGTH_LONG)
-        if (warpTransportError) {
+        val warpMissing = message.contains(app.rawline.mobile.outbound.config.WarpHop.MISSING_ERROR)
+        val bar = snackbar(if (warpMissing) app.rawline.mobile.utils.ru(app.rawline.mobile.outbound.config.WarpHop.MISSING_ERROR) else if (warpTransportError) getString(R.string.warp_tcp_only_error) else message).setDuration(Snackbar.LENGTH_LONG)
+        if (warpTransportError || warpMissing) {
             bar.setAction(R.string.warp_settings) {
                 openSettingsScreen(app.rawline.mobile.ui.settings.WarpSettingsFragment::class.java.name, getString(R.string.warp_settings))
             }

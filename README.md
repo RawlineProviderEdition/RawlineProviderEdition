@@ -6,15 +6,14 @@
 
 **Android-клиент на ядрах sing-box и Xray**
 
-Форк [ThroneForAndroid](https://github.com/throneproj/ThroneForAndroid)
-
-![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Go](https://img.shields.io/badge/Go-00ADD8?style=for-the-badge&logo=go&logoColor=white)
-[![sing-box](https://img.shields.io/badge/sing--box-1F2937?style=for-the-badge)](https://github.com/SagerNet/sing-box)
-[![Xray](https://img.shields.io/badge/Xray-2563EB?style=for-the-badge)](https://github.com/XTLS/Xray-core)
-
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fttrroyy%2FRawlineMobile%2Fdownload-counts%2Fdownloads.json&label=downloads-total&cacheSeconds=3600)](https://github.com/ttrroyy/RawlineMobile/releases)
+<p>
+<a href="https://www.android.com"><img src="docs/badges/android.svg" alt="Android"></a>
+<a href="https://kotlinlang.org"><img src="docs/badges/kotlin.svg" alt="Kotlin"></a>
+<a href="https://go.dev"><img src="docs/badges/go.svg" alt="Go"></a>
+<a href="https://github.com/SagerNet/sing-box"><img src="docs/badges/sing-box.svg" alt="sing-box"></a>
+<a href="https://github.com/XTLS/Xray-core"><img src="docs/badges/xray.svg" alt="Xray"></a>
+<a href="https://t.me/raw_comm"><img src="docs/badges/telegram.svg" alt="Telegram"></a>
+</p>
 
 </div>
 
@@ -59,7 +58,7 @@
 
 ## Сборка
 
-APK собирает CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml), шаги - в [`.github/actions/android-build`](.github/actions/android-build). Нативные клиенты протоколов собираются отдельно ([`carriers.yml`](.github/workflows/carriers.yml)) из закреплённых коммитов оригинальных репозиториев; их архивы и контрольные суммы записаны в [`native-transports.lock.json`](native-transports.lock.json), а `scripts/stage_native_transports.py` скачивает и проверяет их перед сборкой.
+APK собирает CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml), шаги - в [`.github/actions/android-build`](.github/actions/android-build). Нативные клиенты протоколов собираются отдельно ([`carriers.yml`](.github/workflows/carriers.yml)) из закреплённых коммитов оригинальных репозиториев; готовые файлы лежат в папке [`native`](native), исходные коммиты и контрольные суммы - в [`native-transports.lock.json`](native-transports.lock.json), а `scripts/stage_native_transports.py` проверяет и распаковывает их перед сборкой.
 
 ## Лицензия
 
@@ -74,7 +73,7 @@ APK собирает CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml),
 - S3 Bypass и TrustTunnel: [s3-bypass](https://github.com/SpaceNeuroX/s3-bypass), [Xray-core-fedarisha](https://github.com/Fedarisha/Xray-core-fedarisha), [sing-trusttunnel](https://github.com/xchacha20-poly1305/sing-trusttunnel), [TrustTunnelClient](https://github.com/TrustTunnel/TrustTunnelClient)
 - SSTP: [SwiftSSTP](https://github.com/alichdrdzn/swiftsstp)
 - Обфускация WireGuard: [wg-obfuscator](https://github.com/ClusterM/wg-obfuscator), [Phobos](https://github.com/Ground-Zerro/Phobos), [xt_wgobfs](https://github.com/infinet/xt_wgobfs), [rs-wgobfs](https://github.com/infinet/rs-wgobfs)
-- Прочее: [routeprofiles](https://github.com/throneproj/routeprofiles), [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard), [flag-icons](https://github.com/lipis/flag-icons), шрифт [Geologica](https://github.com/monokromskriftforlag/geologisk)
+- Прочее: [routeprofiles](https://github.com/throneproj/routeprofiles), [sing-box-dashboard](https://github.com/SagerNet/sing-box-dashboard), [flag-icons](https://github.com/lipis/flag-icons), шрифт [Geologica](https://fonts.google.com/specimen/Geologica)
 
 ## Обсуждение и поддержка
 

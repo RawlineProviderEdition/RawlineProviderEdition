@@ -87,9 +87,9 @@ func makeClient(c config) (client.Config, error) {
 		if c.Transport != "vp8channel" {
 			return client.Config{}, errors.New("VK Calls, VK Teams, MTS Link and DION require vp8channel")
 		}
-	case "salutejazz", "max", "ktalk":
+	case "salutejazz", "max", "ktalk", "bitrix24":
 		if c.Transport != "datachannel" {
-			return client.Config{}, errors.New("SaluteJazz, MAX and Kontur Talk require datachannel")
+			return client.Config{}, errors.New("SaluteJazz, MAX, Kontur Talk and Bitrix24 require datachannel")
 		}
 		if c.Provider == "max" && strings.TrimSpace(c.Token) == "" {
 			return client.Config{}, errors.New("MAX requires a calls token")
@@ -118,7 +118,7 @@ func makeClient(c config) (client.Config, error) {
 	switch c.Transport {
 	case "datachannel":
 	case "vp8channel":
-		cfg.TransportOptions = client.VP8Options{FPS: get("vp8-fps", 30, 1, 120), BatchSize: get("vp8-batch", 64, 1, 64)}
+		cfg.TransportOptions = client.VP8Options{FPS: get("vp8-fps", 60, 1, 120), BatchSize: get("vp8-batch", 64, 1, 64)}
 	case "seichannel":
 		cfg.TransportOptions = client.SEIOptions{FPS: get("fps", 30, 1, 120), BatchSize: get("batch", 64, 1, 64), FragmentSize: get("frag", 900, 1, 65535), AckTimeoutMS: get("ack-ms", 2000, 1, 60000)}
 	case "videochannel":

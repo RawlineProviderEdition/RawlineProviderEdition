@@ -20,7 +20,9 @@ import app.rawline.mobile.outbound.json.JsonWriter
 import app.rawline.mobile.outbound.link.Base64Strict
 import app.rawline.mobile.outbound.link.LinkCodec
 import app.rawline.mobile.outbound.link.LinkParser
+import app.rawline.mobile.outbound.types.Chain
 import app.rawline.mobile.outbound.types.Custom
+import app.rawline.mobile.outbound.types.EmbeddedHops
 import app.rawline.mobile.outbound.types.OpenConnect
 import app.rawline.mobile.outbound.types.OpenVpn
 import app.rawline.mobile.outbound.types.Shadowsocks
@@ -76,6 +78,7 @@ object ProfileImport {
         text: String,
         preference: OutboundFactory.XrayVlessPreference = OutboundFactory.DEFAULT_XRAY_VLESS_PREFERENCE,
         ctx: BuildContext = BuildContext.DEFAULT,
+        splitBalancers: Boolean = false,
     ): Result {
         var body = Scan.trim(text)
         if (body.isEmpty()) return Result(emptyList(), emptyList())
@@ -86,7 +89,7 @@ object ProfileImport {
         } else if (Scan.looksLikeUrlSafeBase64(body)) {
             Scan.decodeBase64UrlSafe(body)?.let { body = it }
         }
-        val parser = Parser(preference, ctx)
+        val parser = Parser(preference, ctx, splitBalancers)
         // Every import reads its documents here: relay profiles fill what their links leave out from the chosen defaults.
         app.rawline.mobile.outbound.RelayImportDefaults.importing {
             parser.document(body, allowBase64 = false, needParse = true, depth = 0)
@@ -135,6 +138,30 @@ object ProfileImport {
     private fun parserError(message: String, field: String = "") = Issue(Severity.Error, field, message)
 
     private fun parserWarning(message: String, field: String = "") = Issue(Severity.Warning, field, message)
+
+    /** lostHopIssue (SubscriptionParser.cpp): dialed without the hop its config names, the server would see the user's own address. */
+    private fun lostHopIssue(tag: String) = parserError(vtr(R.string.validation_import_lost_hop, elide(tag)))
+
+    /** What an entry names as the way to it: a server, or something that only passes traffic on, whose own way then counts. */
+    private class FrontHop(val outbound: Outbound?, val next: String)
+
+    /** sing-box matches option names in any case. */
+    private fun singBoxDetour(out: JsonObject): String {
+        for (key in out.sortedKeys()) {
+            if (!key.equals("detour", ignoreCase = true)) continue
+            // Since 1.15.0-beta.5 it may be an object: its tag and options this core does not know, which name no hop here.
+            if (out.isObject(key)) {
+                val reference = out.obj(key)
+                return reference.string("tag").takeIf { it.isNotEmpty() && reference.sortedKeys().size == 1 } ?: reference.toCompact()
+            }
+            if (out.string(key).isNotEmpty()) return out.string(key)
+        }
+        return ""
+    }
+
+    /** The outbound this one dials through; panels still write proxySettings, which Xray replaced with sockopt.dialerProxy. */
+    private fun xrayHopTag(out: JsonObject): String =
+        out.obj("streamSettings").obj("sockopt").string("dialerProxy").ifEmpty { out.obj("proxySettings").string("tag") }
 
     private fun elide(text: String): String {
         val trimmed = text.trim()
@@ -364,7 +391,11 @@ object ProfileImport {
             differs(reality, "mldsa65Verify", s.reality.mldsa65Verify)
     }
 
-    private class Parser(private val preference: OutboundFactory.XrayVlessPreference, private val ctx: BuildContext) {
+    private class Parser(
+        private val preference: OutboundFactory.XrayVlessPreference,
+        private val ctx: BuildContext,
+        private val splitBalancers: Boolean,
+    ) {
         val produced = ArrayList<Outbound>()
         val reports = ArrayList<ParseReport>()
 
@@ -420,6 +451,45 @@ object ProfileImport {
             }
         }
 
+        /**
+         * Parser::acceptThrough: [accept] for an entry reached through [first]: the servers on the way go in front of
+         * it, as one chain profile.
+         */
+        private fun acceptThrough(outbound: Outbound?, parsed: Boolean, issues: MutableList<Issue>, first: String,
+                                  find: (String) -> FrontHop?, source: () -> String) {
+            if (outbound == null || !parsed || first.isEmpty()) return accept(outbound, parsed, issues, source)
+            val hops = arrayListOf(outbound)
+            val seen = HashSet<String>()
+            var tag = first
+            while (tag.isNotEmpty()) {
+                val hop = if (seen.add(tag)) find(tag) else null
+                if (hop == null) {
+                    issues.add(lostHopIssue(tag))
+                    return report(source, false, issues)
+                }
+                hop.outbound?.let { hops.add(0, it) }
+                tag = hop.next
+            }
+            if (hops.size == 1) return accept(outbound, parsed, issues, source)
+            if (!usable(outbound, issues)) return report(source, false, issues)
+            val chain = Chain()
+            chain.name = outbound.name
+            hops.mapTo(chain.list) { EmbeddedHops.embed(it) }
+            accept(chain, true, issues, source)
+        }
+
+        /** The checks of [accept] on a hop, with no report of its own. */
+        private fun usable(outbound: Outbound, issues: MutableList<Issue> = ArrayList()): Boolean {
+            try {
+                outbound.stripForeignState(issues)
+                outbound.validate(issues, ctx)
+            } catch (e: RuntimeException) {
+                issues.add(parserError(e.message ?: e.javaClass.simpleName))
+            }
+            CoreSupport.problem(outbound)?.let { issues.add(parserError(it)) }
+            return !Validation.hasError(issues)
+        }
+
         /** [ParseDiag.scoped], with an unexpected exception of [parse] reported as this item's error instead of aborting the import. */
         private inline fun guarded(issues: MutableList<Issue>, parse: () -> Boolean): Boolean = try {
             ParseDiag.scoped(issues, parse)
@@ -455,7 +525,7 @@ object ProfileImport {
                 if (Scan.matchingClose(text, 0) == text.length - 1) {
                     val value = JsonInput.parseValue(text)
                     if (value is JsonObject || value is JsonArray) {
-                        json(value, text)
+                        json(value, text, depth)
                         return
                     }
                 }
@@ -493,7 +563,7 @@ object ProfileImport {
             if ((text[0] == '{' || text[0] == '[') && Scan.matchingClose(text, 0) == text.length - 1) {
                 val value = JsonInput.parseValue(text)
                 if (value is JsonObject || value is JsonArray) {
-                    json(value, text)
+                    json(value, text, depth)
                     return
                 }
             }
@@ -548,14 +618,47 @@ object ProfileImport {
             reportDocument("", listOf(parserError(message)))
         }
 
+        /** One link: a string of a list may also be a whole document, which [json] reads itself. */
+        private val SINGLE_LINK = Regex("[A-Za-z][A-Za-z0-9+.-]*://[^\\r\\n]+")
+
         /** Parser::json (SubscriptionParser.cpp): Xray first, its configs share the `outbounds` wrapper with sing-box. */
         private fun json(doc: Any, text: String, jsonDepth: Int = 0) {
             if(jsonDepth>MAX_DEPTH) { log("JSON profile nesting limit exceeded");return }
+            // MRTT's list formats: the links themselves, or objects that hold one.
+            val links = when {
+                doc is JsonArray -> doc
+                doc is JsonObject && doc.isArray("links") -> doc.array("links")
+                doc is JsonObject && doc.isArray("connections") -> doc.array("connections")
+                else -> null
+            }?.map { item ->
+                when {
+                    item is String -> item.trim()
+                    item is JsonObject && !item.contains("type") && !item.contains("protocol") ->
+                        listOf("link","uri","url").map { item.string(it).trim() }.firstOrNull { it.contains("://") }.orEmpty()
+                    else -> ""
+                }
+            }
+            if (!links.isNullOrEmpty() && links.all(SINGLE_LINK::matches)) { links.forEach { link(it, jsonDepth + 1, "") }; return }
             // Process heterogeneous arrays independently; one native transport must not hide its neighbours.
             if (doc is JsonArray) {
+                // Xray outbounds may dial through each other, so a list of nothing else is read together.
+                if (doc.isNotEmpty() && doc.all { it is JsonObject && xraySubType(it) == XraySubType.OutboundObject && it.string("protocol") != "fedarisha" }) {
+                    xray(doc, XraySubType.OutboundJsonArray)
+                    return
+                }
+                // Outbounds that dial through each other are read together, or their chains would be lost.
+                fun singBoxEntry(item: Any) = item is JsonObject &&
+                    (OutboundFactory.typeForSingBox(item.string("type")) != null || isSingBoxInfraType(item.string("type")))
+                val chained = doc.any { it is JsonObject && singBoxEntry(it) && singBoxDetour(it).isNotEmpty() }
+                if (chained) {
+                    val together = JsonArray()
+                    doc.filter(::singBoxEntry).forEach(together::add)
+                    singBox(together, SingBoxSubType.OutboundJsonArray, jsonDepth)
+                }
                 for (item in doc) {
+                    if (chained && singBoxEntry(item)) continue
                     // As on the desktop, each Xray config in an array is self-contained and runs verbatim.
-                    if (item is JsonObject && xraySubType(item) == XraySubType.OutboundInJson) Custom.fromXrayFullConfig(item)?.let(::produce)
+                    if (item is JsonObject && xraySubType(item) == XraySubType.OutboundInJson) { if (!balancerServers(item)) Custom.fromXrayFullConfig(item)?.let(::produce) }
                     else if (item is JsonObject) json(item, item.toCompact(),jsonDepth+1) else log("Invalid profile JSON item")
                 }
                 return
@@ -580,7 +683,8 @@ object ProfileImport {
                 // a bare outbounds list becomes one profile per outbound.
                 if (doc.contains("outbounds") && hasXrayOutbound(doc.array("outbounds")) &&
                         listOf("routing","dns","observatory","burstObservatory","policy","reverse","fakedns").any(doc::contains)) {
-                    produce(Custom.fromXrayFullConfig(doc)); return
+                    if (!balancerServers(doc)) produce(Custom.fromXrayFullConfig(doc))
+                    return
                 }
                 // A sing-box config becomes one profile per outbound and endpoint, as on the desktop:
                 // its route and groups would replace the app's own routing.
@@ -618,9 +722,16 @@ object ProfileImport {
                 if(type.isNotEmpty() && OutboundFactory.canonicalType(type) in OutboundFactory.ALL_TYPES) {
                     val outbound=OutboundFactory.newByType(type)
                     if(!outbound.invalid && outbound.parseFromJson(doc)) {
+                        if(outbound is app.rawline.mobile.outbound.types.Http) outbound.assumeInsecureUnlessStated(doc)
                         val exported=outbound.exportToJson()
-                        if(doc.all { (key,value) -> exported.contains(key) &&
-                                app.rawline.mobile.outbound.json.JsonWriter.write(value)==app.rawline.mobile.outbound.json.JsonWriter.write(exported[key]) }) {
+                        // Ours, not the document's: it must not make the profile look different from its source.
+                        if(outbound is app.rawline.mobile.outbound.types.Http && outbound.insecureAssumed) exported.obj("tls").remove("insecure")
+                        // The core names some of our fields and types its own way; Rawline for iOS shares that form.
+                        if(doc.all { (key,value) ->
+                                val own=if(key=="workers") "worker_count" else key
+                                if(key=="type") return@all true
+                                exported.contains(own) &&
+                                app.rawline.mobile.outbound.json.JsonWriter.write(value)==app.rawline.mobile.outbound.json.JsonWriter.write(exported[own]) }) {
                             produce(outbound);return
                         }
                     }
@@ -644,7 +755,7 @@ object ProfileImport {
                 return
             }
             if (subType != SingBoxSubType.Invalid) {
-                singBox(doc, subType)
+                singBox(doc, subType, jsonDepth)
                 return
             }
 
@@ -686,7 +797,7 @@ object ProfileImport {
             outbounds.any { it is JsonObject && it.contains("protocol") && !it.contains("type") }
 
         /** Parser::singBox (SubscriptionParser.cpp). */
-        private fun singBox(doc: Any, type: SingBoxSubType) {
+        private fun singBox(doc: Any, type: SingBoxSubType, jsonDepth: Int) {
             val outbounds: JsonArray
             val endpoints: JsonArray
             when (type) {
@@ -703,6 +814,29 @@ object ProfileImport {
 
                 else -> return
             }
+            val byTag = HashMap<String, JsonObject>()
+            for (list in listOf(outbounds, endpoints)) for (out in list.filterIsInstance<JsonObject>()) {
+                if (out.string("tag").isNotEmpty()) byTag.putIfAbsent(out.string("tag"), out)
+            }
+            // ShadowTLS carries the connection to its own server, so the entry behind it names none.
+            fun prepared(out: JsonObject): JsonObject {
+                val front = byTag[singBoxDetour(out)]
+                val result = out.copy()
+                for (key in out.sortedKeys()) if (key.equals("detour", ignoreCase = true)) result.remove(key)
+                if (front?.string("type") == "shadowtls" && result.string("server").isEmpty()) {
+                    for (key in listOf("server", "server_port")) front[key]?.let { result[key] = it }
+                }
+                return result
+            }
+            val found = HashMap<String, FrontHop?>()
+            fun find(tag: String): FrontHop? = found.getOrPut(tag) {
+                val out = byTag[tag] ?: return@getOrPut null
+                if (out.string("type") == "direct") return@getOrPut FrontHop(null, singBoxDetour(out))
+                val hop = OutboundFactory.newByType(OutboundFactory.typeForSingBox(out.string("type")) ?: return@getOrPut null)
+                val issues = ArrayList<Issue>()
+                val parsed = !hop.invalid && guarded(issues) { hop.parseFromJson(prepared(out)) }
+                if (parsed && usable(hop, issues)) FrontHop(hop, singBoxDetour(out)) else null
+            }
             fun handle(value: Any, endpoint: Boolean, index: Int) {
                 val out = value as? JsonObject ?: return
                 val source = { singBoxSource(endpoint, out.string("tag"), index) }
@@ -715,7 +849,7 @@ object ProfileImport {
                 if (profileType == null) {
                     if (isSingBoxInfraType(type)) return
                     val before = produced.size + reports.size
-                    json(out, out.toCompact(), 1)
+                    json(out, out.toCompact(), jsonDepth + 1)
                     if (produced.size + reports.size != before) return
                     val message = if (type.isEmpty()) vtr(R.string.validation_import_missing_type)
                     else vtr(R.string.validation_import_singbox_unsupported, type)
@@ -724,11 +858,21 @@ object ProfileImport {
                 }
                 val outbound = OutboundFactory.newByType(profileType)
                 val issues = ArrayList<Issue>()
-                val parsed = !outbound.invalid && guarded(issues) { outbound.parseFromJson(out) }
-                accept(outbound, parsed, issues, source)
+                val parsed = !outbound.invalid && guarded(issues) { outbound.parseFromJson(prepared(out)) }
+                acceptThrough(outbound, parsed, issues, singBoxDetour(out), ::find, source)
             }
             for ((i, outbound) in outbounds.withIndex()) handle(outbound, false, i + 1)
             for ((i, endpoint) in endpoints.withIndex()) handle(endpoint, true, i + 1)
+        }
+
+        /** The "Xray balancers in subscriptions" setting: a config with balancers becomes its servers, one profile each. */
+        private fun balancerServers(cfg: JsonObject): Boolean {
+            if (!splitBalancers) return false
+            val servers = app.rawline.mobile.outbound.config.XrayBalancers.split(cfg)
+            for ((i, server) in servers.withIndex()) {
+                if (server.whole) produce(Custom.fromXrayFullConfig(server.config)) else xrayOutbound(server.config, i + 1)
+            }
+            return servers.isNotEmpty()
         }
 
         /** Parser::xray (SubscriptionParser.cpp). */
@@ -737,6 +881,7 @@ object ProfileImport {
             if (type == XraySubType.ConfigJsonArray) {
                 for ((i, c) in (doc as JsonArray).withIndex()) {
                     val cfg = c as? JsonObject ?: continue
+                    if (balancerServers(cfg)) continue
                     val custom = Custom.fromXrayFullConfig(cfg) ?: continue
                     val remarks = cfg.string("remarks")
                     accept(custom, true, ArrayList()) { xrayConfigSource(remarks, i + 1) }
@@ -754,9 +899,39 @@ object ProfileImport {
                 accept(custom, custom != null, ArrayList()) { xrayConfigSource(cfg.string("remarks"), 1) }
                 return
             }
+            // As on the desktop, a server another one dials through is a link of that chain, not a server of its own.
+            // Dialing only through a fragmenting freedom reaches the server from the same address, so those still split.
+            val objects = outbounds.filterIsInstance<JsonObject>()
+            val byTag = HashMap<String, JsonObject>()
+            for (out in objects) if (out.string("tag").isNotEmpty()) byTag.putIfAbsent(out.string("tag"), out)
+            fun hops(out: JsonObject): List<JsonObject> {
+                val chain = arrayListOf(out)
+                var next = byTag[xrayHopTag(out)]
+                while (next != null && chain.none { it === next }) {
+                    chain.add(next)
+                    next = byTag[xrayHopTag(next)]
+                }
+                return chain
+            }
+            fun server(out: JsonObject) = !isXrayInfraProtocol(out.string("protocol"))
+            val linked = objects.filter(::server).flatMap { hops(it).drop(1) }
             for ((i, o) in outbounds.withIndex()) {
                 val out = o as? JsonObject ?: continue
-                xrayOutbound(out, i + 1)
+                val chain = hops(out)
+                if (server(out) && linked.any { it === out }) continue
+                if (server(out) && chain.drop(1).any(::server)) {
+                    // Only the outbounds go: with no routing Xray sends everything to the first one, the head of the chain.
+                    val list = JsonArray()
+                    chain.forEach(list::add)
+                    val cfg = JsonObject()
+                    cfg["outbounds"] = list
+                    val custom = Custom.fromXrayFullConfig(cfg)
+                    val tag = out.string("tag")
+                    if (tag.isNotEmpty()) custom?.name = tag
+                    accept(custom, custom != null, ArrayList()) { xraySource(tag, i + 1) }
+                    continue
+                }
+                xrayOutbound(out, i + 1, lostHop = if (chain.size == 1) xrayHopTag(out) else "")
             }
         }
 
@@ -766,7 +941,7 @@ object ProfileImport {
          * safe; everything else is a custom `xrayoutbound` whose config is the Indented JSON text, named after the tag.
          * Android keeps a VLESS outbound over a network the xrayvless profile does not model custom too.
          */
-        private fun xrayOutbound(out: JsonObject, index: Int) {
+        private fun xrayOutbound(out: JsonObject, index: Int, lostHop: String = "") {
             if (out.isEmpty() || isXrayInfraProtocol(out.string("protocol"))) return
             val source = { xraySource(out.string("tag"), index) }
             val verbatimIssues = ArrayList<Issue>()
@@ -789,6 +964,7 @@ object ProfileImport {
                         // A verbatim copy keeps the original values, so it fits only when Xray accepts them and the typed parse fixed nothing.
                         if (unmodelled.isEmpty() || Validation.hasError(checked) || issues.isNotEmpty() || xrayTypedRepaired(out, vless)) {
                             for (key in unmodelled) issues.add(xrayUnmodelledIssue(key))
+                            if (lostHop.isNotEmpty()) issues.add(lostHopIssue(lostHop))
                             accept(vless, true, issues, source)
                             return
                         }
@@ -857,10 +1033,24 @@ object ProfileImport {
                     reportDocument("", listOf(parserError(message)))
                     return
                 }
+                val byName = HashMap<String, JsonObject>()
+                for (node in proxies) ClashProxy(node).string("name").let { if (it.isNotEmpty()) byName.putIfAbsent(it, node) }
+                val found = HashMap<String, FrontHop?>()
+                fun find(name: String): FrontHop? = found.getOrPut(name) {
+                    val node = byName[name] ?: return@getOrPut if (name == "DIRECT") FrontHop(null, "") else null
+                    val proxy = ClashProxy(node)
+                    val next = proxy.string("dialer-proxy")
+                    if (proxy.type == "direct") return@getOrPut FrontHop(null, next)
+                    val profileType = OutboundFactory.typeForClash(proxy.type) ?: return@getOrPut null
+                    val hop = OutboundFactory.newByType(if (clashUsesXrayVless(proxy)) "xrayvless" else profileType)
+                    val issues = ArrayList<Issue>()
+                    val parsed = guarded(issues) { hop.parseFromClash(node) }
+                    if (parsed && CoreSupport.clashProblem(proxy, hop) == null && usable(hop, issues)) FrontHop(hop, next) else null
+                }
                 for ((i, node) in proxies.withIndex()) {
                     val index = i + 1
                     try {
-                        clashProxy(node, index)
+                        clashProxy(node, index, ::find)
                     } catch (e: Exception) {
                         val reason = e.message?.takeIf { it.isNotBlank() }?.let { vtr(R.string.validation_import_clash_unreadable_reason, it) }
                             ?: vtr(R.string.validation_import_clash_unreadable)
@@ -875,7 +1065,8 @@ object ProfileImport {
         }
 
         /** Parser::clashProxy: the scope covers the whole read of the entry, as the desktop's struct decode does. */
-        private fun clashProxy(node: JsonObject, index: Int) {
+        private fun clashProxy(node: JsonObject, index: Int, find: (String) -> FrontHop?) {
+            var dialer = ""
             var outbound: Outbound? = null
             var name = ""
             var unsupported = ""
@@ -895,6 +1086,7 @@ object ProfileImport {
                     parsed = created.parseFromClash(node)
                     // #63 (Android only): what the entry asked for that its parse dropped without a trace.
                     if (parsed) CoreSupport.clashProblem(proxy, created)?.let { issues.add(parserError(it)) }
+                    dialer = proxy.string("dialer-proxy")
                     outbound = created
                 }
             } finally {
@@ -913,7 +1105,7 @@ object ProfileImport {
                 report(source, false, issues)
                 return
             }
-            accept(outbound, parsed, issues, source)
+            acceptThrough(outbound, parsed, issues, dialer, find, source)
         }
 
         /** clashUsesXrayVless (SubscriptionParser.cpp): sing-box VLESS rejects the vision-udp443 flow; Xray accepts it. */

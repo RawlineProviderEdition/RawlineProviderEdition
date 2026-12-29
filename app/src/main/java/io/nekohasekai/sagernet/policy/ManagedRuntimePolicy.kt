@@ -108,6 +108,10 @@ object ManagedRuntimePolicy {
         val disabledClashPort = if (settings.clashApiPort > 0) -settings.clashApiPort else settings.clashApiPort.takeIf { it < 0 } ?: -9090
         return enforceProviderSettings(settings).copy(
             vpnMode = true,
+            rootMode = false,
+            rootHideInterface = false,
+            rootTproxy = false,
+            rootVpnRedirect = false,
             enableTunRouting = true,
             blockUnownedTun = sdkInt >= 29,
             blockUnownedTunStrict = true,

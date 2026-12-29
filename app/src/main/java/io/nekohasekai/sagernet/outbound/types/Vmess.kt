@@ -54,6 +54,10 @@ private fun vmessImportPacketEncoding(raw: String): String {
 /** The entry's `tls` for TLS::ParseFromClash's readPin, read without a report: the TLS parse reports a malformed value itself. */
 internal fun clashTlsOn(proxy: ClashProxy): Boolean = ParseDiag.scoped(ArrayList()) { proxy.bool("tls") }
 
+
+/** The [Tls.exportToLink] items the V2RayN fields already carry; the rest travels in `throneExtra`. */
+private val V2RAYN_TLS_KEYS = setOf("security", "sni", "allowInsecure", "alpn", "cs", "fp")
+
 /** vmess (include/configs/outbounds/vmess.h, src/configs/outbounds/vmess.cpp). */
 class Vmess : Outbound("vmess") {
     @JvmField var uuid: String = ""
@@ -144,12 +148,15 @@ class Vmess : Outbound("vmess") {
             tls.cipher_suites = importTlsCipherSuites(splitCipherSuites(objN.string("cs")), "cs")
         }
 
-        // throneExtra holds what the V2RayN schema cannot; the dummy authority only satisfies the URL parser
-        val extra = objN.string("throneExtra")
+        // rawlineExtra (throneExtra in older links and here) holds what the V2RayN schema cannot; the dummy authority only satisfies the URL parser
+        val extra = objN.string("rawlineExtra").ifEmpty { objN.string("throneExtra") }
         if (extra.isNotEmpty()) {
             val extraLink = LinkParser.parse("vmess://x@127.0.0.1:1?$extra")
             transport.parseFromLink(extraLink)
             multiplex.parseFromLink(extraLink)
+            // Only under the V2RayN tls switch, so the extra never turns TLS on by itself.
+            if (tls.enabled) tls.parseFromLink(extraLink)
+            dial.parseFromLink(extraLink)
             val extraQuery = LinkParser.parseQuery(extra)
             if (extraQuery.has("globalPadding")) global_padding = extraQuery.value("globalPadding") == "true"
             if (extraQuery.has("authenticatedLength")) authenticated_length = extraQuery.value("authenticatedLength") == "true"
@@ -210,6 +217,8 @@ class Vmess : Outbound("vmess") {
         val extra = ArrayList<Pair<String, String>>()
         extra.addAll(transport.exportToLink(tls.enabled))
         extra.addAll(multiplex.exportToLink())
+        extra.addAll(tls.exportToLink().filter { it.first !in V2RAYN_TLS_KEYS })
+        extra.addAll(baseLinkQuery())
         if (global_padding) extra.add("globalPadding" to "true")
         if (authenticated_length) extra.add("authenticatedLength" to "true")
         if (packet_encoding != "xudp") extra.add("packetEncoding" to packet_encoding.ifEmpty { "none" })

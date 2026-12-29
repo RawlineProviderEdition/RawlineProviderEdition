@@ -101,7 +101,7 @@ class Naive : Outbound("naive") {
         }
         tls.enabled = true
         if (q.has("sni")) tls.server_name = q.value("sni")
-        if (q.has("tls_certificate")) tls.certificate = QtStrings.splitSkipEmpty(q.valueFully("tls_certificate"), ",")
+        if (q.has("tls_certificate")) tls.certificate = app.rawline.mobile.outbound.common.tlsPemsFromLink(q.valueFully("tls_certificate"))
         if (q.has("tls_certificate_path")) tls.certificate_path = q.valueFully("tls_certificate_path")
         if (q.has("tls_fragment")) {
             tls.fragment = q.value("tls_fragment") == "true"

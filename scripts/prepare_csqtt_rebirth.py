@@ -103,3 +103,21 @@ main.write_text(s, encoding="utf-8", newline="\n")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import csqtt_turn_account  # noqa: E402
 csqtt_turn_account.apply(root)
+
+# The downlink queue.
+dispatcher = root / "rust-client/dispatcher.rs"
+source = dispatcher.read_text(encoding="utf-8")
+# 2.5.0 wakes the downlink writer only while at most two packets wait. Wakeups that come before the bridge's first
+# datagram are spent on waiting for its address, the queue grows past two and nothing wakes the writer again: the
+# tunnel is up and downloads nothing. CSQTTR 2.5.3 and CSQTT 2.6.0 wake it after every push, and so does this.
+for old, new in (
+    ("        let wake = self.inbound.len() <= 2;\n        let mut packet = packet;\n", "        let mut packet = packet;\n"),
+    ("        if wake {\n            self.tun_wake.notify_one();\n        }\n", "        self.tun_wake.notify_one();\n"),
+    ("        dispatcher.push_inbound(small_pkt);\n", "        dispatcher.push_inbound(small_pkt);\n"
+     "        let woken = dispatcher.tun_wake.notified();\n        tokio::pin!(woken);\n"
+     "        assert!(woken.as_mut().enable(), \"a full queue still wakes the writer\");\n"),
+):
+    if source.count(old) != 1:
+        raise SystemExit("CSQTT 2.5.0 downlink queue changed")
+    source = source.replace(old, new, 1)
+dispatcher.write_text(source, encoding="utf-8", newline="\n")

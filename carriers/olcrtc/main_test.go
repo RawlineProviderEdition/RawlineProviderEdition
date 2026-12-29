@@ -65,8 +65,8 @@ func TestVP8DefaultsMatchOriginalClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := got.TransportOptions.(client.VP8Options); o.FPS != 30 || o.BatchSize != 64 {
-		t.Fatalf("vp8 defaults %+v, olcrtc uses 30 fps and batches of 64", o)
+	if o := got.TransportOptions.(client.VP8Options); o.FPS != 60 || o.BatchSize != 64 {
+		t.Fatalf("vp8 defaults %+v, olcrtc uses 60 fps and batches of 64", o)
 	}
 	if got.SOCKSUser != "user" || got.SOCKSPass != "pass" {
 		t.Fatal("bridge credentials not passed to the listener")
@@ -88,14 +88,16 @@ func TestGhostlaneCallsUseVP8(t *testing.T) {
 	}
 }
 
-func TestKonturTalkUsesDataChannel(t *testing.T) {
-	c := fixture()
-	c.Provider, c.Room = "ktalk", "https://acme.ktalk.ru/abcdefghijkl"
-	if _, err := makeClient(c); err != nil {
-		t.Fatal(err)
-	}
-	c.Transport = "vp8channel"
-	if _, err := makeClient(c); err == nil {
-		t.Fatal("Kontur Talk accepted a VP8 channel")
+func TestGuestDataChannelServices(t *testing.T) {
+	for provider, room := range map[string]string{"ktalk": "https://acme.ktalk.ru/abcdefghijkl", "bitrix24": "https://acme.bitrix24.ru/video/abcd1234"} {
+		c := fixture()
+		c.Provider, c.Room = provider, room
+		if _, err := makeClient(c); err != nil {
+			t.Fatal(err)
+		}
+		c.Transport = "vp8channel"
+		if _, err := makeClient(c); err == nil {
+			t.Fatalf("%s accepted a VP8 channel", provider)
+		}
 	}
 }

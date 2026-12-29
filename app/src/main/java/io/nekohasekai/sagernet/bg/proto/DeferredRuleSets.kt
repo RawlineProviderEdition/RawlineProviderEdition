@@ -9,6 +9,9 @@ import app.rawline.mobile.ktx.runOnIoDispatcher
 import app.rawline.mobile.outbound.config.ConfigGenerator
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.json.JsonObject
+import app.rawline.mobile.route.OutboundIds
+import app.rawline.mobile.route.RouteProfile
+import app.rawline.mobile.route.RouteRule
 import app.rawline.core.mobile.Instance
 import kotlinx.coroutines.delay
 import java.io.ByteArrayOutputStream
@@ -58,6 +61,21 @@ object DeferredRuleSets {
     /** The service stopped for good: its next start waits for the rule-sets again. */
     fun serviceStopped() {
         downloading = false
+    }
+
+    /**
+     * What an empty list would let past the server: rules to a server while the rest goes direct, and "everything but this
+     * list goes direct". For such a start everything goes through the server; true when that changed the default.
+     * Raw routes are the user's own JSON and stay as written; a list that is [ready] on the phone is never empty.
+     */
+    fun failClosed(route: RouteProfile, ready: (String) -> Boolean): Boolean {
+        if (route.is_raw) return false
+        fun pending(rule: RouteRule) = !rule.disabled && rule.action == "route" && rule.rule_set.any { !ready(it.trim()) }
+        route.rules.removeAll { it.invert && it.outbound_id == OutboundIds.DIRECT && pending(it) }
+        if (route.default_outbound_id != OutboundIds.DIRECT ||
+            route.rules.none { it.outbound_id != OutboundIds.DIRECT && it.outbound_id != OutboundIds.BLOCK && pending(it) }) return false
+        route.default_outbound_id = OutboundIds.PROXY
+        return true
     }
 
     /** The empty binary set (common/srs/binary.go Read): magic, version 1, a zlib stream holding rule count 0. */

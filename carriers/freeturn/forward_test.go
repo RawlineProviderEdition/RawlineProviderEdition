@@ -74,3 +74,24 @@ func TestUDPForwardReachesTheLocalRelay(t *testing.T) {
 		t.Fatalf("answer %q", got)
 	}
 }
+
+// The reader of an evicted flow must not close the new flow to the same address.
+func TestEvictedFlowLeavesItsSuccessor(t *testing.T) {
+	stale, stalePeer := net.Pipe()
+	fresh, freshPeer := net.Pipe()
+	defer stalePeer.Close()
+	defer freshPeer.Close()
+	old, successor := &udpFlow{conn: stale}, &udpFlow{conn: fresh}
+	a := &udpAssoc{flow: map[string]*udpFlow{"k": successor}, close: make(chan struct{})}
+	a.dropFlow("k", old)
+	if a.flow["k"] != successor {
+		t.Fatal("the new flow was dropped")
+	}
+	if _, err := stale.Write([]byte("x")); err == nil {
+		t.Fatal("the evicted flow is still open")
+	}
+	a.dropFlow("k", successor)
+	if len(a.flow) != 0 {
+		t.Fatal("the flow was kept")
+	}
+}

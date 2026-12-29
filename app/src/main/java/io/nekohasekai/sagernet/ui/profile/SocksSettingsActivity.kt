@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui.profile
 
+import androidx.preference.EditTextPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import app.rawline.mobile.R
 import app.rawline.mobile.database.DataStore
@@ -19,6 +21,7 @@ class SocksSettingsActivity : BindingSettingsActivity<Socks>() {
         pbm.text("name")
         pbm.text("server")
         pbm.int("serverPort")
+        pbm.bool("useGateway")
         pbm.text("username")
         pbm.text("password")
         pbm.bool("uot")
@@ -47,6 +50,17 @@ class SocksSettingsActivity : BindingSettingsActivity<Socks>() {
         portInput("serverPort")
         passwordSummary("password", "phobos_key")
         onMenu("version") { setVisible(it != "4", "password") }
+        // The stored address stays in the cache, so turning the switch off shows it again.
+        onSwitch("useGateway") { gateway ->
+            findPreference<EditTextPreference>("server")?.apply {
+                isEnabled = !gateway
+                summaryProvider = if (gateway) {
+                    Preference.SummaryProvider<EditTextPreference> { context.getString(R.string.network_gateway) }
+                } else {
+                    EditTextPreference.SimpleSummaryProvider.getInstance()
+                }
+            }
+        }
     }
 
     override fun ValidationForm.bindValidation() {

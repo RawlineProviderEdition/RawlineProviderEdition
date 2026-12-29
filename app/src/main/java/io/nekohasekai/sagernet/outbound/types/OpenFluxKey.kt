@@ -84,7 +84,7 @@ class OpenFluxKey:Outbound("openfluxkey"),NativeCarrier {
     override fun parseFromLink(link:String):Boolean {
         val text=link.trim()
         if(!text.startsWith(PREFIX,ignoreCase=true) || text.length>65536) return false
-        val query=text.substringAfter('?',"")
+        val query=text.substringBefore('#').substringAfter('?',"")
         val encoded=query.split('&').firstOrNull { it.startsWith("data=") }?.substringAfter('=') ?: return false
         val body=OpenFlux.normalizeBody(LinkCodec.decodeFully(encoded))
         val json=Base64Strict.decode(body,true) ?: return false

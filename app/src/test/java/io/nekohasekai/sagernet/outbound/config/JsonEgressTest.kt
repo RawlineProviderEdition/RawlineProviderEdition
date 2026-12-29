@@ -32,7 +32,8 @@ class JsonEgressTest {
             subtype=Custom.CUSTOM_XRAY_FULL_CONFIG
             config="""{"outbounds":[{"protocol":"vless","tag":"node-a"},{"protocol":"hysteria","tag":"node-b"}],"routing":{"balancers":[{"tag":"pool","selector":["node-"]}],"rules":[{"type":"field","balancerTag":"pool"}]}}"""
         }
-        assertEquals("Custom Xray Config",xray.displayType())
+        assertEquals("Xray",xray.displayType())
+        assertEquals("Автовыбор · серверов: 2",xray.displayAddress())
     }
 
     @Test fun cyclicSelectorDoesNotRecurseForever() {

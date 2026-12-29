@@ -57,7 +57,18 @@ internal class TestSession(
 
     val interactive = client != null
 
-    val kind: Int get() = spec.kind
+    /** The kind of the sweep that runs: [spec]'s, or the step's once a compound session began one. */
+    @Volatile
+    private var stepKind = spec.kind
+
+    val kind: Int get() = stepKind
+
+    /** A compound session's tested profiles by group, whose kept sorts move once it ends, by test result and traffic. */
+    @Volatile
+    private var compoundByResult: Map<Long, List<Long>> = emptyMap()
+
+    @Volatile
+    private var compoundByTraffic: Map<Long, List<Long>> = emptyMap()
 
     val options by lazy { Options(spec) }
 
@@ -143,6 +154,11 @@ internal class TestSession(
 
     /** TestRunner.cpp: kept sorts move once the run is over, so rows do not jump while results stream in. */
     private fun repositionTested() {
+        if (spec.kind == TestSpec.KIND_COMPOUND) {
+            GroupSort.repositionLater(compoundByResult, SortInput.TEST_RESULT)
+            GroupSort.repositionLater(compoundByTraffic, SortInput.TRAFFIC)
+            return
+        }
         // the running connection's URL and IP results are shown, never stored
         if ((spec.testCurrent && kind != TestSpec.KIND_SPEED) || kind == TestSpec.KIND_SERVICE) return
         val changed = tested.values.groupBy({ it.groupId }, { it.id })
@@ -205,8 +221,97 @@ internal class TestSession(
             TestSpec.KIND_IP -> IpTestRunner(this).run(profiles)
             TestSpec.KIND_SPEED -> SpeedTestRunner(this).run(profiles)
             TestSpec.KIND_SERVICE -> ServiceTestRunner(this).runChecks(profiles)
+            TestSpec.KIND_COMPOUND -> runCompound(profiles)
         }
     }
+
+    /**
+     * runCompoundTests (TestRunner.cpp): each step tests only the profiles the one before passed, judged by the results
+     * stored since the step began; the URL step's unavailable profiles are deleted once the run is over.
+     */
+    private suspend fun runCompound(profiles: List<ProxyEntity>) {
+        if (profiles.isEmpty()) return
+        val refusal = when {
+            spec.compoundServices && spec.compoundServiceIds.isEmpty() -> app.getString(R.string.compound_test_no_services)
+            spec.compoundServices && !spec.compoundUrl && profiles.size > TestSpec.SERVICE_MAX_PROFILES ->
+                app.getString(R.string.service_check_too_many, TestSpec.SERVICE_MAX_PROFILES)
+            else -> null
+        }
+        if (refusal != null) {
+            Logs.w(refusal)
+            return
+        }
+        var passed = profiles
+        val clearable = ArrayList<Long>()
+        if (spec.compoundUrl) {
+            val since = epochSeconds()
+            beginStep(TestSpec.KIND_URL, passed)
+            UrlTestRunner(this).run(passed)
+            compoundByResult = byGroup(passed)
+            val stopped = cancelled
+            val working = ArrayList<ProxyEntity>()
+            for (profile in stored(passed)) {
+                // A profile whose batch failed to build keeps an older verdict.
+                if (profile.latencyAt < since) continue
+                if (profile.isWorking()) {
+                    working.add(profile)
+                } else if (!stopped && profile.isUnavailable() && (spec.compoundRemoveUnavailable ||
+                        GroupRepo.get(profile.groupId)?.autoClearUnavailable == true)
+                ) {
+                    clearable.add(profile.id)
+                }
+            }
+            Logs.i(app.getString(R.string.compound_test_url_passed, working.size, passed.size))
+            passed = working
+        }
+        if (spec.compoundServices && !cancelled && passed.isNotEmpty()) {
+            if (passed.size > TestSpec.SERVICE_MAX_PROFILES) {
+                Logs.i(app.getString(R.string.compound_test_fastest, TestSpec.SERVICE_MAX_PROFILES, passed.size))
+                passed = passed.sortedBy { if (it.latency > 0) it.latency else Int.MAX_VALUE }
+                    .take(TestSpec.SERVICE_MAX_PROFILES)
+            }
+            val since = epochSeconds()
+            beginStep(TestSpec.KIND_SERVICE, passed)
+            val checked = ServiceTestRunner(this, spec.compoundServiceIds).runChecks(passed)
+            var reached = emptyList<ProxyEntity>()
+            if (checked.isNotEmpty()) {
+                reached = stored(passed).filter { ServiceTestRunner.reaches(it.serviceChecks, checked, since) }
+                Logs.i(app.getString(R.string.compound_test_services_passed, reached.size, passed.size))
+            }
+            passed = reached
+        }
+        if (spec.compoundSpeed && !cancelled && passed.isNotEmpty()) {
+            beginStep(TestSpec.KIND_SPEED, passed)
+            SpeedTestRunner(this).run(passed)
+            // A speed-tested profile was URL-tested too whenever the URL step ran.
+            if (!spec.compoundUrl) compoundByResult = byGroup(passed)
+            compoundByTraffic = byGroup(passed)
+        }
+        clearUnavailable(clearable)
+        Logs.i(app.getString(R.string.compound_test_finished))
+    }
+
+    /** A compound session's next step over [profiles]: the client re-seeds its rows and the counters start over. */
+    private fun beginStep(kind: Int, profiles: List<ProxyEntity>) {
+        stepKind = kind
+        tested = profiles.associateBy { it.id }
+        done.set(0)
+        ok.set(0)
+        failed.set(0)
+        val ids = LongArray(profiles.size) { profiles[it].id }
+        notifyClient { it.onStep(id, kind, ids) }
+        started(profiles.size)
+    }
+
+    /** The stored rows of [profiles], in their order, with the results the last step saved. */
+    private fun stored(profiles: List<ProxyEntity>): List<ProxyEntity> {
+        val rows = ProfileManager.getProfiles(profiles.map { it.id }).associateBy { it.id }
+        return profiles.mapNotNull { rows[it.id] }
+    }
+
+    private fun byGroup(profiles: List<ProxyEntity>): Map<Long, List<Long>> = profiles.groupBy({ it.groupId }, { it.id })
+
+    private fun epochSeconds(): Long = System.currentTimeMillis() / 1000
 
     private suspend fun runCurrent() {
         started(1)
@@ -246,9 +351,14 @@ internal class TestSession(
     /** TestRunner.cpp:393-404: the first tested profile's group drops its unavailable ones; the running one stays. */
     private suspend fun autoClearUnavailable(profiles: List<ProxyEntity>) {
         val group = profiles.firstOrNull()?.let { GroupRepo.get(it.groupId) } ?: return
-        if (!group.autoClearUnavailable) return
+        if (group.autoClearUnavailable) clearUnavailable(profiles.map { it.id })
+    }
+
+    /** Deletes those of [clearable] that are unavailable; the running one stays. */
+    private suspend fun clearUnavailable(clearable: List<Long>) {
+        if (clearable.isEmpty()) return
         val unavailable = try {
-            profiles.map { it.id }.chunked(ProfileManager.CHUNK).flatMap { ids ->
+            clearable.chunked(ProfileManager.CHUNK).flatMap { ids ->
                 SagerDatabase.proxyDao.getWithoutData(ids).filter { it.isUnavailable() }.map { it.id }
             }
         } catch (e: SQLException) {

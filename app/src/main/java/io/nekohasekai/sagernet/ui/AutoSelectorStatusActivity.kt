@@ -109,16 +109,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
         onlyProblems = savedInstanceState?.getBoolean(STATE_ONLY_PROBLEMS) ?: false
-        binding.onlyProblems.apply {
-            if (MobileStyle.modern) {
-                setThumbResource(R.drawable.mobile_switch_thumb_drop)
-                setTrackResource(R.drawable.mobile_switch_track_new)
-                thumbTintList = androidx.core.content.ContextCompat.getColorStateList(context, R.color.mobile_switch_thumb_alpha)
-                thumbTintMode = android.graphics.PorterDuff.Mode.MULTIPLY
-                trackTintList = null
-            }
-            isChecked = onlyProblems
-        }
+        binding.onlyProblems.isChecked = onlyProblems
         binding.onlyProblems.setOnCheckedChangeListener { _, checked ->
             onlyProblems = checked
             render()
@@ -137,6 +128,8 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         binding.automatic.setOnClickListener { withService { it.autoSelectorSelect(-1) } }
         connection.connect(this, this)
 
+        var shown = false
+        FirstFrame.hold(window.decorView) { shown }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Nothing watched the database while the screen was stopped.
@@ -155,6 +148,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
                 for (signal in reloads) {
                     load()
                     render()
+                    shown = true
                 }
             }
         }
@@ -402,6 +396,8 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
                 if (secs > 0) getString(R.string.autosel_note_cooldown, secs) else getString(R.string.autosel_note_cooldown_now)
             }
 
+            member.state == AutoSelectorStatus.STATE_SUSPECT -> getString(R.string.autosel_note_suspect)
+            member.state == AutoSelectorStatus.STATE_STALLED -> getString(R.string.autosel_note_stalled)
             member.isDead -> member.lastError.ifEmpty { getString(R.string.autosel_note_dead) }
             member.qualified -> getString(R.string.autosel_note_qualified)
             member.state == AutoSelectorStatus.STATE_UNTESTED ->
@@ -418,6 +414,8 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         AutoSelectorStatus.STATE_UNTESTED -> getString(R.string.autosel_state_untested)
         AutoSelectorStatus.STATE_DEAD -> getString(R.string.autosel_state_dead)
         AutoSelectorStatus.STATE_COOLDOWN -> getString(R.string.autosel_state_cooldown)
+        AutoSelectorStatus.STATE_SUSPECT -> getString(R.string.autosel_state_suspect)
+        AutoSelectorStatus.STATE_STALLED -> getString(R.string.autosel_state_stalled)
         else -> member.state
     }
 

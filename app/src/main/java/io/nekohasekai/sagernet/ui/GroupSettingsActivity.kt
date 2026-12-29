@@ -35,6 +35,7 @@ import app.rawline.mobile.database.GroupSort
 import app.rawline.mobile.database.GroupSortAction
 import app.rawline.mobile.database.GroupSortMethod
 import app.rawline.mobile.database.preference.OnPreferenceDataStoreChangeListener
+import app.rawline.mobile.group.CountryRules
 import app.rawline.mobile.group.DeviceDetails
 import app.rawline.mobile.group.RequestIdentity
 import app.rawline.mobile.group.SubscriptionScheduler
@@ -42,6 +43,7 @@ import app.rawline.mobile.group.SubscriptionNameFilter
 import app.rawline.mobile.group.ProviderLinks
 import app.rawline.mobile.ktx.FixedLinearLayoutManager
 import app.rawline.mobile.ui.settings.DefaultSummaryProvider
+import app.rawline.mobile.ui.test.TestFormat
 import app.rawline.mobile.widget.ListListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,6 +104,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         private const val KEY_HIDE_SERVER_SETTINGS = "groupSubHideServerSettings"
         private const val KEY_NAME_INCLUDE = "groupSubNameInclude"
         private const val KEY_NAME_EXCLUDE = "groupSubNameExclude"
+        private const val KEY_COUNTRY_FILTER = "groupSubCountryFilter"
         private val NAME_FILTERS = listOf(
             KEY_NAME_INCLUDE to R.string.grp_filter_include,
             KEY_NAME_EXCLUDE to R.string.grp_filter_exclude,
@@ -239,7 +242,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 }
             }
             DataStore.profileCacheStore.registerChangeListener(this@GroupSettingsActivity)
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -409,6 +412,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
         store.putBoolean(KEY_HIDE_SERVER_SETTINGS, options.hideServerSettings)
         store.putString(KEY_NAME_INCLUDE, options.nameInclude)
         store.putString(KEY_NAME_EXCLUDE, options.nameExclude)
+        store.putString(KEY_COUNTRY_FILTER, options.countryFilter)
     }
 
     /** DialogEditGroupAdvanced::accept: the strings trimmed, disabled fields kept. */
@@ -441,6 +445,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             hideServerSettings = flag(KEY_HIDE_SERVER_SETTINGS),
             nameInclude = text(KEY_NAME_INCLUDE),
             nameExclude = text(KEY_NAME_EXCLUDE),
+            countryFilter = CountryRules.normalize(text(KEY_COUNTRY_FILTER)),
             showInfoCard = store.getBoolean(KEY_SHOW_INFO_CARD, true),
         )
     }
@@ -457,6 +462,8 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
     private fun nameFilterError(): String? {
         if (DataStore.groupType != TYPE_SUBSCRIPTION) return null
         val store = DataStore.profileCacheStore
+        val badCountries = CountryRules.problems(store.getString(KEY_COUNTRY_FILTER).orEmpty())
+        if (badCountries.isNotEmpty()) return getString(R.string.validation_country_rules, badCountries.joinToString(", "))
         if (store.getBoolean(KEY_IGNORE_FILTERS, false)) return null
         for ((key, title) in NAME_FILTERS) {
             val error = SubscriptionNameFilter.error(store.getString(key).orEmpty().trim()) ?: continue
@@ -636,6 +643,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
 
             nameFilter(KEY_NAME_INCLUDE, R.string.grp_filter_include_empty)
             nameFilter(KEY_NAME_EXCLUDE, R.string.grp_filter_exclude_empty)
+            countryFilter()
 
             refreshState()
         }
@@ -675,6 +683,36 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             preference.setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 it.setSingleLine()
+            }
+        }
+
+        /**
+         * The rules as entered, then what they keep and remove and the warning that an update IP-tests the profiles
+         * of unknown country (syncCountryHint); rules with a bad code show as entered, the form marks them.
+         */
+        private fun countryFilter() {
+            val preference = findPreference<EditTextPreference>(KEY_COUNTRY_FILTER) ?: return
+            fun names(codes: Set<String>) = codes.sorted().joinToString(", ") { TestFormat.countryName(it) }
+            preference.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
+                val text = it.text?.trim().orEmpty()
+                val bad = ArrayList<String>()
+                val rules = CountryRules.parse(text, bad)
+                if (text.isEmpty()) {
+                    getString(R.string.grp_filter_include_empty)
+                } else if (bad.isNotEmpty() || !rules.active) {
+                    text
+                } else {
+                    val summary = ArrayList<String>()
+                    if (rules.keep.isNotEmpty()) summary.add(getString(R.string.grp_filter_countries_keeps, names(rules.keep)))
+                    if (rules.drop.isNotEmpty()) summary.add(getString(R.string.grp_filter_countries_removes, names(rules.drop)))
+                    summary.joinToString(" ") + "\n" + getString(R.string.grp_filter_countries_test)
+                }
+            }
+            preference.setOnBindEditTextListener {
+                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                    InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                it.setSingleLine()
+                it.hint = getString(R.string.grp_filter_countries_hint)
             }
         }
 

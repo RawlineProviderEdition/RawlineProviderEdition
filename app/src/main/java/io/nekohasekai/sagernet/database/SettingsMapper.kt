@@ -41,8 +41,11 @@ object SettingsMapper {
         profile,
         RouteManager.catalog(),
         selectorStore(),
-        if (SagerNet.application.isBgProcess) CoreMemberCheck else null,
+        memberCheck(),
     )
+
+    /** The core half of a profile's check where the core is loaded (:bg), else null. */
+    fun memberCheck(): MemberCheck? = if (SagerNet.application.isBgProcess) CoreMemberCheck else null
 
     /** GroupsRepo / ProfilesRepo for the auto-selector plan; each group is read once per store. */
     fun selectorStore(): SelectorStore = DatabaseSelectorStore()
@@ -55,6 +58,7 @@ object SettingsMapper {
     /** The DNS fields come from [dns], the routing profile's own DNS (RouteDns::Current), when given. */
     fun generatorSettings(dns: RouteDns? = null): GeneratorSettings {
         val mixedEnabled = !DataStore.mixedInboundDisabled
+        val rootMode = DataStore.rootMode
         val clashApi = DataStore.coreBoxClashApi
         val routeDns = dns ?: RouteDnsSettings.global()
         return GeneratorSettings(
@@ -75,7 +79,11 @@ object SettingsMapper {
             mixedUsername = DataStore.listenerUser,
             mixedPassword = DataStore.listenerPass,
             customInboundJson = DataStore.customInbound,
-            vpnMode = DataStore.serviceMode == Key.MODE_VPN,
+            vpnMode = DataStore.captureMode,
+            rootMode = rootMode,
+            rootHideInterface = DataStore.rootHideInterface,
+            rootTproxy = DataStore.rootTproxy,
+            rootVpnRedirect = DataStore.rootVpnRedirect,
             tunMtu = DataStore.vpnMtu,
             tunStack = DataStore.vpnStack,
             // strict_route is fixed on Android (decision D7).
@@ -122,6 +130,7 @@ object SettingsMapper {
             adblockEnable = DataStore.adblockEnable,
             enableDnsRouting = routeDns.enableDnsRouting,
             enableTunRouting = DataStore.enableTunRouting,
+            killSwitch = DataStore.killSwitch,
             // The owner of a tunnel connection can only be asked from Android 10.
             blockUnownedTun = DataStore.blockUnownedTun && android.os.Build.VERSION.SDK_INT >= 29,
             blockUnownedTunStrict = DataStore.blockUnownedTunStrict,
@@ -139,6 +148,7 @@ object SettingsMapper {
             testUrl = DataStore.testUrl,
             directTestUrl = DataStore.directTestUrl,
             enableWarp = DataStore.enableWarp,
+            warpProfile = DataStore.warpProfile,
             warpMode = DataStore.warpMode,
             warpAmneziaPackets = DataStore.warpAmneziaPackets,
             warpEp = DataStore.warpEp,

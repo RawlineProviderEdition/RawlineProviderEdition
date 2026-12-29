@@ -1,4 +1,4 @@
-"""VK Teams for CSQTT: TURN from the Rawline bridge instead of a VK call.
+"""Any TURN service for CSQTT: TURN from the Rawline bridge instead of a VK call.
 
 The bridge (qwdtt/csqtt_bridge.go) serves TURN on loopback, as it does for WDTT Plus, and names it in
 RAWLINE_TURN_ACCOUNT_URL and RAWLINE_TURN_ACCOUNT_KEY. Without them the client runs exactly as before.
@@ -10,7 +10,7 @@ ENTRY = "    pub async fn get_credentials(&self, link: &str, stream_id: usize) -
 
 FUNCTIONS = r'''
 
-// Rawline: TURN from the bridge's loopback server (VK Teams). None when the bridge serves none.
+// Rawline: TURN from the bridge's loopback server. None when the bridge serves none.
 async fn rawline_turn_account(stream_id: usize) -> Option<Result<TurnCredentials>> {
     let url = std::env::var("RAWLINE_TURN_ACCOUNT_URL").ok().filter(|value| !value.is_empty())?;
     let key = std::env::var("RAWLINE_TURN_ACCOUNT_KEY").ok()?;
@@ -26,7 +26,7 @@ async fn rawline_turn_account(stream_id: usize) -> Option<Result<TurnCredentials
 async fn rawline_turn_lease(url: &str, key: &str, group: usize, refresh: bool) -> Result<TurnCredentials> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let address = url.strip_prefix("http://").and_then(|rest| rest.split_once('/'));
-    let (host, path) = address.ok_or_else(|| anyhow::anyhow!("VK Teams: invalid TURN helper address"))?;
+    let (host, path) = address.ok_or_else(|| anyhow::anyhow!("TURN: invalid helper address"))?;
     let exchange = async {
         let mut stream = tokio::net::TcpStream::connect(host).await?;
         let refresh = if refresh { "&refresh=1" } else { "" };
@@ -38,11 +38,11 @@ async fn rawline_turn_lease(url: &str, key: &str, group: usize, refresh: bool) -
     };
     let response = tokio::time::timeout(std::time::Duration::from_secs(90), exchange)
         .await
-        .map_err(|_| anyhow::anyhow!("VK Teams: the TURN helper did not answer"))??;
+        .map_err(|_| anyhow::anyhow!("TURN: the helper did not answer"))??;
     let text = String::from_utf8_lossy(&response);
-    let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| anyhow::anyhow!("VK Teams: invalid TURN helper answer"))?;
+    let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| anyhow::anyhow!("TURN: invalid helper answer"))?;
     if head.split_whitespace().nth(1) != Some("200") {
-        anyhow::bail!("VK Teams: {}", body.trim());
+        anyhow::bail!("TURN: {}", body.trim());
     }
     let lease: serde_json::Value = serde_json::from_str(body)?;
     parse_turn_credentials(&serde_json::json!({

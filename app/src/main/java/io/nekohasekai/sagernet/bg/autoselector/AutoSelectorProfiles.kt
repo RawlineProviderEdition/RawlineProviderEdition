@@ -123,7 +123,7 @@ object AutoSelectorProfiles {
 
     fun needsRanking(id: Long): Boolean {
         val selector = load(id) ?: return false
-        if (!selector.prioritized() && !selector.balance) return false
+        if (!selector.prioritized() && !selector.balance && !selector.passive && !selector.stallCheck) return false
         val plan = AutoSelectorPlanner(SettingsMapper.selectorStore()).plan(id, selector)
         return plan.ok && plan.needsRanking
     }

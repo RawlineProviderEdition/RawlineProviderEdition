@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
 @Database(
     entities = [
         ProxyGroup::class, ProxyEntity::class, RouteProfileEntity::class, RouteRuleEntity::class,
-        SettingEntry::class, MarkerEntity::class,
+        SettingEntry::class, MarkerEntity::class, IpListEntity::class, IpListEntryEntity::class, IpScanEntity::class,
     ],
     version = 20,
     autoMigrations = [
@@ -201,6 +201,14 @@ abstract class SagerDatabase : RoomDatabase() {
             }
         }
 
+        /** 19 -> 20: a profile can take its address from an IP list; the scanner's IP list tables. */
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `profiles` ADD COLUMN `endpoint_json` TEXT NOT NULL DEFAULT '{}'")
+                IpListSchema.create(db)
+            }
+        }
+
         /** Configs.cpp:35-39: a new database starts with an ordinary group named "Default". */
         private val callback = object : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -269,6 +277,8 @@ abstract class SagerDatabase : RoomDatabase() {
         val routeDao get() = instance.routeDao()
         val settingsDao get() = instance.settingsDao()
         val markerDao get() = instance.markerDao()
+        val ipListDao get() = instance.ipListDao()
+        val ipScanDao get() = instance.ipScanDao()
 
     }
 
@@ -277,5 +287,7 @@ abstract class SagerDatabase : RoomDatabase() {
     abstract fun routeDao(): RouteDao
     abstract fun settingsDao(): SettingEntry.Dao
     abstract fun markerDao(): MarkerEntity.Dao
+    abstract fun ipListDao(): IpListDao
+    abstract fun ipScanDao(): IpScanDao
 
 }

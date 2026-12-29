@@ -66,12 +66,28 @@ class UiTourTest {
         Thread.sleep(700)
     }
 
+    /** Clicks the topmost shown view with [label] itself: before Android 10 the accessibility tree came back empty. */
+    private fun clickView(label: String) = instrumentation.runOnMainSync {
+        val found = mutableListOf<android.view.View>()
+        fun walk(view: android.view.View) {
+            if (!view.isShown) return
+            val text = (view as? android.widget.TextView)?.text?.toString()
+            if (text?.contains(label) == true || view.contentDescription?.toString() == label) found += view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        walk(resumed().window.decorView)
+        var view = found.minByOrNull { IntArray(2).also(it::getLocationOnScreen)[1] }
+        while (view != null && !view.isClickable) view = view.parent as? android.view.View
+        android.util.Log.i("UiTour", "clickView \"$label\": ${view?.javaClass?.simpleName ?: "nothing"}")
+        view?.performClick()
+    }
+
     /** Taps by the label a person sees, in any window, popups included. */
     private fun tap(label: String) {
         val nodes = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
         var node: AccessibilityNodeInfo? = nodes.firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label } ?: nodes.firstOrNull()
         while (node != null && !node.isClickable) node = node.parent
-        node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (android.os.Build.VERSION.SDK_INT < 29 || node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) clickView(label)
         Thread.sleep(2000)
     }
     private fun tap(string: Int) = tap(context.getString(string))
@@ -116,7 +132,7 @@ class UiTourTest {
     private fun tapTopmost(label: String) {
         var node = topmost(label)
         while (node != null && !node.isClickable) node = node.parent
-        node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (android.os.Build.VERSION.SDK_INT < 29 || node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) clickView(label)
         Thread.sleep(2000)
     }
     /** A finger across the row that shows [label]; fractions of the screen's width. */
@@ -355,8 +371,7 @@ class UiTourTest {
             val downAt = android.os.SystemClock.uptimeMillis()
             touch(android.view.MotionEvent.ACTION_DOWN, x, y, downAt)
             Thread.sleep(900)
-            val end = centerOf(java.util.Locale("", "fi").displayCountry)?.get(1)?.toFloat()
-                ?: context.resources.displayMetrics.heightPixels * .9f
+            val end = context.resources.displayMetrics.heightPixels * .9f
             for (step in 1..12) { touch(android.view.MotionEvent.ACTION_MOVE, x, y + (end - y) * step / 12, downAt); Thread.sleep(30) }
             touch(android.view.MotionEvent.ACTION_UP, x, end, downAt)
             Thread.sleep(600)
@@ -446,6 +461,15 @@ class UiTourTest {
         "home-compact-idle" to { layout(compact = true); home("groups") },
         "home-tile-removed" to { layout(hiddenTiles = setOf("groups")); home("groups", tiles = "on") },
         "layout-editor-selected" to {
+            // A layout from before the update joins once; what is separated after it stays.
+            layout()
+            MobileHomeLayout.scrollParts = emptySet(); MobileHomeLayout.setGroupHeaderJoined(false)
+            DataStore.configurationStore.remove("home_parts_joined_migrated")
+            MobileHomeLayout.migrateJoined()
+            check(MobileHomeLayout.scrollParts == setOf("chip", "control") && MobileHomeLayout.groupHeaderJoined(false)) { "the update did not join the blocks" }
+            MobileHomeLayout.scrollParts = emptySet()
+            MobileHomeLayout.migrateJoined()
+            check(MobileHomeLayout.scrollParts.isEmpty() && MobileHomeLayout.groupHeaderJoined(false)) { "the user's choice was reset" }
             layout(); editor()
             Thread.sleep(1200)
             // Every part's buttons are shown and opaque from the start, without a tap.
@@ -651,6 +675,18 @@ class UiTourTest {
             check(frameOf(R.string.qmobile_layout_tiles).top >= frameOf(R.string.qmobile_layout_control).bottom - 2) {
                 "the title returned above the connection block"
             }
+            check("tiles" in MobileHomeLayout.scrollParts) { "the header between the control and the list does not scroll with them" }
+            val lowered = frameOf(R.string.qmobile_layout_tiles).exactCenterY()
+            val backAt = android.os.SystemClock.uptimeMillis()
+            touch(android.view.MotionEvent.ACTION_DOWN, x, lowered, backAt)
+            Thread.sleep(850)
+            for (step in 1..10) {
+                touch(android.view.MotionEvent.ACTION_MOVE, x, lowered + (startY - lowered) * step / 10, backAt)
+                Thread.sleep(30)
+            }
+            touch(android.view.MotionEvent.ACTION_UP, x, startY, backAt)
+            Thread.sleep(650)
+            check(!MobileHomeLayout.tilesNearList && "tiles" !in MobileHomeLayout.scrollParts) { "the header back at the top still scrolls" }
         },
         "home-reuse-connection-control" to {
             layout()
@@ -749,6 +785,7 @@ class UiTourTest {
                 Triple("Rawline Pastel Light", "pastel", 2),
                 Triple("Rawline Grey", "grey", 1),
                 Triple("Rawline White", "new", 2),
+                Triple("Rawline Winter", "winter", 1),
                 Triple("Rawline OLED", "new", 1),
             )) {
                 press(title)
@@ -763,9 +800,147 @@ class UiTourTest {
                 press(name, exact = false)
                 check(DataStore.uiStyle == style && DataStore.nightTheme == night) { "incorrect saved palette for $name" }
                 check(centerOf(name) != null) { "saved palette label $name is missing from settings" }
+                val value = android.util.TypedValue()
+                val theme = resumed().theme
+                check(theme.resolveAttribute(android.R.attr.switchStyle, value, true) && value.resourceId == R.style.MobilePlatformSwitch) {
+                    "$name shows the stock switch"
+                }
+                check(theme.resolveAttribute(R.attr.qtRowRadius, value, true)) { "$name lost the shapes of our style" }
             }
         },
+        "warp" to {
+            kotlinx.coroutines.runBlocking {
+                if (app.rawline.mobile.ui.warp.WarpProfiles.all().isEmpty()) {
+                    val identity = app.rawline.mobile.ui.warp.WarpClient.Identity("", "", "", "172.16.0.2", "", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                        "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", "engage.cloudflareclient.com:2408", listOf("0", "0", "0"))
+                    val saved = app.rawline.mobile.ui.warp.WarpProfiles.save(
+                        app.rawline.mobile.ui.warp.WarpProfiles.outbound("wireguard", "WARP 1", identity, emptyList()), null)
+                    app.rawline.mobile.ui.warp.WarpProfiles.choose(saved.id)
+                }
+            }
+            screen("app.rawline.mobile.ui.settings.WarpSettingsFragment")
+        },
+        "warp-add" to {
+            screen("app.rawline.mobile.ui.settings.WarpSettingsFragment")
+            press(app.rawline.mobile.utils.ru("Добавить WARP"))
+            check(centerOf(app.rawline.mobile.utils.ru("Проверить и добавить")) != null) { "the Add WARP window did not open" }
+        },
+        // A made-up server that is not installed: the emulator reaches no VPS, the numbers come from the test.
+        "mrtt-monitoring" to { monitoring(bottom = false) },
+        "mrtt-monitoring-log" to { monitoring(bottom = true) },
+        "route-rule-menu" to { ruleMenu() },
+        "route-rule-duplicated" to {
+            ruleMenu()
+            press(context.getString(R.string.iplist_duplicate))
+            Thread.sleep(1500)
+            checkNotNull(centerOf("Work 2")) { "The duplicated rule is not in the list" }
+        },
+        // Just tapped, the chips are the ones a stain used to stay on.
+        "route-tester" to {
+            RouteManager.ensureDefault()
+            open(app.rawline.mobile.ui.route.RouteTesterActivity::class.java) {
+                putExtra(app.rawline.mobile.ui.route.RouteTesterActivity.EXTRA_ROUTE_ID, RouteManager.current().id)
+            }
+            press("UDP")
+            press("IPv6")
+        },
+        "connections-app-menu" to { connections(whole = true) },
+        "connections-one-menu" to { connections(whole = false) },
+        "connections-rules" to {
+            connections(whole = false)
+            press(app.rawline.mobile.utils.ru("Напрямую"))
+            check(centerOf("*.example.org") != null) { "The rules window has no targets" }
+        },
+        "connections-server-rules" to {
+            connections(whole = true)
+            press(app.rawline.mobile.utils.ru("Другой сервер"))
+            check(centerOf(app.rawline.mobile.utils.ru("Выберите сервер")) != null) { "The server window did not open" }
+        },
+        // The arrow of the TURN source opens the binding buttons.
+        "new-mrtt-binding" to {
+            fixtures(); open(settingsActivityFor("mrtt")) { putExtra("qmobileProfileType", "mrtt"); putExtra("qmobileGroupId", fixtures().first.id) }
+            check(centerOf(app.rawline.mobile.utils.ru("Привязать аккаунт VK")) == null) { "The binding buttons are open from the start" }
+            instrumentation.runOnMainSync { resumed().findViewById<android.view.View>(R.id.turn_source_expand).performClick() }
+            Thread.sleep(1200)
+            check(centerOf(app.rawline.mobile.utils.ru("Привязать аккаунт VK")) != null) { "The arrow did not open the binding buttons" }
+        },
     )
+
+    /** Made-up connections; the long-press menu of the app or of its first connection open. */
+    private fun connections(whole: Boolean) {
+        RouteManager.ensureDefault()
+        home("groups")
+        val activity = resumed() as MainActivity
+        val screen = app.rawline.mobile.ui.CurrentConnectionsFragment()
+        instrumentation.runOnMainSync {
+            activity.displayFragment(screen)
+            activity.supportFragmentManager.executePendingTransactions()
+        }
+        Thread.sleep(1000)
+        fun show() = instrumentation.runOnMainSync {
+            screen.showConnections(listOf("tile.example.org" to "tcp", "192.0.2.10:443" to "udp").mapIndexed { index, (to, protocol) ->
+                app.rawline.mobile.ui.ActiveConnection("$index", context.packageName, to, protocol, "proxy", 1200, 34000)
+            })
+        }
+        show()
+        Thread.sleep(500)
+        val list = screen.requireView().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.current_connection_list)
+        fun row() = list.findViewHolderForAdapterPosition(0)!!.itemView as android.view.ViewGroup
+        if (!whole) {
+            instrumentation.runOnMainSync { row().performClick() }
+            Thread.sleep(500)
+        }
+        instrumentation.runOnMainSync {
+            val target = if (whole) row() else (row().getChildAt(2) as android.view.ViewGroup).getChildAt(0)
+            check(target.performLongClick()) { "No long-press menu" }
+        }
+        Thread.sleep(1000)
+        check(centerOf(app.rawline.mobile.utils.ru("Другой сервер")) != null) { "The menu did not open" }
+    }
+
+    /** A route profile with two rules, the first one's long-press menu open. */
+    private fun ruleMenu() {
+        val profile = app.rawline.mobile.route.RouteProfile().apply {
+            name = "Sample"
+            for ((title, suffix) in listOf("Work" to "example.com", "Media" to "example.org"))
+                rules.add(app.rawline.mobile.route.RouteRule().apply { name = title; domain_suffix.add(suffix) })
+        }
+        open(RouteProfileActivity::class.java) {
+            putExtra(RouteProfileActivity.EXTRA_PROFILE_JSON, app.rawline.mobile.ui.route.RouteJson.profileToJson(profile))
+        }
+        Thread.sleep(1500)
+        instrumentation.runOnMainSync {
+            val list = resumed().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rule_list)
+            val row = (0 until list.childCount).map(list::getChildAt).first { it.findViewById<android.widget.TextView>(R.id.rule_name)?.text == "Work" }
+            check(row.performLongClick()) { "A rule row has no long-press menu" }
+        }
+        Thread.sleep(1500)
+    }
+    private fun monitoring(bottom: Boolean) {
+        val server = app.rawline.mobile.deploy.DeployServer.create("mrtt")
+        for ((key, value) in listOf("name" to "Sample VPS", "host" to "203.0.113.31")) server[key] = value
+        app.rawline.mobile.deploy.DeployStore.save(server)
+        open(MrttMonitoringActivity::class.java) { putExtra("server", server.id) }
+        Thread.sleep(2500)
+        val state = app.rawline.mobile.deploy.MrttMonitoring(org.json.JSONObject("""{"cpu_percent":37,"cpu_cores":2,"load":"0.42",
+            "mem_total":2147483648,"mem_available":1181116006,"disk_total":32212254720,"disk_free":2147483648,"host_uptime":1234567,"uptime":98765,
+            "server_memory":48234496,"connections":24,"devices":3,"configs":7,"active_configs":6,"tunnel_down_bps":2650000,"tunnel_up_bps":310000,
+            "net_in_bps":2990000,"net_out_bps":3010000,"tunnel_down":53687091200,"tunnel_up":4831838208}"""))
+        instrumentation.runOnMainSync {
+            val screen = resumed() as MrttMonitoringActivity
+            screen.show(state); screen.show(state)
+            screen.showLog(listOf("2026/12/27 12:00:03 [CONN] new device", "2026/12/27 12:00:00 [START] server is ready"))
+        }
+        Thread.sleep(500)
+        if (bottom) {
+            instrumentation.runOnMainSync {
+                fun scroll(view: android.view.View): android.widget.ScrollView? = view as? android.widget.ScrollView
+                    ?: (view as? android.view.ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { scroll(group.getChildAt(it)) } }
+                scroll(resumed().window.decorView)?.fullScroll(android.view.View.FOCUS_DOWN)
+            }
+            Thread.sleep(700)
+        }
+    }
 
     /** The editor's choices back to the defaults, then [hiddenSwitch], [hiddenTiles] and [compact]. */
     private fun layout(hiddenSwitch: String = "", hiddenTiles: Set<String> = emptySet(), compact: Boolean = false) {
@@ -773,8 +948,11 @@ class UiTourTest {
         MobileHomeLayout.hiddenTiles = hiddenTiles
         MobileHomeLayout.compactControl = compact
         MobileHomeLayout.compactTiles = false
-        MobileHomeLayout.scrollParts = emptySet()
         MobileHomeLayout.chipNearList = false
+        MobileHomeLayout.chipHidden = false
+        MobileHomeLayout.tilesNearList = false
+        MobileHomeLayout.tilesBottom = false
+        MobileHomeLayout.joinAll()
     }
 
     @Test fun photographOneScreen() {

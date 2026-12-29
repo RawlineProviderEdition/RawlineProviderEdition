@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
 import app.rawline.mobile.bg.carrier.CarrierKind
 import app.rawline.mobile.bg.carrier.NativeCarrier
@@ -12,7 +13,6 @@ import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.mobile.outbound.link.Hosts
 import app.rawline.mobile.outbound.link.LinkParser
-import java.util.Base64
 
 /**
  * A FreeTurn profile: its client relays WireGuard or AmneziaWG over the TURN servers of a VK call, or straight to the
@@ -40,9 +40,14 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** The lab account's VK token: set on a launch-only copy, never stored, exported or shared. */
     @JvmField var vkToken = ""
     /** VK Teams instead of the account: the bundled qwdtt helper's guest calls (carriers/freeturn/teams.go). */
-    @JvmField var preferTeams = false
+    @JvmField var preferTeams = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.flag("freeturn", "prefer_teams") }.getOrDefault(false)
+    /** As Qwdtt.turnSource. */
+    @JvmField var turnSource = ""
+    @JvmField var preferMax = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.max("freeturn") }.getOrDefault(false)
     /** Set on a launch-only copy when VK Teams is the profile's TURN source. */
     @JvmField var teams = false
+    /** Another service's account (AccountLab.slotTurnAccount) on a launch-only copy: its TURN comes from the same helper. */
+    @JvmField var turnAccount: JsonObject? = null
     @JvmField var turnHost = ""
     @JvmField var wgConfig = ""
     @JvmField var kcp: JsonObject? = null
@@ -52,7 +57,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         serverPort = 56000
     }
 
-    override fun displayType() = "FreeTurn (" + (if (provider == "direct") "Direct" else "VK") + ")"
+    override fun displayType() = "FreeTurn (" + (if (provider == "direct") "Direct" else "TURN") + ")"
     override fun displayAddress(): String = Hosts.displayAddress(server, serverPort)
 
     /** A bare hash from the hash screen is a call link too. */
@@ -78,8 +83,9 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         obfProfile in OBF_PROFILES && dnsMode in listOf("auto", "plain", "doh") && threads in 0..256 && streamsPerCred in 0..256 && obfTiming >= 0 &&
         (obfProfile == "none" || obfKey.matches(Regex("[0-9a-fA-F]{64}"))) && (clientId + turnHost + dnsServers).none(Char::isWhitespace)
 
-    override fun parseFromJson(obj: JsonObject): Boolean {
-        if (obj.isEmpty() || obj.string("type") != "freeturn") return false
+    override fun parseFromJson(source: JsonObject): Boolean {
+        if (source.isEmpty() || source.string("type") != "freeturn") return false
+        val obj = app.rawline.mobile.outbound.RelayImportDefaults.apply("freeturn", source)
         name = obj.string("name").ifEmpty { obj.string("tag") }
         server = obj.string("server").trim()
         serverPort = if (obj.contains("server_port")) obj.int("server_port") else 56000
@@ -101,6 +107,8 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
         preferTeams = obj.bool("prefer_teams")
+        preferMax = app.rawline.mobile.outbound.RelayImportDefaults.wantsMax(obj)
+        turnSource = obj.string("turn_source")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()
         kcp = if (obj.contains("kcp")) obj.obj("kcp") else null
@@ -111,15 +119,17 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     override fun parseFromLink(link: String): Boolean {
         val trimmed = link.trim()
         if (!trimmed.startsWith(SCHEME, ignoreCase = true)) return false
-        val payload = runCatching { JsonInput.parseObject(String(Base64.getUrlDecoder().decode(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
+        val payload = runCatching { JsonInput.parseObject(String(PlainBase64.decodeUrl(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
         if (payload.int("v") != 1) return false
         val peer = LinkParser.parse("udp://" + payload.string("peer"))
         if (!peer.isValid) return false
         val obj = jsonObjectOf("type" to "freeturn", "name" to payload.string("name"), "server" to peer.host, "server_port" to peer.port(56000),
-            "provider" to payload.string("provider"), "relay_transport" to payload.string("transport"), "tunnel_mode" to payload.string("mode"),
+            "provider" to payload.string("provider"), "tunnel_mode" to payload.string("mode"),
             "bond" to payload.bool("bond"), "obf_profile" to payload.string("obf"), "obf_key" to payload.string("key"), "obf_timing" to payload.int("timing"),
-            "client_id" to payload.string("cid"), "dns_mode" to payload.string("dns"), "dns_servers" to payload.string("dnss"),
+            "client_id" to payload.string("cid"), "dns_servers" to payload.string("dnss"),
             "manual_captcha" to payload.bool("mcap"), "links" to payload.string("vk"), "wg_config" to payload.string("wg"))
+        // Left out rather than filled in: a default chosen in «Режимы по умолчанию» then applies.
+        for ((key, field) in listOf("relay_transport" to "transport", "dns_mode" to "dns")) if (payload.string(field).isNotEmpty()) obj[key] = payload.string(field)
         if (payload.int("n") != 0) obj["threads"] = payload.int("n")
         if (payload.int("spc") != 0) obj["streams_per_cred"] = payload.int("spc")
         if (payload.contains("kcp")) obj["kcp"] = payload.obj("kcp")
@@ -132,9 +142,11 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         "dns_mode" to dnsMode, "dns_servers" to dnsServers, "manual_captcha" to manualCaptcha, "turn_host" to turnHost, "wg_config" to wgConfig).also { obj ->
         kcp?.let { obj["kcp"] = it }
         if (preferTeams) obj["prefer_teams"] = true
+        if (preferMax) obj["prefer_max"] = true
+        if (turnSource.isNotEmpty()) obj["turn_source"] = turnSource
     }
 
-    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams") }
+    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams"); it.remove("prefer_max"); it.remove("turn_source") }
 
     override fun exportToLink(): String {
         val obj = jsonObjectOf("v" to 1, "provider" to provider, "peer" to Hosts.displayAddress(server, serverPort), "transport" to relayTransport, "mode" to tunnelMode)
@@ -150,7 +162,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         if (name.isNotEmpty()) obj["name"] = name
         if (links.isNotEmpty()) obj["vk"] = links
         if (wgConfig.isNotEmpty()) obj["wg"] = wgConfig
-        return SCHEME + Base64.getUrlEncoder().withoutPadding().encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
+        return SCHEME + PlainBase64.encodeUrl(obj.toString().toByteArray(Charsets.UTF_8))
     }
 
     override fun build(ctx: BuildContext): BuildResult = BuildResult(JsonObject(), "FreeTurn requires a prepared native transport bridge")
@@ -158,17 +170,18 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** config.ClientJSON of the core: its decoder refuses unknown fields, so only these reach it. */
     override fun privateConfig(port: Int, udpPort: Int, credentials: CarrierBridgeCredentials): JsonObject {
         require(isValid()) { "Проверьте параметры профиля FreeTurn" }
-        require(provider == "direct" || teams || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
+        val helper = teams || turnAccount != null
+        require(provider == "direct" || helper || linkList().isNotEmpty()) { "Добавьте ссылку на звонок VK в профиль" }
         // FreeTurn 5 joins calls only from a signed-in account: the profile's lab account, by default the first VK.
-        // VK Teams needs none: the helper's guest calls give the TURN.
-        require(provider == "direct" || teams || vkToken.isNotEmpty()) { "FreeTurn: привяжите аккаунт VK в лаборатории аккаунтов" }
+        // Any other service needs none: the helper's calls give the TURN.
+        require(provider == "direct" || helper || vkToken.isNotEmpty()) { "FreeTurn: привяжите аккаунт VK в лаборатории аккаунтов" }
         require(wgConfig.isEmpty() || wgConfig.contains("[Interface]", true)) { "Проверьте конфигурацию WireGuard или AmneziaWG" }
         val tcp = tunnelMode == "tcp"
         val tunnel = !tcp && wgConfig.isNotEmpty()
         val core = jsonObjectOf("peer" to Hosts.displayAddress(server, serverPort), "clientId" to clientId, "subUrl" to "", "provider" to provider, "routes" to false,
             "turn" to jsonObjectOf("n" to if (provider == "direct") 1 else threads.takeIf { it > 0 } ?: DEFAULT_THREADS, "transport" to relayTransport, "host" to turnHost, "port" to ""),
             "proxy" to jsonObjectOf("mode" to tunnelMode, "listen" to Hosts.displayAddress("127.0.0.1", udpPort)).also { if (tcp && bond) it["bond"] = true },
-            "vk" to jsonObjectOf("links" to JsonArray.of(*linkList().ifEmpty { listOf(if (teams) CALL_LINK + "vkteams" else "") }.toTypedArray()), "streamsPerCred" to (streamsPerCred.takeIf { it > 0 } ?: DEFAULT_THREADS),
+            "vk" to jsonObjectOf("links" to JsonArray.of(*linkList().ifEmpty { listOf(if (helper) CALL_LINK + "vkteams" else "") }.toTypedArray()), "streamsPerCred" to (streamsPerCred.takeIf { it > 0 } ?: DEFAULT_THREADS),
                 "platform" to "mobile"),
             "obf" to jsonObjectOf("profile" to obfProfile, "key" to if (obfProfile == "none") "" else obfKey, "timingMs" to if (obfProfile == "none") 0 else obfTiming),
             "dns" to jsonObjectOf("mode" to dnsMode, "servers" to JsonArray.of(*dnsServers.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray())),
@@ -177,8 +190,9 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         if (tcp) kcp?.let { core["kcp"] = it }
         val state = java.io.File(app.rawline.mobile.ktx.app.noBackupFilesDir, "freeturn")
         return jsonObjectOf("core" to core, "state_dir" to state.absolutePath, "socks" to Hosts.displayAddress("127.0.0.1", port),
-            "socks_user" to credentials.username, "socks_pass" to credentials.password, "vk_token" to if (provider == "direct" || teams) "" else vkToken).also {
-                if (teams && provider != "direct") it["teams"] = true
+            "socks_user" to credentials.username, "socks_pass" to credentials.password, "vk_token" to if (provider == "direct" || helper) "" else vkToken).also {
+                if (provider == "direct") return@also
+                if (teams) it["teams"] = true else turnAccount?.let { account -> it["turn_account"] = account }
             }
     }
 

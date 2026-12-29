@@ -75,7 +75,7 @@ class MobileLayoutEditorActivity : ServerScreenActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.setBackgroundDrawable(if (MobileStyle.pastel || MobileStyle.grey) MobileHomeBackdrop() else android.graphics.drawable.ColorDrawable(MobilePalette.background))
+        window.setBackgroundDrawable(if (MobileStyle.tinted) MobileHomeBackdrop() else android.graphics.drawable.ColorDrawable(MobilePalette.background))
         landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         root = FrameLayout(this)
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -600,7 +600,8 @@ class MobileLayoutEditorActivity : ServerScreenActivity() {
                 MobileHomeLayout.tilesNearList = near
                 if (!landscape && !bottom) {
                     val joined = MobileHomeLayout.scrollParts
-                    MobileHomeLayout.scrollParts = if ("control" in joined) joined + "tiles" else joined - "tiles"
+                    // Back at the top edge the header stays on the screen again.
+                    MobileHomeLayout.scrollParts = if (near && "control" in joined) joined + "tiles" else joined - "tiles"
                 }
                 rearrange()
             }

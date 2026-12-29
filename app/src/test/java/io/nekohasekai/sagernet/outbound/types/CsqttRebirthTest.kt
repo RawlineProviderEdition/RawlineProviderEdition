@@ -75,6 +75,34 @@ class CsqttRebirthTest {
         assertEquals(100,runtime.int("workers"))
         assertTrue(Csqtt().parseFromLink(restored.exportToLink()))
     }
+    /** The forms swg-panel writes (js/csqtt-guard.js): plain for its 2.1 line, sealed for the newer ones. */
+    @Test fun swgPanelLinksChooseTheClientTheirServerSpeaks() {
+        val base="connect?v=2&host=192.0.2.1&peer=46000&password=secret"
+        fun sealed(rest:String)=Csqtt().also { assertTrue(rest,it.parseFromLink("csqtt://"+encryptCsqttPayload(base+rest))) }
+        fun plain(rest:String)=Csqtt().also { assertTrue(rest,it.parseFromLink("csqtt://"+base+rest)) }
+        for(read in listOf(::sealed,::plain)) {
+            assertEquals("2.5.0",read("").version)
+            assertEquals("2.1.9",read("&mcrf_generation=1").version)
+            val teams=read("&calls=server&teams=https%3A%2F%2Fteams.example%2Fa+https%3A%2F%2Fteams.example%2Fb")
+            assertEquals("2.6.0",teams.version);assertTrue(teams.preferTeams)
+            val both=read("&hashes=0123456789abcdef-hash1&calls=hashes&teams=https%3A%2F%2Fteams.example%2Fa&prov=dion")
+            assertEquals("2.6.0",both.version);assertFalse(both.preferTeams);assertEquals(1,both.hashes.size)
+            assertEquals("2.5.3",read("&csqtt_version=2.5.3&teams=x").version)
+        }
+    }
+    @Test fun version26RunsItsOwnClientAndSurvivesSharing() {
+        val p=Csqtt()
+        assertTrue(p.parseFromLink(formatCsqttLink("192.0.2.1",46000,"secret",listOf("0123456789abcdef-hash1"),version="2.6.0")))
+        p.turnTransport="tcp_tls";p.dpiSplit="medium"
+        val runtime=p.privateConfig(10808,9000,CarrierBridgeCredentials.fresh())
+        assertEquals("csqtt26",runtime.string("protocol_variant"));assertEquals("medium",runtime.string("dpi_split"))
+        val shared=Csqtt().also { assertTrue(it.parseFromLink(p.exportToLink())) }
+        assertEquals("2.6.0",shared.version)
+        val updated=Csqtt().also { assertTrue(it.parseFromLink(formatCsqttLink("192.0.2.1",46000,"secret"))) }
+        NativeHashPolicy.preserve(updated,listOf(p))
+        assertEquals("2.6.0",updated.version);assertEquals("medium",updated.dpiSplit)
+        assertFalse(Csqtt().parseFromJson(p.exportToJson().also { it["dpi_split"]="other" }))
+    }
     @Test fun malformedEncryptedLinksCannotBecomeLegacyProfiles() {
         for(payload in listOf("connect?v=2&host=192.0.2.1&peer=46000&token=one&token=two",
             "connect?v=2&host=192.0.2.1&peer=0&password=secret"))

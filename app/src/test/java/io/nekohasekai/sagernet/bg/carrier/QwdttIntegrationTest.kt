@@ -56,6 +56,15 @@ class QwdttIntegrationTest {
         assertEquals("qwdtt",OutboundFactory.typeForScheme(original.exportToLink()))
         assertTrue(OutboundFactory.newByType("qwdtt") is Qwdtt)
     }
+    @Test fun ownDeviceIdStaysOutOfSharedLinks() {
+        val own=Qwdtt().apply { assertTrue(parseFromLink("qwdtt://config?peer=192.0.2.1%3A56000&pass=p")) }
+        assertFalse(own.exportToLink().contains("device_id"))
+        assertFalse(OutboundFactory.decodeJsonLink(own.exportJsonLink(),true)!!.contains("device_id"))
+        assertEquals(own.deviceId,own.exportToJson().string("device_id"))
+        assertTrue(Qwdtt().parseFromLink(own.exportToLink()))
+        // A server bound to another device's id accepts only that.
+        assertTrue(OutboundFactory.decodeJsonLink(profile().exportJsonLink(),true)!!.contains("stable-test"))
+    }
     @Test fun runtimePlanDoesNotPersistPortsOrBridgeSecrets() {
         val profile=profile()
         val before=profile.exportToJson().toCompact()

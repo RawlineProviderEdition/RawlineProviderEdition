@@ -86,13 +86,12 @@ abstract class BoxInstance(
                 DataStore.inboundSocksPort = mkPort()
                 do { DataStore.inboundHttpPort = mkPort() } while(DataStore.inboundHttpPort == DataStore.inboundSocksPort)
             }
-            // TUN mode's loopback proxy only carries the app's own requests: another app holding a port must not fail the start.
-            if (DataStore.serviceMode == app.rawline.mobile.Key.MODE_VPN && !DataStore.lanSharingEnabled) {
+            // TUN/capture mode's loopback proxy only carries the app's own requests: another app holding a port must not fail the start.
+            if (DataStore.captureMode && !DataStore.lanSharingEnabled) {
                 if (!isLoopbackPortFree(DataStore.inboundSocksPort)) DataStore.inboundSocksPort = mkPort()
                 while (DataStore.inboundHttpPort == DataStore.inboundSocksPort || !isLoopbackPortFree(DataStore.inboundHttpPort)) DataStore.inboundHttpPort = mkPort()
             }
-            // The dashboard is opt-in, so another app holding its port must not fail the start: it moves, and the
-            // dashboard screen follows the saved port.
+            // The dashboard moves if its port is held so it never blocks tunnel startup.
             if (DataStore.apiDashboardEnabled && !isLoopbackPortFree(DataStore.coreBoxApiPort)) {
                 val port = mkPort()
                 Logs.w("sing-box API port ${DataStore.coreBoxApiPort} is in use, the dashboard moves to $port")
@@ -104,8 +103,12 @@ abstract class BoxInstance(
         val route = RouteManager.routeFor(profile.groupId)
         routeId = if (isCustomFullConfig()) 0L else route.id
         config = CoreConfigs.buildMain(profile, deferRuleSets, ports, route)
-        if (managed || DataStore.serviceMode == app.rawline.mobile.Key.MODE_VPN) {
-            app.rawline.mobile.bg.carrier.VpnListenerPolicy.check(config.coreConfig, if (managed) false else DataStore.lanSharingEnabled)
+        if (managed || DataStore.captureMode) {
+            app.rawline.mobile.bg.carrier.VpnListenerPolicy.check(
+                config.coreConfig,
+                if (managed) false else DataStore.lanSharingEnabled,
+                if (managed) false else config.rootTproxy != null,
+            )
         }
         // Every app on the phone shares loopback: an Xray listener without a strong password never starts, in any mode.
         app.rawline.mobile.bg.carrier.VpnListenerPolicy.checkXray(config.xrayConfig.orEmpty())

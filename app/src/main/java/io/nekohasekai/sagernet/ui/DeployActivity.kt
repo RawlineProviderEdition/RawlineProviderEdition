@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -41,10 +43,10 @@ class DeployActivity : ServerScreenActivity() {
                 contentResolver.openInputStream(uri)?.use { stream ->
                     val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
                     while(true) { val count=stream.read(buffer);if(count<0) break;require(output.size()+count<=65536);output.write(buffer,0,count) };String(output.toByteArray(),Charsets.UTF_8)
-                } ?: error("Нет доступа к файлу")
+                } ?: error(ru("Нет доступа к файлу"))
             } }
             text.onSuccess { key -> server?.let { it["key"]=key;it["keyName"]=uri.lastPathSegment.orEmpty();screen()?.build() } }
-                .onFailure { Toast.makeText(this@DeployActivity,"Не удалось прочитать SSH-ключ",Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(this@DeployActivity,ru("Не удалось прочитать SSH-ключ"),Toast.LENGTH_LONG).show() }
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,14 +67,14 @@ class DeployActivity : ServerScreenActivity() {
                 val result = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } } }
                 server = result.getOrNull()
                 if (server == null) {
-                    Toast.makeText(this@DeployActivity,"Не удалось открыть VPS",Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@DeployActivity,ru("Не удалось открыть VPS"),Toast.LENGTH_LONG).show()
                     finish();return@launch
                 }
             } else if (server == null && intent.getBooleanExtra("directEditor",false)) server = DeployServer.create(kind)
             content.removeView(loading)
             if(savedInstanceState==null) supportFragmentManager.beginTransaction().replace(content.id,Screen()).commitNow()
             else screen()?.build()
-        }
+        }.holdFirstFrame(window.decorView)
         // MRTT installs run side by side, each with its own state; the toolbar button shows them while any goes.
         if(kind=="mrtt") {
             if(!intent.getBooleanExtra("directEditor",false)) MrttDeployJobs.attach(this,toolbar,this)
@@ -84,9 +86,9 @@ class DeployActivity : ServerScreenActivity() {
                         if(state.trust.isNotBlank() && state.trust!=shownTrust) {
                             shownTrust=state.trust
                             val id=state.serverId
-                            MobileAlertDialogBuilder(this@DeployActivity).setTitle("Ключ сервера SSH")
-                                .setMessage("Сверьте отпечаток с ключом VPS:\n${state.trust}")
-                                .setPositiveButton("Доверять") { _,_ -> app.rawline.mobile.deploy.MrttDeploy.approve(id,true) }
+                            MobileAlertDialogBuilder(this@DeployActivity).setTitle(ru("Ключ сервера SSH"))
+                                .setMessage(ru("Сверьте отпечаток с ключом VPS:\n${state.trust}"))
+                                .setPositiveButton(ru("Доверять")) { _,_ -> app.rawline.mobile.deploy.MrttDeploy.approve(id,true) }
                                 .setNegativeButton(android.R.string.cancel) { _,_ -> app.rawline.mobile.deploy.MrttDeploy.approve(id,false) }
                                 .setOnCancelListener { app.rawline.mobile.deploy.MrttDeploy.approve(id,false) }.show()
                         }
@@ -101,29 +103,24 @@ class DeployActivity : ServerScreenActivity() {
                     wasRunning=state.running
                     if(state.trust.isNotBlank() && state.trust!=shownTrust) {
                         shownTrust=state.trust
-                        MobileAlertDialogBuilder(this@DeployActivity).setTitle("Ключ сервера SSH")
-                            .setMessage("Сверьте отпечаток с ключом VPS:\n${state.trust}")
-                            .setPositiveButton("Доверять") { _,_ -> DeployEngine.approveHost(true) }
+                        MobileAlertDialogBuilder(this@DeployActivity).setTitle(ru("Ключ сервера SSH"))
+                            .setMessage(ru("Сверьте отпечаток с ключом VPS:\n${state.trust}"))
+                            .setPositiveButton(ru("Доверять")) { _,_ -> DeployEngine.approveHost(true) }
                             .setNegativeButton(android.R.string.cancel) { _,_ -> DeployEngine.approveHost(false) }
                             .setOnCancelListener { DeployEngine.approveHost(false) }.show()
                     }
                     val question=state.question
                     if(question!=null && question!==shownQuestion) {
                         shownQuestion=question
-                        MobileAlertDialogBuilder(this@DeployActivity).setTitle(question.title).setMessage(question.message).apply {
-                            question.options.getOrNull(0)?.let { setPositiveButton(it) { _,_ -> DeployEngine.answer(0) } }
-                            question.options.getOrNull(1)?.let { setNeutralButton(it) { _,_ -> DeployEngine.answer(1) } }
+                        MobileAlertDialogBuilder(this@DeployActivity).setTitle(ru(question.title)).setMessage(ru(question.message)).apply {
+                            question.options.getOrNull(0)?.let { setPositiveButton(ru(it)) { _,_ -> DeployEngine.answer(0) } }
+                            question.options.getOrNull(1)?.let { setNeutralButton(ru(it)) { _,_ -> DeployEngine.answer(1) } }
                         }.setNegativeButton(android.R.string.cancel) { _,_ -> DeployEngine.answer(-1) }
                             .setOnCancelListener { DeployEngine.answer(-1) }.show()
                     }
                 }
             }
         }
-    }
-    @Suppress("DEPRECATION")
-    override fun finish() {
-        super.finish()
-        if(android.os.Build.VERSION.SDK_INT<34) overridePendingTransition(0,0)
     }
     override fun onSaveInstanceState(outState: Bundle) { server?.let { outState.putString("server",it.id) };outState.putString("shownConfig",shownConfig);super.onSaveInstanceState(outState) }
     private fun screen() = supportFragmentManager.fragments.filterIsInstance<Screen>().firstOrNull()
@@ -139,20 +136,20 @@ class DeployActivity : ServerScreenActivity() {
     fun start(uninstall: Boolean) {
         val target=server ?: return
         if(DeployStore.all().none { it.id==target.id }) {
-            MobileAlertDialogBuilder(this).setMessage("Сначала сохраните VPS кнопкой в верхнем меню.").setPositiveButton(android.R.string.ok,null).show()
+            MobileAlertDialogBuilder(this).setMessage(ru("Сначала сохраните VPS кнопкой в верхнем меню.")).setPositiveButton(android.R.string.ok,null).show()
             return
         }
-        if(if(kind=="mrtt") app.rawline.mobile.deploy.MrttDeploy.running(target.id) else DeployEngine.state.value.running) { Toast.makeText(this,"Дождитесь завершения текущей операции",Toast.LENGTH_SHORT).show();return }
+        if(if(kind=="mrtt") app.rawline.mobile.deploy.MrttDeploy.running(target.id) else DeployEngine.state.value.running) { Toast.makeText(this,ru("Дождитесь завершения текущей операции"),Toast.LENGTH_SHORT).show();return }
         val valid=runCatching { target.validate(!uninstall) }
-        if(valid.isFailure) { MobileAlertDialogBuilder(this).setMessage(valid.exceptionOrNull()?.message).setPositiveButton(android.R.string.ok,null).show();return }
+        if(valid.isFailure) { MobileAlertDialogBuilder(this).setMessage(valid.exceptionOrNull()?.message?.let(::ru)).setPositiveButton(android.R.string.ok,null).show();return }
         fun run(removeData: Boolean = false) { if(kind=="mrtt") app.rawline.mobile.deploy.MrttDeploy.start(target,uninstall) else DeployEngine.start(target,uninstall,removeData);shownConfig="";shownTrust="";showConsole() }
         // WDTT Plus removes the service either keeping /etc/wdtt (clients, keys) for a later install or with it.
-        if(uninstall && kind=="wdttplus") MobileAlertDialogBuilder(this).setTitle("Удалить WDTT Plus с VPS?")
-            .setMessage("Сервис будет удалён с ${target["host"]}. Можно сохранить данные (клиентов, ключи WireGuard) для повторной установки или удалить их вместе с сервисом.")
-            .setPositiveButton("Сохранить данные") { _,_ -> run(false) }.setNeutralButton("Удалить всё") { _,_ -> run(true) }
+        if(uninstall && kind=="wdttplus") MobileAlertDialogBuilder(this).setTitle(ru("Удалить WDTT Plus с VPS?"))
+            .setMessage(ru("Сервис будет удалён с ${target["host"]}. Можно сохранить данные (клиентов, ключи WireGuard) для повторной установки или удалить их вместе с сервисом."))
+            .setPositiveButton(ru("Сохранить данные")) { _,_ -> run(false) }.setNeutralButton(ru("Удалить всё")) { _,_ -> run(true) }
             .setNegativeButton(android.R.string.cancel,null).show()
-        else if(uninstall) MobileAlertDialogBuilder(this).setTitle("Удалить сервис с VPS?").setMessage("Будет запущено удаление ${title(kind)} на ${target["host"]}.")
-            .setPositiveButton("Удалить") { _,_ -> run() }.setNegativeButton(android.R.string.cancel,null).show()
+        else if(uninstall) MobileAlertDialogBuilder(this).setTitle(ru("Удалить сервис с VPS?")).setMessage(ru("Будет запущено удаление ${title(kind)} на ${target["host"]}."))
+            .setPositiveButton(ru("Удалить")) { _,_ -> run() }.setNegativeButton(android.R.string.cancel,null).show()
         else run()
     }
     private fun showConsole() { screen()?.revealConsole() }

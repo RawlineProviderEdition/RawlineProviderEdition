@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -90,11 +92,11 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         dialog=sheet
         val body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setBackgroundColor(MobilePalette.solid) }
         val header=LinearLayout(host).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
-        header.addView(TextView(host).apply { text=if(turn || oauthState!=null) "VK · Авторизация" else "VK · Captcha";textSize=19f;setTextColor(MobilePalette.text);setPadding(24,20,24,20) },LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(TextView(host).apply { text=if(turn || oauthState!=null) ru("VK · Авторизация") else "VK · Captcha";textSize=19f;setTextColor(MobilePalette.text);setPadding(24,20,24,20) },LinearLayout.LayoutParams(0,-2,1f))
         header.addView(android.widget.ImageButton(host).apply {
             setImageResource(app.rawline.mobile.R.drawable.ic_navigation_close)
             imageTintList=android.content.res.ColorStateList.valueOf(MobilePalette.accent(host))
-            background=null;contentDescription="Закрыть капчу"
+            background=null;contentDescription=ru("Закрыть капчу")
             setOnClickListener { sheet.dismiss() }
         },LinearLayout.LayoutParams((48*host.resources.displayMetrics.density).toInt(),(48*host.resources.displayMetrics.density).toInt()))
         body.addView(header)
@@ -121,7 +123,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             webChromeClient=android.webkit.WebChromeClient()
             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this,true)
             if(turn || oauthState!=null) {
-                settings.userAgentString=app.rawline.mobile.bg.carrier.VkRelayAccount.sessionUserAgent().ifBlank {
+                settings.userAgentString=app.rawline.mobile.bg.carrier.AccountLab.vk(if(oauthState!=null) tokenSlot else "account").sessionUserAgent().ifBlank {
                     app.rawline.mobile.bg.carrier.VkRelayLogin.userAgent(android.webkit.WebSettings.getDefaultUserAgent(host),0)
                 }
             }
@@ -159,7 +161,27 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                     }
                     return true
                 }
+                private var failedPage=""
+                private var accessUrl=url
+                private fun pageOf(address: String)=address.substringBefore('#')
+                override fun onReceivedError(view: WebView,request: WebResourceRequest,error: android.webkit.WebResourceError) {
+                    if(request.isForMainFrame) failedPage=pageOf(request.url.toString())
+                }
+                override fun onReceivedHttpError(view: WebView,request: WebResourceRequest,response: android.webkit.WebResourceResponse) {
+                    if(request.isForMainFrame && app.rawline.mobile.bg.carrier.VkRelayOAuth.failedStatus(response.statusCode)) failedPage=pageOf(request.url.toString())
+                }
+                // Decided once the page is finished: only then its whole address, with a possible token, is known.
+                private fun nextAccessHost(view: WebView,address: String): Boolean {
+                    if(oauthState==null || currentId!=id) return false
+                    if(!app.rawline.mobile.bg.carrier.VkRelayOAuth.deadEnd(address,failedPage==pageOf(address))) return false
+                    accessUrl=app.rawline.mobile.bg.carrier.VkRelayOAuth.nextHost(accessUrl) ?: return false
+                    failedPage=""
+                    view.loadUrl(accessUrl)
+                    return true
+                }
                 override fun onPageStarted(view: WebView,address: String,favicon: android.graphics.Bitmap?) {
+                    // The answer to a POST never passes shouldOverrideUrlLoading.
+                    if(oauthState!=null && deliverToken(address)) return
                     if(allowed(address)) {
                         if(turn) view.evaluateJavascript(VkTurnScripts.AUTO_JOIN_RESET,null)
                         view.evaluateJavascript(hook,null)
@@ -167,6 +189,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
                 }
                 override fun onPageFinished(view: WebView,address: String) {
                     if(oauthState!=null && deliverToken(address)) return
+                    if(nextAccessHost(view,address)) return
                     if(allowed(address)) {
                         view.evaluateJavascript(hook,null)
                         if(turn) {
@@ -335,9 +358,9 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         val sheet=BottomSheetDialog(host)
         dialog=sheet
         val body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setBackgroundColor(MobilePalette.solid) }
-        body.addView(TextView(host).apply { text="Яндекс просит пройти проверку";textSize=19f;setTextColor(MobilePalette.text);setPadding(ui.dp(16),ui.dp(14),ui.dp(16),ui.dp(4)) })
+        body.addView(TextView(host).apply { text=ru("Яндекс просит пройти проверку");textSize=19f;setTextColor(MobilePalette.text);setPadding(ui.dp(16),ui.dp(14),ui.dp(16),ui.dp(4)) })
         body.addView(TextView(host).apply {
-            text="Пройдите проверку, затем нажмите «Готово». Если страница откроется без проверки, OpenFlux передаст результат сам."
+            text=ru("Пройдите проверку, затем нажмите «Готово». Если страница откроется без проверки, OpenFlux передаст результат сам.")
             textSize=13f;setTextColor(MobilePalette.muted);setPadding(ui.dp(16),0,ui.dp(16),ui.dp(10))
         })
         var cleaned=false
@@ -373,14 +396,14 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             if(currentId!=id) return
             val header=cookies()
             if(header.isEmpty() || header.length>16384 || header.any { it=='\n' || it=='\r' }) {
-                android.widget.Toast.makeText(host,"Проверка ещё не пройдена",android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(host,ru("Проверка ещё не пройдена"),android.widget.Toast.LENGTH_SHORT).show()
                 return
             }
             reply(id,header);currentId=null;cleanupWeb?.invoke();sheet.dismiss()
         }
         val buttons=LinearLayout(host).apply { setPadding(ui.dp(16),ui.dp(10),ui.dp(16),ui.dp(16)) }
-        buttons.addView(ui.button("Позже") { sheet.dismiss() },LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=ui.dp(8) })
-        buttons.addView(ui.button("Готово, проверка пройдена",primary=true) { submit() },LinearLayout.LayoutParams(0,-2,2f))
+        buttons.addView(ui.button(ru("Позже")) { sheet.dismiss() },LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=ui.dp(8) })
+        buttons.addView(ui.button(ru("Готово, проверка пройдена"),primary=true) { submit() },LinearLayout.LayoutParams(0,-2,2f))
         body.addView(buttons)
         val polling=object: Runnable {
             override fun run() {
@@ -437,18 +460,18 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
         dialog=sheet
         val body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setBackgroundColor(MobilePalette.solid) }
         val header=LinearLayout(host).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
-        header.addView(TextView(host).apply { text="Решите проверку, чтобы продолжить";textSize=19f;setTextColor(MobilePalette.text);setPadding(ui.dp(16),ui.dp(14),ui.dp(8),ui.dp(10)) },LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(TextView(host).apply { text=ru("Решите проверку, чтобы продолжить");textSize=19f;setTextColor(MobilePalette.text);setPadding(ui.dp(16),ui.dp(14),ui.dp(8),ui.dp(10)) },LinearLayout.LayoutParams(0,-2,1f))
         header.addView(android.widget.ImageButton(host).apply {
             setImageResource(app.rawline.mobile.R.drawable.ic_navigation_close)
             imageTintList=android.content.res.ColorStateList.valueOf(MobilePalette.accent(host))
-            background=null;contentDescription="Закрыть проверку"
+            background=null;contentDescription=ru("Закрыть проверку")
             setOnClickListener { sheet.dismiss() }
         },LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)))
         body.addView(header)
         val hint=LinearLayout(host).apply { gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(ui.dp(16),0,ui.dp(16),ui.dp(10)) }
         hint.addView(android.widget.ProgressBar(host).apply { indeterminateTintList=android.content.res.ColorStateList.valueOf(MobilePalette.muted) },LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)))
         hint.addView(TextView(host).apply {
-            text="Яндекс проверяет вас в фоне. Ничего делать не нужно: окно закроется само, пустая страница здесь это нормально."
+            text=ru("Яндекс проверяет вас в фоне. Ничего делать не нужно: окно закроется само, пустая страница здесь это нормально.")
             textSize=13f;setTextColor(MobilePalette.muted);setPadding(ui.dp(12),0,0,0)
         },LinearLayout.LayoutParams(0,-2,1f))
         body.addView(hint)
@@ -486,7 +509,7 @@ class MobileCaptchaController(private val host: FragmentActivity): AutoCloseable
             if(header.isEmpty() || header.length>16384 || header.any { it=='\n' || it=='\r' }) return
             reply(id,header);currentId=null;cleanupWeb?.invoke();sheet.dismiss()
         }
-        body.addView(ui.button("Продолжить") { submit() },LinearLayout.LayoutParams(-1,-2).apply { setMargins(ui.dp(16),ui.dp(10),ui.dp(16),ui.dp(16)) })
+        body.addView(ui.button(ru("Продолжить")) { submit() },LinearLayout.LayoutParams(-1,-2).apply { setMargins(ui.dp(16),ui.dp(10),ui.dp(16),ui.dp(16)) })
         val polling=object: Runnable {
             override fun run() {
                 if(currentId!=id || cleaned) return

@@ -1,5 +1,6 @@
 package app.rawline.mobile.outbound.types
 
+import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.R
 import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.BuildResult
@@ -41,13 +42,51 @@ object XrayVlessChecks {
         if (parts.size < 4 || parts[0] != "mlkem768x25519plus") return vtr(R.string.validation_xray_vless_encryption_format)
         if (parts[1] != "native" && parts[1] != "xorpub" && parts[1] != "random") return vtr(R.string.validation_xray_vless_encryption_mode)
         if (parts[2] != "1rtt" && parts[2] != "0rtt") return vtr(R.string.validation_xray_vless_encryption_rtt)
-        // Shorter parts are padding specs.
+        // Parts under 20 characters are padding; Xray cuts their total length off the front, so they must lead.
+        val padding = ArrayList<String>()
+        var keys = 0
         for (i in 3 until parts.size) {
-            if (parts[i].length < 20) continue
-            if (Validation.base64Key(parts[i], 32, true, false).isEmpty() || Validation.base64Key(parts[i], 1184, true, false).isEmpty()) continue
-            return vtr(R.string.validation_xray_vless_encryption_key)
+            if (parts[i].length < 20) {
+                if (keys > 0) return vtr(R.string.validation_xray_vless_padding_order)
+                padding.add(parts[i])
+                continue
+            }
+            keys++
+            if (Validation.base64Key(parts[i], 32, true, false).isEmpty()) continue
+            if (Validation.base64Key(parts[i], 1184, true, false).isNotEmpty()) return vtr(R.string.validation_xray_vless_encryption_key)
+            val key = runCatching { PlainBase64.decodeUrl(parts[i].trim()) }.getOrNull()
+            if (key == null || !mlkem768KeyValid(key)) return vtr(R.string.validation_xray_vless_mlkem_key)
         }
-        return ""
+        if (keys == 0) return vtr(R.string.validation_xray_vless_encryption_no_key)
+        return paddingProblem(padding)
+    }
+
+    /** FIPS 203 modulus check, as Go's mlkem.NewEncapsulationKey768: 1152 bytes pack 768 12-bit coefficients below q. */
+    private fun mlkem768KeyValid(key: ByteArray): Boolean {
+        val q = 3329
+        if (key.size != 1184) return false
+        fun b(i: Int) = key[i].toInt() and 0xFF
+        for (i in 0 until 1152 step 3) {
+            if ((b(i) or ((b(i + 1) and 0x0F) shl 8)) >= q || ((b(i + 1) shr 4) or (b(i + 2) shl 4)) >= q) return false
+        }
+        return true
+    }
+
+    /** Xray's ParsePadding: parts alternate chance-min-max lengths and gaps; only lengths count toward the cap. */
+    private fun paddingProblem(padding: List<String>): String {
+        val maxTotal = 18L + 65535L
+        var total = 0L
+        for ((i, part) in padding.withIndex()) {
+            val fields = part.split('-')
+            val y = LongArray(3)
+            for (j in 0 until 3) {
+                val digits = fields.getOrNull(j)?.removePrefix("+")?.takeIf { f -> f.isNotEmpty() && f.all { it in '0'..'9' } }
+                y[j] = digits?.toLongOrNull() ?: return vtr(R.string.validation_xray_vless_padding_format)
+            }
+            if (i == 0 && (y[0] < 100 || y[1] < 35 || y[2] < 35)) return vtr(R.string.validation_xray_vless_padding_first)
+            if (i % 2 == 0) total = minOf(total + minOf(maxOf(y[1], y[2]), maxTotal + 1), maxTotal + 1)
+        }
+        return if (total > maxTotal) vtr(R.string.validation_xray_vless_padding_total) else ""
     }
 
     /** Without VLESS encryption, Vision needs TLS or REALITY directly on the raw network. */
@@ -156,6 +195,8 @@ class XrayVless : Outbound("xrayvless") {
         if (stream.isNotEmpty()) streamParsed = streamSetting.parseFromJson(stream)
         val mux = source.obj("mux")
         if (mux.isNotEmpty()) multiplex.parseFromJson(mux)
+        // Xray reads only settings.multiplex now; the old top-level mux stays our storage.
+        (settings["multiplex"] as? JsonObject)?.let { multiplex.parseFromMultiplex(it) }
         if (ParseDiag.active()) {
             flow = importFlow(flow)
             encryption = importEncryption(encryption)
@@ -208,23 +249,22 @@ class XrayVless : Outbound("xrayvless") {
     override fun buildXray(ctx: BuildContext): BuildResult {
         val obj = JsonObject()
         obj["protocol"] = "vless"
-        obj["settings"] = settingsJson(ctx)
+        val settings = settingsJson(ctx)
+        val network = normalizeXrayNetwork(streamSetting.network)
+        // Xray multiplexes XDRIVE even without settings.multiplex; Keep Default sends the preset there.
+        val xdrive = network == "xdrive"
+        // Each XDNS connection is its own mKCP session that opens a socket per resolver; Mux shares one.
+        // XHTTP pools connections itself, and most Xray servers refuse TCP muxed over it.
+        val muxObj = multiplex.buildMux(ctx, xdrive || streamSetting.isXdns() || (network != "xhttp" && ctx.xrayMuxDefaultOn))
+        if (muxObj.isNotEmpty()) {
+            // Xray refuses "skip" on XDRIVE, where no traffic may leave the mux.
+            if (xdrive && muxObj.string("xudpProxyUDP443") == "skip") muxObj.remove("xudpProxyUDP443")
+            settings["multiplex"] = muxObj
+        }
+        obj["settings"] = settings
         val stream = streamSetting.build(ctx, displayTypeAndName())
         if (!stream.ok) return BuildResult(JsonObject(), stream.error)
         if (stream.json.isNotEmpty()) obj["streamSettings"] = stream.json
-        // Xray refuses XDRIVE without Mux, so Keep Default turns it on there.
-        val muxRequired = normalizeXrayNetwork(streamSetting.network) == "xdrive"
-        // Each XDNS connection is its own mKCP session that opens a socket per resolver; Mux shares one.
-        val muxObj = multiplex.buildMux(ctx, muxRequired || streamSetting.isXdns() || ctx.xrayMuxDefaultOn)
-        if (muxObj.isNotEmpty()) {
-            // It also refuses any traffic leaving the mux there, which a preset may ask for.
-            if (muxRequired) {
-                if (muxObj.int("concurrency") < 0) muxObj.remove("concurrency")
-                if (muxObj.int("xudpConcurrency") < 0) muxObj.remove("xudpConcurrency")
-                if (muxObj.string("xudpProxyUDP443") == "skip") muxObj.remove("xudpProxyUDP443")
-            }
-            obj["mux"] = muxObj
-        }
         return BuildResult(obj)
     }
 
@@ -235,7 +275,7 @@ class XrayVless : Outbound("xrayvless") {
         settings["port"] = serverPort
         settings["id"] = uuid
         settings["encryption"] = encryption
-        // MASQUE WARP speaks QUIC to UDP/443, which Vision refuses unless told otherwise.
+        // The hop above speaks QUIC, usually to UDP/443, which Vision refuses unless told otherwise.
         if (flow.isNotEmpty() && flow != "none") settings["flow"] = if (ctx?.visionUdp443 == true && flow == "xtls-rprx-vision") "$flow-udp443" else flow
         return settings
     }
@@ -257,11 +297,13 @@ class XrayVless : Outbound("xrayvless") {
 
     /** xrayVless::StripForeignState: the XHTTP download leg is a whole Xray stream kept as written, so it can carry a TLS key log and the source's dialer settings. */
     override fun stripForeignState(issues: MutableList<Issue>) {
+        super.stripForeignState(issues)
         val x = streamSetting.xhttp
         val at = "streamSettings.xhttpSettings.extra."
         fun strip(download: JsonObject, downloadAt: String): Boolean {
-            val keyLog = stripXrayStreamKeyLog(download, downloadAt, issues)
-            return stripXrayDialerState(download) || keyLog
+            var changed = stripXrayStreamKeyLog(download, downloadAt, issues)
+            changed = stripForeignFilePaths(download, downloadAt, issues) or changed
+            return stripXrayDialerState(download) || changed
         }
         val download = JsonInput.parseObject(x.downloadSettings)
         if (download.isNotEmpty() && strip(download, at + "downloadSettings.")) x.downloadSettings = download.toCompact()
@@ -271,6 +313,8 @@ class XrayVless : Outbound("xrayvless") {
             strip(extraDownload, "$at$key.")
         }
         stripXrayFinalmaskKeyLog(streamSetting.finalmask, "streamSettings.finalmask.", issues)
+        // Kept as written, with the certificates of its own TLS.
+        stripForeignFilePaths(streamSetting.finalmask, "streamSettings.finalmask.", issues)
     }
 
     /** xrayVless::Validate. */
@@ -341,6 +385,7 @@ class XrayVless : Outbound("xrayvless") {
             if (user.contains("id")) simple["id"] = user["id"]
             simple["encryption"] = if (user.contains("encryption")) user["encryption"] else "none"
             if (user.contains("flow")) simple["flow"] = user["flow"]
+            if (settings.contains("multiplex")) simple["multiplex"] = settings["multiplex"]
             val normalized = obj.copy()
             normalized["settings"] = simple
             return normalized

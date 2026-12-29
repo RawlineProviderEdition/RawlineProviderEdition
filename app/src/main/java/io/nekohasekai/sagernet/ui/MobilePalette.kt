@@ -10,19 +10,24 @@ import com.google.android.material.color.MaterialColors
 object MobileStyle {
     val pastel get() = DataStore.uiStyle == "pastel"
     val grey get() = DataStore.uiStyle == "grey"
+    /** Night blue with falling snow. */
+    val winter get() = DataStore.uiStyle == "winter"
+    /** A night palette of its own colours, not the plain black. */
+    val tinted get() = pastel || grey || winter
     /** The neutral palettes, including the stored "classic" from older versions. */
     val new get() = !pastel
     const val modern = true
 }
 
 object MobilePalette {
-    val oled get() = Theme.usingNightMode() && !MobileStyle.pastel && !MobileStyle.grey
+    val oled get() = Theme.usingNightMode() && !MobileStyle.tinted
     val light get() = !oled && !Theme.usingNightMode()
     private val lilac = Color.rgb(0x7C, 0x6B, 0xF2)
     val background get() = when {
         MobileStyle.pastel && light -> Color.rgb(255, 228, 214)
         MobileStyle.pastel -> Color.rgb(22, 20, 31)
         MobileStyle.grey -> Color.rgb(35, 37, 41)
+        MobileStyle.winter -> Color.rgb(13, 17, 46)
         light -> Color.WHITE
         else -> Color.BLACK
     }
@@ -37,6 +42,7 @@ object MobilePalette {
         MobileStyle.pastel && light -> Color.rgb(255, 247, 252)
         MobileStyle.pastel -> Color.rgb(36, 31, 51)
         MobileStyle.grey -> Color.rgb(45, 48, 53)
+        MobileStyle.winter -> Color.rgb(29, 32, 64)
         light -> Color.rgb(243, 243, 246)
         else -> Color.rgb(21, 21, 24)
     }
@@ -45,6 +51,7 @@ object MobilePalette {
         MobileStyle.pastel && light -> Color.rgb(0x1B, 0x1C, 0x2A)
         MobileStyle.pastel -> Color.rgb(0xF4, 0xF2, 0xFA)
         MobileStyle.grey -> Color.rgb(241, 242, 244)
+        MobileStyle.winter -> Color.rgb(244, 246, 255)
         light -> Color.rgb(10, 10, 11)
         else -> Color.rgb(245, 245, 247)
     }
@@ -52,6 +59,7 @@ object MobilePalette {
         MobileStyle.pastel && light -> Color.rgb(110, 108, 136)
         MobileStyle.pastel -> Color.rgb(176, 170, 198)
         MobileStyle.grey -> Color.rgb(173, 177, 184)
+        MobileStyle.winter -> Color.rgb(160, 166, 200)
         light -> Color.rgb(105, 105, 112)
         else -> Color.rgb(142, 142, 150)
     }
@@ -79,6 +87,7 @@ object MobilePalette {
         MobileStyle.pastel && light -> Color.argb(248, 255, 250, 252)
         MobileStyle.pastel -> Color.argb(248, 24, 20, 36)
         MobileStyle.grey -> Color.argb(248, 35, 37, 41)
+        MobileStyle.winter -> Color.argb(248, 20, 23, 52)
         light -> Color.argb(248, 250, 250, 252)
         else -> Color.argb(248, 0, 0, 0)
     }
@@ -88,24 +97,22 @@ object MobilePalette {
         if (android.os.Build.VERSION.SDK_INT >= 29) context
         else android.view.ContextThemeWrapper(context, app.rawline.mobile.R.style.MobileScrollbars)
 
-    internal fun showScrollIndicator(view: android.view.View) = with(view) {
-        // Nougat and Oreo can leave ScrollBarDrawable null on programmatically created
-        // NestedScrollViews. View.onDrawScrollBars then crashes while opening a group.
-        if (android.os.Build.VERSION.SDK_INT <= 27) {
-            isVerticalScrollBarEnabled = false
-            return@with
+    internal fun showScrollIndicator(view: android.view.View) {
+        // Up to Android 9 a NestedScrollView made in code has no ScrollBarDrawable, and nothing public creates
+        // one: View.onDrawScrollBars then crashes as soon as the sheet opens.
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            view.isVerticalScrollBarEnabled = false
+            return
         }
-        isVerticalScrollBarEnabled = true
-        isScrollbarFadingEnabled = false
-        scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_INSET
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            val density = resources.displayMetrics.density
-            setVerticalScrollbarThumbDrawable(android.graphics.drawable.GradientDrawable().apply {
-                setColor(muted)
-                cornerRadius = 2 * density
-                setSize((4 * density).toInt().coerceAtLeast(1), 1)
-            })
-        }
+        val density = view.resources.displayMetrics.density
+        view.isVerticalScrollBarEnabled = true
+        view.isScrollbarFadingEnabled = false
+        view.scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_INSET
+        view.setVerticalScrollbarThumbDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(muted)
+            cornerRadius = 2 * density
+            setSize((4 * density).toInt().coerceAtLeast(1), 1)
+        })
     }
 
     internal const val popupScrollVerticalInsetDp = 11

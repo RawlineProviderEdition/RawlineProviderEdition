@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
-OLC=00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
+OLC=d79316302c56a0515504f28225afb4221bb8a44d
 SOURCE=$(mktemp -d)
 trap 'rm -rf -- "$SOURCE"' EXIT
 git init -q "$SOURCE"
@@ -11,7 +11,7 @@ git -C "$SOURCE" checkout -q --detach FETCH_HEAD
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$OLC"
 mkdir "$SOURCE/cmd/rawline-olcrtc"
 cp carriers/olcrtc/*.go "$SOURCE/cmd/rawline-olcrtc/"
-# VK Teams guest calls as the "vkteams" provider (carriers/olcrtc/patch/hook.py).
+# Lets olcRTC make a VK Teams call itself (carriers/olcrtc/patch/hook.py).
 python3 carriers/olcrtc/patch/hook.py "$SOURCE"
 (cd "$SOURCE"; OLCRTC_TEST_ALLOW_PRIVATE_TARGETS=1 go test -tags olcrtc_testhooks -count=1 ./cmd/rawline-olcrtc)
 

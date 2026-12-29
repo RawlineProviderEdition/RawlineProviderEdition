@@ -40,6 +40,10 @@ object CoreLog {
     val file: File get() = File(app.filesDir, FILE_NAME)
     val previousFile: File get() = File(app.filesDir, PREVIOUS_FILE_NAME)
 
+    /** The Go runtime's fatal error output of the current :bg process; empty unless it crashed. */
+    val crashFile: File get() = File(app.filesDir, "core-crash.log")
+    val previousCrashFile: File get() = File(app.filesDir, "core-crash.log.prev")
+
     @Volatile
     private var cachedLevel: String? = null
 
@@ -147,6 +151,8 @@ object CoreLog {
     /** A new :bg process: the previous session moves to core.log.prev, so a crashed service's log survives. */
     fun newSession() {
         refreshSettings()
+        // The core truncates the file when it starts, so the dump of a crashed service moves aside first.
+        if (crashFile.length() > 0) crashFile.renameTo(previousCrashFile)
         synchronized(lock) {
             runCatching {
                 val channel = stream().channel
@@ -168,6 +174,9 @@ object CoreLog {
         synchronized(lock) {
             runCatching { stream().channel.truncate(0) }.onFailure { stream = null }
             runCatching { previousFile.delete() }
+            // The running :bg process keeps writing to its open crash file, so truncate it rather than unlink it.
+            runCatching { if (crashFile.exists()) java.io.RandomAccessFile(crashFile, "rw").use { it.setLength(0) } }
+            runCatching { previousCrashFile.delete() }
         }
     }
 

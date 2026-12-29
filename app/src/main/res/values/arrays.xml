@@ -426,6 +426,38 @@
         <item>2</item>
         <item>3</item>
     </string-array>
+    <string-array name="masque_client_version_entry" translatable="false">
+        <item>@string/sub_version_auto</item>
+        <item>HTTP/3</item>
+        <item>HTTP/2</item>
+        <item>HTTP/1.1</item>
+    </string-array>
+    <string-array name="masque_client_version_value" translatable="false">
+        <item>0</item>
+        <item>3</item>
+        <item>2</item>
+        <item>1</item>
+    </string-array>
+    <string-array name="masque_client_connect_mode_entry" translatable="false">
+        <item>@string/masque_client_connect_extended</item>
+        <item>@string/masque_client_connect_plain</item>
+    </string-array>
+    <string-array name="masque_client_connect_mode_value" translatable="false">
+        <item></item>
+        <item>plain</item>
+    </string-array>
+    <string-array name="http_version_entry" translatable="false">
+        <item>@string/sub_version_auto</item>
+        <item>HTTP/1.1</item>
+        <item>HTTP/2</item>
+        <item>HTTP/3</item>
+    </string-array>
+    <string-array name="http_version_value" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
     <string-array name="openvpn_network_entry">
         <item>@string/tri_state_default</item>
         <item>UDP</item>
@@ -663,21 +695,6 @@
     </string-array>
 
     <!-- WARP -->
-    <string-array name="warp_mode_entries" translatable="false">
-        <item>@string/warp_mode_wireguard</item>
-        <item>@string/warp_mode_masque</item>
-        <item>@string/warp_mode_amnezia</item>
-    </string-array>
-    <string-array name="warp_mode_values" translatable="false">
-        <item>wireguard</item>
-        <item>masque</item>
-        <item>amnezia</item>
-    </string-array>
-    <string-array name="warp_masque_http_mode_entries">
-        <item>@string/warp_http3_fallback</item>
-        <item>@string/warp_http3_only</item>
-        <item>HTTP/2</item>
-    </string-array>
     <string-array name="xray_xdrive_service" translatable="false">
         <item>google-drive</item>
         <item>s3</item>

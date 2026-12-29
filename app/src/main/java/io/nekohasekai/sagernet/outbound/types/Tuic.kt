@@ -124,6 +124,7 @@ class Tuic : Outbound("tuic") {
         if (congestion.isNotEmpty()) congestion_control = tuicImportCongestion(congestion)
         val relayMode = proxy.string("udp-relay-mode")
         if (relayMode.isNotEmpty()) udp_relay_mode = tuicImportRelayMode(relayMode)
+        udp_over_stream = proxy.bool("udp-over-stream")
         zero_rtt_handshake = proxy.bool("reduce-rtt")
         val heartbeatInterval = proxy.int("heartbeat-interval")
         if (heartbeatInterval > 0) heartbeat = "${heartbeatInterval}ms"

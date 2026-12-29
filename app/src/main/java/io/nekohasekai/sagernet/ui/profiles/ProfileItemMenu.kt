@@ -136,6 +136,7 @@ class ProfileItemMenu(private val host: ConfigurationFragment) {
                 R.id.action_test_ip -> test(profile, TestSpec.KIND_IP)
                 R.id.action_test_speed -> test(profile, TestSpec.KIND_SPEED)
                 R.id.action_test_service -> ProfileTests.startServiceProfiles(host, listOf(profile.id), profile.groupId)
+                R.id.action_test_compound -> ProfileTests.startCompoundProfiles(host, listOf(profile.id), profile.groupId)
                 R.id.action_resolve_domain -> resolve(profile)
                 R.id.action_clear_test_results -> clearTestResults(profile)
                 R.id.action_clear_traffic_statistics -> clearTraffic(profile, adapter)

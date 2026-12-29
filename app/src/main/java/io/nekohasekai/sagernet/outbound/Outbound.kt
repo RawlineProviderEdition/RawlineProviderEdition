@@ -19,6 +19,7 @@ import app.rawline.mobile.outbound.link.LinkParser
 import app.rawline.mobile.outbound.link.ParsedLink
 import app.rawline.mobile.outbound.types.Juicity
 import app.rawline.mobile.outbound.types.Masque
+import app.rawline.mobile.outbound.types.MasqueClient
 import app.rawline.mobile.outbound.types.Naive
 import app.rawline.mobile.outbound.types.TrustTunnel
 import app.rawline.mobile.validation.Issue
@@ -114,6 +115,7 @@ object OutboundChecks {
     private fun dialsTcp(out: Outbound): Boolean {
         // warpmasque falls back to HTTP/2 over TCP unless that is turned off.
         if (out is Masque) return out.http_version == 2 || !out.disable_version_fallback
+        if (out is MasqueClient) return out.dialsTcp()
         if (out.hasQuic() || out is Juicity) return false
         if (out is TrustTunnel) return !out.quic
         if (out is Naive) return !out.quic
@@ -261,6 +263,7 @@ abstract class Outbound(@JvmField var type: String) {
     open fun hasMux(): Boolean = false
     open fun hasTransport(): Boolean = false
     open fun hasTls(): Boolean = false
+    open fun dropsReality(): Boolean = false
     open fun mustTls(): Boolean = false
     open fun limitedTls(): Boolean = false
     open fun hasQuic(): Boolean = false
@@ -327,7 +330,19 @@ abstract class Outbound(@JvmField var type: String) {
     }
 
     /** StripForeignState (Outbound.h): called on every import before [validate]; drops state that only means something on another installation or would run a program. */
-    open fun stripForeignState(issues: MutableList<Issue>) {}
+    open fun stripForeignState(issues: MutableList<Issue>) {
+        val tls = getTls()
+        tls.certificate_path = withoutForeignPath(tls.certificate_path, "tls.certificate_path", issues)
+        tls.client_certificate_path = withoutForeignPath(tls.client_certificate_path, "tls.client_certificate_path", issues)
+        tls.client_key_path = withoutForeignPath(tls.client_key_path, "tls.client_key_path", issues)
+        tls.ech.config_path = withoutForeignPath(tls.ech.config_path, "tls.ech.config_path", issues)
+    }
+
+    /** StripForeignPath (Outbound.cpp): the core would read any file it is pointed at, so an import brings only inline certificates and keys. */
+    protected fun withoutForeignPath(path: String, field: String, issues: MutableList<Issue>): String {
+        if (path.isNotBlank()) issues.add(Issue(Severity.Warning, field, vtr(R.string.validation_ikev2_file_paths), path))
+        return ""
+    }
 
     /**
      * The build errors the desktop's shared blocks return (outbound::Build's fragment settings, Reality::Build's short
@@ -337,8 +352,8 @@ abstract class Outbound(@JvmField var type: String) {
         if (OutboundChecks.customFragmentApplies(this, ctx)) {
             OutboundChecks.fragmentSettingsError(ctx).let { if (it.isNotEmpty()) return it }
         }
-        // Masque drops the Reality block and naive builds its own TLS object, so neither returns its error.
-        if (hasTls() && this !is Masque && !limitedTls()) {
+        // The MASQUE types drop the Reality block and naive builds its own TLS object, so none returns its error.
+        if (hasTls() && this !is Masque && this !is MasqueClient && !limitedTls()) {
             val tls = getTls()
             if (tls.enabled || mustTls()) return tls.reality.buildError()
         }
@@ -357,12 +372,20 @@ abstract class Outbound(@JvmField var type: String) {
     @JvmOverloads
     fun exportJsonLink(stripMetadata: Boolean = false): String {
         val json = exportToStorageJson()
+        // Names an account of this phone; its service stays (prefer_teams, prefer_max, provider).
+        if (!stripMetadata) json.remove("turn_source")
         if (stripMetadata) {
             json.remove("tag")
             json.remove("server_description")
+        } else if (!sharesDeviceId()) {
+            // Two people sharing one id would be one device to the server.
+            json.remove("device_id")
         }
         return "rawline://add/" + Base64Strict.encode(json.toCompact(), urlSafe = true, padding = false)
     }
+
+    /** An older qWDTT server may be bound to another device's id, which then travels in the link. */
+    protected open fun sharesDeviceId(): Boolean = false
 
     open fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
 

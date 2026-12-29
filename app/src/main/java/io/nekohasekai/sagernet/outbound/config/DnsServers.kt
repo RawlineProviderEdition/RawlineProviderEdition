@@ -283,9 +283,18 @@ object DnsServers {
         "94.140.15.15" to "https://94.140.15.15/dns-query",
     )
 
-    /** Known resolvers retain their provider; unsupported UDP-over-Xray uses the app's remote DoH default. */
+    /**
+     * Xray cannot carry udp or quic resolvers. A known public server goes to its own DoH; any other keeps its address
+     * (udp over TCP, DoQ over DoT, h3 over HTTPS), so the user's server is never swapped for another provider's.
+     */
     @JvmStatic
-    fun upgradeUdpDnsToDoH(server: String): String = KNOWN_DOH[server] ?: DnsDefaults.REMOTE
+    fun forXray(server: JsonObject): JsonObject {
+        val type = server.string("type")
+        if (type == "h3") return server.copy().also { it["type"] = "https" }
+        if (type != "udp" && type != "quic") return server
+        KNOWN_DOH[server.string("server")]?.let { return buildDnsObj(it) }
+        return server.copy().also { it["type"] = if (type == "udp") "tcp" else "tls" }
+    }
 
     /**
      * A resolver whose path carries TCP only: udp keeps its server over TCP and h3 its server over HTTPS. DoQ has no

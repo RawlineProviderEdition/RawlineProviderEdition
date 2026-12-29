@@ -20,6 +20,86 @@ class AccountLabTest {
         assertEquals("max", AccountLab.chooseSlot("mrtt", "account-2", listOf("max"), "max"))
     }
 
+    @Test fun aProfileTakesTurnOfAnyServiceAndOfGuestCallsByDefault() {
+        val vk = listOf("account-2"); val max = listOf("max")
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot("", emptyList(), emptyList()))
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot("", emptyList(), max))
+        assertEquals("account-2", AccountLab.sourceSlot("", vk, max))
+        assertEquals("max", AccountLab.sourceSlot("max", vk, max))
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.TEAMS, vk, max))
+        // MAX as the default: its first account, or guest calls while there is none.
+        assertEquals("max", AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, max))
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, emptyList()))
+        assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot(AccountLab.ANY_MAX, vk, emptyList(), maxSignedOut = true) }
+        // A chosen account that was unbound is an error, never a silent switch to another service.
+        assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot("max-2", vk, max) }
+    }
+
+    @Test fun aSignedOutAccountIsAnErrorAndNotGuestCalls() {
+        assertThrows(IllegalStateException::class.java) { AccountLab.sourceSlot("", emptyList(), emptyList(), vkSignedOut = true) }
+        assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.TEAMS, emptyList(), emptyList(), vkSignedOut = true))
+    }
+
+    @Test fun unlinkingTheLastAccountKeepsItsProfilesOnIt() {
+        fun qwdtt(name: String, teams: Boolean = false) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = name; preferTeams = teams }
+        val follows = qwdtt("follows"); val guest = qwdtt("guest", teams = true); val picked = qwdtt("picked")
+        val onMax = qwdtt("on-max").apply { preferMax = true }
+        val own = Csqtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "own"; hashSource = "manual"; hashes = listOf("hash") }
+        val vkMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "vk"; provider = "vk" }
+        val maxMrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "max"; provider = "max" }
+        fun keys(provider: String) = AccountLab.profilesOnFirst(provider, sequenceOf(follows, guest, picked, onMax, own, vkMrtt, maxMrtt)) { _, _, _, password, fallback ->
+            if (password == "picked") "account-2" else fallback
+        }
+        assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "follows"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "vk")), keys("vk"))
+        assertEquals(listOf(AccountLab.profileKey("qwdtt", "vpn.example.com", 56000, "on-max"), AccountLab.profileKey("mrtt", "vpn.example.com", 46000, "max")), keys("max"))
+    }
+
+    @Test fun bindingAnAccountLeavesGuestProfilesOnTeams() {
+        val vk = listOf("account"); val max = listOf("max")
+        val follows = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p" }
+        val first = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = AccountLab.FIRST }
+        val onMax = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = AccountLab.ANY_MAX }
+        val freeturn = app.rawline.mobile.outbound.types.Freeturn().apply { server = "vpn.example.com"; serverPort = 56000 }
+        for (profile in listOf(follows, first, onMax, freeturn)) {
+            AccountLab.nameTeams(profile)
+            assertEquals(AccountLab.TEAMS, AccountLab.sourceSlot(AccountLab.choice(profile), vk, max))
+        }
+        val mrtt = Mrtt().apply { server = "vpn.example.com"; serverPort = 46000; password = "p"; provider = "vk" }
+        AccountLab.nameTeams(mrtt)
+        assertEquals("teams", mrtt.provider)
+    }
+
+    @Test fun copiesOfOneServerKeepTheirOwnSources() {
+        fun copy(source: String) = Qwdtt().apply { server = "vpn.example.com"; serverPort = 56000; password = "p"; turnSource = source }
+        val vk = copy("account-2"); val max = copy("max"); val teams = copy(AccountLab.TEAMS); val first = copy(AccountLab.FIRST); val none = copy("")
+        assertEquals(listOf("account-2", "max", AccountLab.TEAMS, ""), listOf(vk, max, teams, first).map(AccountLab::choice))
+        assertEquals(listOf("account-2", "max", AccountLab.TEAMS, "account-2"), listOf(vk, max, teams, first).map {
+            AccountLab.sourceSlot(AccountLab.choice(it), listOf("account-2"), listOf("max")) })
+        // A profile that never chose follows what is stored for its server.
+        assertEquals("max", AccountLab.ownOr(none.turnSource) { "max" })
+        assertEquals(listOf(first, none), AccountLab.onFirst("vk", sequenceOf(vk, max, teams, first, none)) { _, _, _, _, fallback -> fallback }.map { it.first }.toList())
+        for (profile in listOf(Qwdtt(), app.rawline.mobile.outbound.types.WdttPlus(), Csqtt(), Mrtt(), app.rawline.mobile.outbound.types.Freeturn())) {
+            val json = profile.exportToJson(); json["server"] = "vpn.example.com"; json["server_port"] = 46000; json["password"] = "p"; json["turn_source"] = "max-2"
+            assertTrue(profile.type, profile.parseFromJson(json))
+            assertEquals(profile.type, "max-2", profile.exportToJson().string("turn_source"))
+            assertFalse(profile.type, profile.exportIdentity().contains("turn_source"))
+            // It names an account of this phone: a shared link leaves it out.
+            val shared = String(java.util.Base64.getUrlDecoder().decode(profile.exportJsonLink().removePrefix("rawline://add/")))
+            assertFalse(profile.type, shared.contains("turn_source"))
+        }
+        val updated = copy(""); NativeHashPolicy.preserve(updated, listOf(max))
+        assertEquals("max", updated.turnSource)
+        assertFalse(max.privateConfigForTest().contains("turn_source"))
+    }
+    private fun Qwdtt.privateConfigForTest() = also { it.teams = true }.privateConfig(1080, 1081, CarrierBridgeCredentials("u", "p"))
+
+    @Test fun anotherServicesAccountReachesTheBridge() {
+        val account = AccountLab.maxTurnAccount(MaxAccount.Binding("t".repeat(40), "g1", "device-1", "{}"))
+        val credentials = CarrierBridgeCredentials("u", "p")
+        val csqtt = Csqtt().apply { server = "vpn.example.com"; password = "p"; hashes = emptyList(); turnAccount = account }.privateConfig(1080, 1081, credentials)
+        assertEquals("max", csqtt.obj("turn_account").string("provider")); assertFalse(csqtt.contains("vk_access_token"))
+    }
+
     @Test fun sameEndpointDifferentCredentialsDoNotShareAccountChoices() {
         for (type in listOf("mrtt", "qwdtt", "wdttplus", "csqtt")) {
             fun key(password: String) = AccountLab.profileKey(type, "vpn.example.com", 46000, password)
@@ -39,6 +119,24 @@ class AccountLabTest {
         val account = AccountLab.maxTurnAccount(MaxAccount.Binding("t".repeat(40), "g1", "device-1", """{"deviceType":"WEB"}"""))
         assertEquals("max", account.string("provider")); assertEquals("device-1", account.string("device_id"))
         assertEquals("WEB", account.obj("user_agent").string("deviceType"))
+    }
+
+    @Test fun aMaxSessionRenewedByTheHelperContinuesTheBoundOne() {
+        fun hash(value: String) = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val first = "a".repeat(40); val second = "b".repeat(40)
+        val secret = ByteArray(32) { 7 }
+        val key = java.util.Base64.getEncoder().encodeToString(secret)
+        // As acctRenewal.save of qwdtt/turn_account.go writes it: nonce, then AES-GCM.
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        val nonce = ByteArray(12) { 1 }
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(secret, "AES"), javax.crypto.spec.GCMParameterSpec(128, nonce))
+        cipher.updateAAD("rawline-max-session".toByteArray())
+        val file = nonce + cipher.doFinal("""{"token":"$second","replaced":["${hash(first)}"]}""".toByteArray())
+        assertEquals(second, MaxAccount.renewedToken(file, key, first))
+        assertNull(MaxAccount.renewedToken(file, key, second))
+        assertNull(MaxAccount.renewedToken(file, key, "c".repeat(40)))
+        assertNull(MaxAccount.renewedToken(file, java.util.Base64.getEncoder().encodeToString(ByteArray(32)), first))
+        assertNull(MaxAccount.renewedToken(ByteArray(3), key, first))
     }
 
     @Test fun validationUsesAStandInAccountAndNeverTouchesTheProfile() {

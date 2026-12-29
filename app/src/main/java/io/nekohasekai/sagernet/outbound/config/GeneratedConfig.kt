@@ -41,6 +41,8 @@ class GeneratedConfig(
     @JvmField val outboundNames: Map<String, String> = emptyMap(),
     val tunnelDnsLabel: String? = null,
     @JvmField val optionalCarrierKeys: Set<String> = emptySet(),
+    /** What the root helper captures for a started config of Root mode without an interface (TPROXY), else null. */
+    @JvmField val rootTproxy: RootTproxyCapture? = null,
 ) {
     val ok: Boolean get() = error == null
 

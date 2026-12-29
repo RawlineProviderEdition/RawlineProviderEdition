@@ -17,8 +17,9 @@ def patch(root: Path):
     client = root / 'crates/aivpn-client/src'
     shutil.copyfile(Path(__file__).with_name('rawline.rs'), client / 'rawline.rs')
     replace_once(client / 'lib.rs', 'pub mod proxy;\n', 'pub mod proxy;\npub mod rawline;\n')
-    replace_once(client / 'run.rs', '    let mut args = ClientArgs::parse();\n',
-                 '    let mut args = ClientArgs::parse_from(crate::rawline::argv());\n')
+    # The raw arguments stay as launched: on Windows they go to the client's own log.
+    replace_once(client / 'run.rs', '    let mut args = ClientArgs::parse_from(&arguments);\n',
+                 '    let mut args = ClientArgs::parse_from(crate::rawline::argv(&arguments));\n')
     socks = client / 'proxy/socks5.rs'
     replace_once(socks, 'const METHOD_NO_ACCEPTABLE: u8 = 0xFF;\n', '''const METHOD_NO_ACCEPTABLE: u8 = 0xFF;
 const METHOD_USER_PASS: u8 = 2;
@@ -84,8 +85,6 @@ fn same(a: &[u8], b: &[u8]) -> bool {
             self.stream.write_all(&[SOCKS5_VER, METHOD_NO_AUTH]).await?;
         }
 ''')
-    # Only the TUN mode needs an administrator; the SOCKS mode Rawline runs starts as the core's own user.
-    replace_once(root / 'crates/aivpn-client/build.rs', 'level="requireAdministrator"', 'level="asInvoker"')
 
 
 if __name__ == '__main__':

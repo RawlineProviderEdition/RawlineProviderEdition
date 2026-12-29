@@ -19,6 +19,10 @@
         <item name="android:checkboxStyle">@style/MobilePlatformCheckBox</item>
         <item name="android:listChoiceIndicatorMultiple">@drawable/mobile_checkbox</item>
         <item name="listChoiceIndicatorMultipleAnimated">@drawable/mobile_checkbox</item>
+        <item name="radioButtonStyle">@style/MobileRadioButton</item>
+        <item name="android:radioButtonStyle">@style/MobilePlatformRadioButton</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/mobile_radio</item>
+        <item name="listChoiceIndicatorSingleAnimated">@drawable/mobile_radio</item>
     </style>
     <style name="MobileEditText" parent="Widget.AppCompat.EditText">
         <!-- Equal-width digits: addresses and ports line up without another font. -->
@@ -33,17 +37,31 @@
     <style name="MobileCheckBox" parent="Widget.MaterialComponents.CompoundButton.CheckBox">
         <item name="useMaterialThemeColors">false</item>
         <item name="buttonCompat">@drawable/mobile_checkbox</item>
+        <item name="android:paddingStart">10dp</item>
         <item name="buttonTint">@null</item>
     </style>
     <style name="MobilePlatformCheckBox" parent="android:Widget.Material.CompoundButton.CheckBox">
         <item name="android:button">@drawable/mobile_checkbox</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:buttonTint">@null</item>
+    </style>
+    <style name="MobileRadioButton" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
+        <item name="useMaterialThemeColors">false</item>
+        <item name="buttonCompat">@drawable/mobile_radio</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="buttonTint">@null</item>
+    </style>
+    <style name="MobilePlatformRadioButton" parent="android:Widget.Material.CompoundButton.RadioButton">
+        <item name="android:button">@drawable/mobile_radio</item>
+        <item name="android:paddingStart">10dp</item>
         <item name="android:buttonTint">@null</item>
     </style>
     <style name="MobileSwitch" parent="Widget.MaterialComponents.CompoundButton.Switch">
         <item name="useMaterialThemeColors">false</item>
-        <item name="android:thumb">?attr/qtSwitchThumb</item>
+        <item name="android:thumb">@drawable/mobile_switch_thumb_drop</item>
         <item name="track">@drawable/mobile_switch_track</item>
-        <item name="thumbTint">@color/mobile_switch_thumb_tint</item>
+        <item name="thumbTint">@color/mobile_switch_thumb_alpha</item>
+        <item name="thumbTintMode">multiply</item>
         <item name="trackTint">@null</item>
         <item name="splitTrack">false</item>
         <item name="switchMinWidth">48dp</item>
@@ -51,9 +69,10 @@
         <item name="android:minHeight">48dp</item>
     </style>
     <style name="MobilePlatformSwitch" parent="android:Widget.Material.CompoundButton.Switch">
-        <item name="android:thumb">?attr/qtSwitchThumb</item>
+        <item name="android:thumb">@drawable/mobile_switch_thumb_drop</item>
         <item name="android:track">@drawable/mobile_switch_track</item>
-        <item name="android:thumbTint">@color/mobile_switch_thumb_tint</item>
+        <item name="android:thumbTint">@color/mobile_switch_thumb_alpha</item>
+        <item name="android:thumbTintMode">multiply</item>
         <item name="android:trackTint">@null</item>
         <item name="android:splitTrack">false</item>
         <item name="android:switchMinWidth">48dp</item>

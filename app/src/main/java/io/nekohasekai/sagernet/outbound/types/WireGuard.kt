@@ -450,20 +450,21 @@ class WireGuard : Outbound("wireguard") {
         strKey("h2") { h2 = it.trim() }
         strKey("h3") { h3 = it.trim() }
         strKey("h4") { h4 = it.trim() }
-        strKey("i1") { i1 = it }
-        strKey("i2") { i2 = it }
-        strKey("i3") { i3 = it }
-        strKey("i4") { i4 = it }
-        strKey("i5") { i5 = it }
+        // Form encoders write the space inside <b 0x...> as '+', which no tag uses itself.
+        strKey("i1") { i1 = it.replace('+', ' ') }
+        strKey("i2") { i2 = it.replace('+', ' ') }
+        strKey("i3") { i3 = it.replace('+', ' ') }
+        strKey("i4") { i4 = it.replace('+', ' ') }
+        strKey("i5") { i5 = it.replace('+', ' ') }
         if (!strKey("header_protection_key") { header_protection_key = it }) strKey("headerprotectionkey") { header_protection_key = it }
         if (!strKey("content_padding_addition") { content_padding_addition = it }) strKey("contentpaddingaddition") { content_padding_addition = it }
-        strKey("rekey_after_time") { rekey_after_time = it }
-        strKey("rekey_timeout") { rekey_timeout = it }
-        strKey("reject_after_time") { reject_after_time = it }
-        strKey("keepalive_timeout") { keepalive_timeout = it }
-        strKey("max_handshake_attempts") { max_handshake_attempts = it }
-        strKey("random_trailers") { random_trailers = parseAmneziaBool(it) }
-        strKey("disable_cookies") { disable_cookies = parseAmneziaBool(it) }
+        if (!strKey("rekey_after_time") { rekey_after_time = it }) strKey("rekeyaftertime") { rekey_after_time = it }
+        if (!strKey("rekey_timeout") { rekey_timeout = it }) strKey("rekeytimeout") { rekey_timeout = it }
+        if (!strKey("reject_after_time") { reject_after_time = it }) strKey("rejectaftertime") { reject_after_time = it }
+        if (!strKey("keepalive_timeout") { keepalive_timeout = it }) strKey("keepalivetimeout") { keepalive_timeout = it }
+        if (!strKey("max_handshake_attempts") { max_handshake_attempts = it }) strKey("maxhandshakeattempts") { max_handshake_attempts = it }
+        if (!strKey("random_trailers") { random_trailers = parseAmneziaBool(it) }) strKey("randomtrailers") { random_trailers = parseAmneziaBool(it) }
+        if (!strKey("disable_cookies") { disable_cookies = parseAmneziaBool(it) }) strKey("disablecookies") { disable_cookies = parseAmneziaBool(it) }
 
         if (q.has("obfs")) {
             obfs_type = q.valueFully("obfs")
@@ -599,7 +600,13 @@ class WireGuard : Outbound("wireguard") {
             var host = target.substring(0, colon).trim()
             if (host.startsWith('[') && host.endsWith(']')) host = host.substring(1, host.length - 1)
             peer.address = host
-            peer.port = QtStrings.toInt(target.substring(colon + 1))
+            val targetPort = target.substring(colon + 1).trim().toIntOrNull() ?: 0
+            // An IPv6 address without brackets has no port that could be told apart.
+            if (targetPort !in 1..65535 || (':' in host && !target.trimStart().startsWith('['))) {
+                ParseDiag.error("target", vtr(R.string.validation_wg_no_endpoint))
+                return false
+            }
+            peer.port = targetPort
             server = peer.address
             serverPort = peer.port
         }
@@ -753,6 +760,12 @@ class WireGuard : Outbound("wireguard") {
     }
 
     /** wireguard::ExportToJson: no server/server_port; the peer carries them. */
+    override fun exportIdentity(): JsonObject {
+        // Keyed on the peer, which every parser fills; the JSON loader leaves the base server empty.
+        if (peer.address.isEmpty()) return exportToJson()
+        return app.rawline.mobile.outbound.json.jsonObjectOf("server" to Hosts.toAceHost(peer.address), "server_port" to peer.port)
+    }
+
     override fun exportToJson(): JsonObject {
         val obj = JsonObject()
         obj["type"] = "wireguard"
@@ -1013,10 +1026,10 @@ class WireGuard : Outbound("wireguard") {
         if (obj.contains("s2")) s2 = obj.int("s2")
         if (obj.contains("s3")) s3 = obj.int("s3")
         if (obj.contains("s4")) s4 = obj.int("s4")
-        if (obj.contains("h1")) h1 = obj.string("h1").trim()
-        if (obj.contains("h2")) h2 = obj.string("h2").trim()
-        if (obj.contains("h3")) h3 = obj.string("h3").trim()
-        if (obj.contains("h4")) h4 = obj.string("h4").trim()
+        if (obj.contains("h1")) h1 = amneziaRange(obj["h1"]).trim()
+        if (obj.contains("h2")) h2 = amneziaRange(obj["h2"]).trim()
+        if (obj.contains("h3")) h3 = amneziaRange(obj["h3"]).trim()
+        if (obj.contains("h4")) h4 = amneziaRange(obj["h4"]).trim()
         if (obj.contains("i1")) i1 = obj.string("i1")
         if (obj.contains("i2")) i2 = obj.string("i2")
         if (obj.contains("i3")) i3 = obj.string("i3")
@@ -1034,7 +1047,7 @@ class WireGuard : Outbound("wireguard") {
     }
 
     /** wireguard::AmneziaRangeFromJson: ranges are written as strings, but sing-box also accepts a bare number. */
-    private fun amneziaRange(value: Any?): String = value as? String ?: JsonValues.toInt(value).toString()
+    private fun amneziaRange(value: Any?): String = value as? String ?: (value as? Number)?.toLong()?.toString().orEmpty()
 
     /** wireguard::FixAddress: bare IPs get /32 or /128 (the core needs a prefix); empty items are dropped. */
     fun fixAddress() {

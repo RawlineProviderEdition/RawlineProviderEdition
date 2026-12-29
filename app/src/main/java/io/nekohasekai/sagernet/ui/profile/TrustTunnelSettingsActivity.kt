@@ -27,6 +27,7 @@ class TrustTunnelSettingsActivity : BindingSettingsActivity<TrustTunnel>() {
         pbm.text("client_random_auth_key")
         pbm.bool("health_check")
         TlsBlock.bind(pbm)
+        DialBlock.bindQuicOpener(pbm)
     }
 
     override fun TrustTunnel.serialize() {
@@ -77,6 +78,7 @@ class TrustTunnelSettingsActivity : BindingSettingsActivity<TrustTunnel>() {
         // where Go does not let the cipher suites be chosen
         onSwitch("quic") { quic ->
             for (key in arrayOf("tls.utls.fingerPrint", "tls.cipher_suites")) findPreference<Preference>(key)?.isEnabled = !quic
+            setVisible(quic, "dial.quic_opener")
         }
     }
 

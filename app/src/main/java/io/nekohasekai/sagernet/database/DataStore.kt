@@ -91,8 +91,25 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var testDefaults262Migrated by configurationStore.boolean("test_defaults_262_migrated")
     var mobilePinnedGroups by configurationStore.string("mobile_pinned_groups") { "" }
     var mobilePinnedProfiles by configurationStore.string(Key.MOBILE_PINNED_PROFILES) { "" }
+    /** The desktop's warp_kept_profiles: WARP profiles of our own that a subscription's update leaves alone. */
+    var warpKeptProfiles by configurationStore.string("warp_kept_profiles") { "" }
 
     var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }
+    val rootMode: Boolean get() = serviceMode == Key.MODE_ROOT
+
+    /** The modes that capture the apps' traffic; their loopback listeners only serve Rawline itself. */
+    val captureMode: Boolean get() = serviceMode == Key.MODE_VPN || rootMode
+
+    var rootHideInterface by configurationStore.boolean(Key.ROOT_HIDE_INTERFACE) { true }
+    var rootInterfaceName by configurationStore.string(Key.ROOT_INTERFACE_NAME) { "ifb9" }
+    var rootPortLock by configurationStore.boolean(Key.ROOT_PORT_LOCK) { true }
+    var rootDnsAllApps by configurationStore.boolean(Key.ROOT_DNS_ALL_APPS) { true }
+    var rootOtherUsers by configurationStore.boolean(Key.ROOT_OTHER_USERS)
+    var rootTether by configurationStore.boolean(Key.ROOT_TETHER) { true }
+    var rootHotspotOnly by configurationStore.boolean(Key.ROOT_HOTSPOT_ONLY)
+    var rootVpnRedirect by configurationStore.boolean(Key.ROOT_VPN_REDIRECT)
+    var rootTproxy by configurationStore.boolean(Key.ROOT_TPROXY)
+    var rootHideVpnService by configurationStore.boolean(Key.ROOT_HIDE_VPN_SERVICE)
 
     var showGroupInNotification by configurationStore.boolean(Key.SHOW_GROUP_IN_NOTIFICATION) { true }
     var showDirectSpeed by configurationStore.boolean(Key.SHOW_DIRECT_SPEED) { true }
@@ -187,19 +204,19 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         set(value) = SettingsRegistry.INBOUND_HTTP_PORT.write(configurationStore, value)
     var disableMixedInbound by SettingsRegistry.DISABLE_MIXED_INBOUND
 
-    /** disable_mixed_inbound only applies in VPN mode: the proxy-only service mode needs the mixed inbound. */
+    /** disable_mixed_inbound only applies in VPN and Root mode: the proxy-only service mode needs the mixed inbound. */
     val mixedInboundDisabled: Boolean
-        get() = disableMixedInbound && serviceMode == Key.MODE_VPN
+        get() = disableMixedInbound && captureMode
     var randomInboundPort by SettingsRegistry.RANDOM_INBOUND_PORT
     var inboundAuth by SettingsRegistry.INBOUND_AUTH
     val effectiveInboundAuth: Boolean
-        get() = inboundAuth || serviceMode == Key.MODE_VPN
+        get() = inboundAuth || captureMode
     var inboundUser by SettingsRegistry.INBOUND_USER
     var inboundPass by SettingsRegistry.INBOUND_PASS
     var customInbound by SettingsRegistry.CUSTOM_INBOUND
     private var appListenerPass by configurationStore.string(Key.APP_LISTENER_PASS)
     /** TUN mode's loopback proxy has its own account: the user's inbound password may be shorter than VpnListenerPolicy's 32 characters. */
-    private val appListener: Boolean get() = serviceMode == Key.MODE_VPN && !lanSharingEnabled
+    private val appListener: Boolean get() = captureMode && !lanSharingEnabled
     val listenerUser: String get() = if (appListener) "rawline-app" else inboundUser
     val listenerPass: String get() = if (!appListener) inboundPass else managedListenerPass()
     val managedListenerUser: String get() = "rawline-app"
@@ -244,6 +261,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var lanSharingEnabled by SettingsRegistry.LAN_SHARING_ENABLED
     var vpnPrivateRanges by SettingsRegistry.VPN_PRIVATE_RANGES
     var enableTunRouting by SettingsRegistry.ENABLE_TUN_ROUTING
+    var killSwitch by SettingsRegistry.KILL_SWITCH
+    var warpFinderNodeFilter by SettingsRegistry.WARP_FINDER_NODE_FILTER
     var blockUnownedTun by SettingsRegistry.BLOCK_UNOWNED_TUN
     var blockUnownedTunStrict by SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT
 
@@ -263,6 +282,13 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     }
 
     var blockQuic by SettingsRegistry.BLOCK_QUIC
+
+    /** 1.2.6 turns the QUIC block off once; the old default was on, and a backup or the desktop may have stored it. */
+    fun migrateQuicBlock() {
+        val marker = "block_quic_off_126_migrated"
+        if (configurationStore.getBoolean(marker, false)) return
+        configurationStore.putAll(mapOf(SettingsRegistry.BLOCK_QUIC.key to SettingsRegistry.BLOCK_QUIC.encode(false), marker to "true"))
+    }
     var sniffRouteOnly by SettingsRegistry.SNIFF_ROUTE_ONLY
     var httpProxyAuth by SettingsRegistry.HTTP_PROXY_AUTH
 
@@ -355,6 +381,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var subAutoUpdateLast by SettingsRegistry.SUB_AUTO_UPDATE_LAST
     var subClear by SettingsRegistry.SUB_CLEAR
     var subShowChangePopup by SettingsRegistry.SUB_SHOW_CHANGE_POPUP
+    var subSplitBalancers by SettingsRegistry.SUB_SPLIT_BALANCERS
     var subSendHwid by SettingsRegistry.SUB_SEND_HWID
     var subRequestTimeoutSeconds by SettingsRegistry.SUB_REQUEST_TIMEOUT
     var subUpdateOnOpen by SettingsRegistry.SUB_UPDATE_ON_OPEN
@@ -370,6 +397,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     // warp
     var enableWarp by SettingsRegistry.ENABLE_WARP
+    var warpProfile by SettingsRegistry.WARP_PROFILE
     var warpAmneziaPackets by SettingsRegistry.WARP_AMNEZIA_PACKETS
     var warpMode by SettingsRegistry.WARP_MODE
     var warpEp by SettingsRegistry.WARP_EP

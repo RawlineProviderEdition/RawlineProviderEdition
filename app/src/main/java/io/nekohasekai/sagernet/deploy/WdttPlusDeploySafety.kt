@@ -234,7 +234,7 @@ internal fun serverUpdateApplyGuardScript(
     case "${'$'}(cat "${'$'}BACKUP/state")" in prepared|applying) ;; *) exit 2 ;; esac
     wdtt_regular "${'$'}BACKUP/attempt" && [ "${'$'}(cat "${'$'}BACKUP/attempt")" = ${updateQuote(attemptId)} ] || exit 2
     probe=${'$'}( (${serverUpdateRollbackProbeScript(paths.backup)}) )
-    printf '%s\n' "${'$'}probe" | grep -qx 'WDTT_UPDATE_BACKUP_STATUS=prepared_valid' || exit 2
+    printf '%s\n' "${'$'}probe" | grep -x 'WDTT_UPDATE_BACKUP_STATUS=prepared_valid' >/dev/null || exit 2
     wdtt_update_phase applying
     """.trimIndent() + "\n" + command
 
@@ -276,7 +276,7 @@ internal fun cleanupServerUpdateBackupScript(
     wdtt_lock
     ${attemptId?.let(::serverUpdateAttemptGuard).orEmpty()}
     probe=${'$'}( (${serverUpdateRollbackProbeScript(paths.backup)}) )
-    printf '%s\n' "${'$'}probe" | grep -Eq '^WDTT_UPDATE_BACKUP_STATUS=(prepared_valid|committed_valid)$' || exit 2
+    printf '%s\n' "${'$'}probe" | grep -E '^WDTT_UPDATE_BACKUP_STATUS=(prepared_valid|committed_valid)$' >/dev/null || exit 2
     wdtt_regular "${'$'}BINARY" && [ -x "${'$'}BINARY" ] && wdtt_regular "${'$'}UNIT" || exit 3
     wdtt_regular "${'$'}CONFIG/passwords.json" && [ -s "${'$'}CONFIG/passwords.json" ] || exit 3
     systemctl is-active --quiet wdtt || exit 3
@@ -294,7 +294,7 @@ internal fun rollbackServerUpdateScript(
     wdtt_lock
     ${attemptId?.let(::serverUpdateAttemptGuard).orEmpty()}
     probe=${'$'}( (${serverUpdateRollbackProbeScript(paths.backup)}) )
-    printf '%s\n' "${'$'}probe" | grep -qx 'WDTT_UPDATE_BACKUP_STATUS=prepared_valid' || exit 2
+    printf '%s\n' "${'$'}probe" | grep -x 'WDTT_UPDATE_BACKUP_STATUS=prepared_valid' >/dev/null || exit 2
     [ ! -L "${'$'}CONFIG" ] && [ ! -L "${'$'}BINARY" ] && [ ! -L "${'$'}UNIT" ] || exit 3
     wdtt_safe_tree "${'$'}BACKUP" || exit 3
     if [ -f "${'$'}BACKUP/format" ]; then wdtt_update_phase rolling_back; fi
@@ -408,6 +408,7 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
     return """
     root_prefix=${updateQuote(normalizedPrefix)}
     ownership="${'$'}root_prefix/var/lib/wdtt-server-installer/ownership"
+    transaction="${'$'}root_prefix/var/lib/wdtt-server-installer/transaction"
     unit="${'$'}root_prefix/etc/systemd/system/wdtt.service"
     binary="${'$'}root_prefix/usr/local/bin/wdtt-server"
     config="${'$'}root_prefix/etc/wdtt"
@@ -430,20 +431,25 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
       android_marker_present=1
     fi
     android_deploy_managed=0
-    if [ "${'$'}android_marker_present" = "1" ] &&
+    if [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
+       [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
+       [ "${'$'}android_marker_present" = "1" ] &&
        [ -f "${'$'}binary" ] && [ ! -L "${'$'}binary" ] && [ -x "${'$'}binary" ] &&
        [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ] &&
        [ -f "${'$'}passwords" ] && [ ! -L "${'$'}passwords" ] && [ -s "${'$'}passwords" ] &&
        [ -f "${'$'}wg_keys" ] && [ ! -L "${'$'}wg_keys" ] && [ -s "${'$'}wg_keys" ] &&
        grep -Eq '^ExecStart=/usr/local/bin/wdtt-server([[:space:]]|${'$'})' "${'$'}unit" &&
-       grep -Eq '(^|[[:space:]])-config-dir[[:space:]]+/etc/wdtt([[:space:]]|${'$'})' "${'$'}unit" &&
-       grep -Fq 'wdtt0' "${'$'}unit"; then
+       grep -Eq '(^|[[:space:]])-config-dir[[:space:]]+/etc/wdtt([[:space:]]|${'$'})' "${'$'}unit"; then
       android_deploy_managed=1
       printf 'WDTT_ANDROID_DEPLOY_MANAGED=1\n'
     else
       printf 'WDTT_ANDROID_DEPLOY_MANAGED=0\n'
     fi
-    if [ -f "${'$'}unit" ] && [ ! -L "${'$'}unit" ] &&
+    if [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
+       [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
+       ! grep -q '^# WDTT deploy compatibility:' "${'$'}unit" 2>/dev/null &&
+       ! grep -Fqx '# Managed by WDTT Plus standalone server installer' "${'$'}unit" 2>/dev/null &&
+       [ -f "${'$'}unit" ] && [ ! -L "${'$'}unit" ] &&
        [ -f "${'$'}binary" ] && [ ! -L "${'$'}binary" ] && [ -x "${'$'}binary" ] &&
        [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ] &&
        [ -f "${'$'}passwords" ] && [ ! -L "${'$'}passwords" ] && [ -s "${'$'}passwords" ] &&
@@ -462,6 +468,7 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
         -print -quit 2>/dev/null || true)"
     fi
     if [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
+       [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
        [ ! -e "${'$'}unit" ] && [ ! -L "${'$'}unit" ] &&
        [ ! -e "${'$'}binary" ] && [ ! -L "${'$'}binary" ] &&
        [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ] &&
@@ -481,7 +488,8 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
     if [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ]; then
       incomplete_extra="${'$'}(find "${'$'}config" -mindepth 1 -maxdepth 1 ! -path "${'$'}passwords" -print -quit 2>/dev/null || true)"
     fi
-    if [ "${'$'}android_deploy_managed" = "0" ] &&
+    if [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
+       [ "${'$'}android_deploy_managed" = "0" ] &&
        [ "${'$'}android_marker_present" = "1" ] &&
        [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
        { { [ ! -e "${'$'}binary" ] && [ ! -L "${'$'}binary" ]; } ||
@@ -494,6 +502,7 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
          { [ -f "${'$'}wg_keys" ] && [ ! -L "${'$'}wg_keys" ]; }; }; then
       printf 'WDTT_INCOMPLETE_ANDROID_DEPLOY_CANDIDATE=1\n'
     elif [ ! -e "${'$'}ownership" ] && [ ! -L "${'$'}ownership" ] &&
+       [ ! -e "${'$'}transaction" ] && [ ! -L "${'$'}transaction" ] &&
        [ ! -e "${'$'}unit" ] && [ ! -L "${'$'}unit" ] &&
        [ ! -e "${'$'}binary" ] && [ ! -L "${'$'}binary" ] &&
        [ -d "${'$'}config" ] && [ ! -L "${'$'}config" ] &&
@@ -505,7 +514,8 @@ internal fun standaloneInstallerOwnershipProbeScript(pathPrefix: String = ""): S
     else
       printf 'WDTT_INCOMPLETE_ANDROID_DEPLOY_CANDIDATE=0\n'
     fi
-    if [ -f "${'$'}unit" ] || [ -f "${'$'}binary" ] || [ -d "${'$'}config" ] ||
+    if [ -e "${'$'}ownership" ] || [ -L "${'$'}ownership" ] || [ -e "${'$'}transaction" ] || [ -L "${'$'}transaction" ] ||
+       [ -f "${'$'}unit" ] || [ -f "${'$'}binary" ] || [ -d "${'$'}config" ] ||
        [ -f "${'$'}passwords" ] || [ -f "${'$'}wg_keys" ]; then
       printf 'WDTT_INSTALL_TRACE=1\n'
     else

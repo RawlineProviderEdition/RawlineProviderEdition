@@ -193,6 +193,9 @@ object SettingsRegistry {
         ranges.all { SettingValidators.isPrivateRange(it) }
     }
     @JvmField val ENABLE_TUN_ROUTING = bool("enable_tun_routing", true)
+    /** Android: a blocking VPN in the gaps of VPN mode (bg/KillSwitch), not the desktop's firewall guard. */
+    @JvmField val KILL_SWITCH = bool("kill_switch", false)
+    @JvmField val WARP_FINDER_NODE_FILTER = string("warp_finder_node_filter", "")
     @JvmField val BLOCK_UNOWNED_TUN = bool("block_unowned_tun", true)
     @JvmField val BLOCK_UNOWNED_TUN_STRICT = bool("block_unowned_tun_strict", true)
     @JvmField val BLOCK_QUIC = bool("block_quic", true)
@@ -301,6 +304,13 @@ object SettingsRegistry {
     @JvmField val SIMPLE_DL_URL = string("simple_dl_url", "http://cachefly.cachefly.net/1mb.test") {
         SpeedTestSettings.isValidHttpUrl(it)
     }
+    /** The compound test's steps as last started (dialog_compound_test.cpp). */
+    @JvmField val COMPOUND_TEST_URL = bool("compound_test_url", true)
+    @JvmField val COMPOUND_TEST_REMOVE_UNAVAILABLE = bool("compound_test_remove_unavailable", false)
+    @JvmField val COMPOUND_TEST_SERVICES = bool("compound_test_services", false)
+    @JvmField val COMPOUND_TEST_SPEED = bool("compound_test_speed", true)
+    /** The Service Check ids a profile must reach to pass the compound test's service step. */
+    @JvmField val COMPOUND_TEST_SERVICE_IDS = stringList("compound_test_service_ids", emptyList())
 
     // ------------------------------------------------------------------------------------------------ subscriptions
 
@@ -316,6 +326,8 @@ object SettingsRegistry {
     @JvmField val SUB_AUTO_UPDATE_LAST = long("sub_auto_update_last", 0L) { it >= 0 }
     @JvmField val SUB_CLEAR = bool("sub_clear", false)
     @JvmField val SUB_SHOW_CHANGE_POPUP = bool("sub_show_change_popup", true)
+    /** Xray configs with balancers import as separate servers instead of one self-balancing profile. */
+    @JvmField val SUB_SPLIT_BALANCERS = bool("sub_split_xray_balancers", false)
     @JvmField val SUB_SEND_HWID = bool("sub_send_hwid", true)
     @JvmField val SUB_REQUEST_TIMEOUT = int("sub_request_timeout_seconds", 10) { it in 5..300 }
     @JvmField val SUB_UPDATE_ON_OPEN = bool("sub_update_on_open", true)
@@ -335,6 +347,8 @@ object SettingsRegistry {
     // ------------------------------------------------------------------------------------------------ warp
 
     @JvmField val ENABLE_WARP = bool("enable_warp", false)
+    /** The WARP profile all traffic goes through; without one, the identity kept in the settings below. */
+    @JvmField val WARP_PROFILE = long("warp_profile", -1L)
     @JvmField val WARP_MODE = oneOf("warp_mode", "wireguard", WARP_MODES)
     @JvmField val WARP_EP = string("warp_ep", "")
     @JvmField val WARP_PRIVATE_KEY = string("warp_private_key", "")
@@ -417,6 +431,8 @@ object SettingsRegistry {
         Key.UPDATE_CHECK_AUTO, Key.UPDATE_SKIPPED_VERSION_CODE, Key.RESUME_AFTER_UPDATE, Key.BATTERY_PROMPT_SHOWN,
         Key.LOG_EXPORT_REDACT, Key.HWID_FALLBACK, Key.WIFI_PERMISSION_ASKED, Key.SERVICE_ERROR,
         Key.SERVICE_ERROR_DNS, Key.SERVICE_ERROR_GEO, Key.SERVICE_ERROR_RULE_SETS, Key.START_WITHOUT_RULE_SETS,
+        Key.ROOT_HIDE_INTERFACE, Key.ROOT_INTERFACE_NAME, Key.ROOT_PORT_LOCK, Key.ROOT_DNS_ALL_APPS, Key.ROOT_OTHER_USERS,
+        Key.ROOT_TETHER, Key.ROOT_HOTSPOT_ONLY, Key.ROOT_VPN_REDIRECT, Key.ROOT_TPROXY, Key.ROOT_HIDE_VPN_SERVICE,
         Key.APP_LISTENER_PASS, Key.SERVER_LIST_RAISED, Key.PROVIDER_GEO_RESTORED, "qmobileListMode", "qmobileUiStyle",
         app.rawline.mobile.policy.SecureDefaultsMigration.MIGRATION_MARKER,
         app.rawline.mobile.policy.SecureDefaultsMigration.LEGACY_TUN_MIGRATION_MARKER,

@@ -465,14 +465,11 @@ object ProviderRouting {
             val type = doc.string("${prefix}DNSType").trim()
             val domain = doc.string("${prefix}DNSDomain").trim()
             val ip = doc.string("${prefix}DNSIP").ifBlank { doc.string("${prefix}Dns") }.trim()
-            return when {
-                // Preserve exact DNS protocol semantics: DoH uses DNSDomain; DoU uses plain UDP DNSIP (never rewritten to DoH).
-                type.equals("DoH", true) && domain.isNotBlank() -> domain
-                type.equals("DoT", true) && domain.isNotBlank() ->
-                    if (domain.startsWith("tls://", ignoreCase = true)) domain else "tls://$domain"
-                type.equals("DoU", true) -> ip.ifBlank { fallback }
-                else -> ip.ifBlank { fallback }
-            }
+            // Preserve exact DNS protocol semantics: declared type names the transport; DoU stays plain UDP DNSIP.
+            if (type.equals("DoH", true) && domain.isNotBlank()) return domain
+            if (type.equals("TCP", true) && ip.isNotBlank()) return if ("://" in ip) ip else "tcp://$ip"
+            if (type.equals("DoT", true)) domain.ifBlank { ip }.takeIf { it.isNotBlank() }?.let { return if ("://" in it) it else "tls://$it" }
+            return ip.ifBlank { fallback }
         }
         val hosts = doc.obj("DnsHosts").map { "${it.value} ${it.key}" }.toMutableList()
         for (prefix in listOf("Remote", "Domestic")) {

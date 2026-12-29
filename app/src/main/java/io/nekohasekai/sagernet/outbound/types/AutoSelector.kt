@@ -85,6 +85,9 @@ class AutoSelector : Outbound("autoselector") {
     @JvmField var passive: Boolean = false
     @JvmField var siteMemoryMins: Int = 60
 
+    /** Also load a little data through the members: some networks freeze a connection after its first kilobytes. */
+    @JvmField var stallCheck: Boolean = false
+
     fun prioritized(): Boolean = strategy == "priority"
 
     /** Ranked member ids of the last client-side sweep, best first. */
@@ -172,6 +175,7 @@ class AutoSelector : Outbound("autoselector") {
         if (obj.contains("failback_delay_sec")) failbackDelaySec = intOr(obj["failback_delay_sec"], 60)
         if (obj.contains("failback_interrupt")) failbackInterrupt = boolOr(obj["failback_interrupt"], false)
         if (obj.contains("passive")) passive = boolOr(obj["passive"], false)
+        if (obj.contains("stall_check")) stallCheck = boolOr(obj["stall_check"], false)
         if (obj.contains("site_memory_mins")) siteMemoryMins = intOr(obj["site_memory_mins"], 60)
         if (obj.contains("pool")) pool = obj.array("pool").mapTo(ArrayList()) { JsonValues.toInteger(it) }
         if (obj.contains("pool_ranked_at")) poolRankedAt = obj.double("pool_ranked_at").toLong()
@@ -219,6 +223,7 @@ class AutoSelector : Outbound("autoselector") {
         obj["failback_delay_sec"] = failbackDelaySec
         obj["failback_interrupt"] = failbackInterrupt
         obj["passive"] = passive
+        obj["stall_check"] = stallCheck
         obj["site_memory_mins"] = siteMemoryMins
         obj["pool"] = idArray(pool)
         obj["pool_ranked_at"] = poolRankedAt

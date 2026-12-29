@@ -92,12 +92,15 @@ object UpdateChecker {
         if (candidates.isEmpty()) return Result.UpToDate
 
         var best: Pair<Release, JSONObject>? = null
+        // A newer release whose manifest is unreadable fails the check instead of reading as "up to date".
+        var manifestError: String? = null
         for (release in candidates.filter(::hasManifest).take(MAX_MANIFESTS)) {
             val manifest = try {
                 UpdateReleaseNotes.metadata(release.body) ?:
                     fetchManifest(client, release.assets.first { it.name == MANIFEST })
             } catch (e: Exception) {
                 Logs.w("Update manifest of ${release.tag}: ${e.readableMessage}")
+                if (manifestError == null) manifestError = "${release.tag}: ${e.readableMessage}"
                 continue
             }
             if (manifest.optString("packageName") != context.packageName) continue
@@ -106,6 +109,7 @@ object UpdateChecker {
             if (best == null || code > best.second.optLong("versionCode")) best = release to manifest
         }
         best?.let { (release, manifest) -> return Result.Available(offerOf(context, release, manifest)) }
+        manifestError?.let { return Result.Failed(it) }
 
         // Releases without a manifest predate the in-app updater: open them in the browser.
         val legacy = candidates.firstOrNull { !hasManifest(it) } ?: return Result.UpToDate

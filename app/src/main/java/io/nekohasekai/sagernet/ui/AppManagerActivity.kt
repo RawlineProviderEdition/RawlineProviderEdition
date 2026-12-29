@@ -396,8 +396,6 @@ class AppManagerActivity : ThemedActivity() {
         listOf(binding.appProxyModeDisable, binding.appProxyModeOn, binding.appProxyModeBypass).forEach {
             it.isEnabled = false
             it.setTextColor(MobilePalette.text)
-            it.buttonTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(MobilePalette.accent(this), MobilePalette.muted))
         }
 
 

@@ -6,6 +6,8 @@ import app.rawline.mobile.outbound.import.ClashProxy
 import app.rawline.mobile.outbound.BuildResult
 import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.QtStrings
+import app.rawline.mobile.outbound.SecurityInfo
+import app.rawline.mobile.outbound.SecurityLevel
 import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.json.JsonValues
 import app.rawline.mobile.outbound.link.Base64Strict
@@ -39,6 +41,8 @@ class Socks : Outbound("socks") {
     /** With version 4: SOCKS4a, the server resolves host names (plain SOCKS4 makes the core resolve them). */
     @JvmField var socks4a: Boolean = false
     @JvmField var uot: Boolean = false
+    /** Dial the default network's gateway (resolved by the core per dial) instead of [server]; port and auth stay. */
+    @JvmField var useGateway: Boolean = false
 
     /** Phobos SOCKS5 mode: the SOCKS5 server sits behind the obfuscator's client role; an empty key is plain SOCKS. */
     @JvmField var phobos_key: String = ""
@@ -117,8 +121,9 @@ class Socks : Outbound("socks") {
             }
         }
         if (q.has("uot")) uot = q.value("uot") == "true" || QtStrings.toInt(q.value("uot")) > 0
+        if (q.has("gateway")) useGateway = q.value("gateway") == "true" || QtStrings.toInt(q.value("gateway")) > 0
         if (serverPort == 0) serverPort = 1080
-        return server.isNotEmpty()
+        return server.isNotEmpty() || useGateway
     }
 
     /** socks::ParseFromClash (socks.cpp). */
@@ -139,6 +144,7 @@ class Socks : Outbound("socks") {
         if (obj.contains("password")) password = obj.string("password")
         if (obj.contains("version")) parseVersion(obj.variantString("version"))
         if (obj.contains("uot")) uot = obj.bool("uot")
+        if (obj.contains("use_gateway")) useGateway = obj.bool("use_gateway")
         phobos_key = obj.string("phobos_key")
         phobos_masking = obj.string("phobos_masking")
         phobos_media_ssrc = WireGuard.ssrcText(JsonValues.toInteger(obj["phobos_media_ssrc"]).toString())
@@ -166,6 +172,7 @@ class Socks : Outbound("socks") {
         if (username.isNotEmpty()) url.setUserName(username)
         if (password.isNotEmpty()) url.setPassword(password)
         if (uot) url.addQueryItem("uot", "1")
+        if (useGateway) url.addQueryItem("gateway", "1")
         url.addQueryItems(baseLinkQuery())
         return url.build()
     }
@@ -179,6 +186,7 @@ class Socks : Outbound("socks") {
         if (password.isNotEmpty()) obj["password"] = password
         if (version == 4) obj["version"] = if (socks4a) "4a" else "4"
         if (uot) obj["uot"] = uot
+        if (useGateway) obj["use_gateway"] = true
         if (phobos_key.isNotEmpty()) {
             obj["phobos_key"] = phobos_key
             if (phobos_masking.isNotEmpty()) obj["phobos_masking"] = phobos_masking
@@ -186,6 +194,16 @@ class Socks : Outbound("socks") {
         }
         return obj
     }
+
+    /** socks::ExportIdentity (socks.cpp). */
+    override fun exportIdentity(): JsonObject {
+        val obj = super.exportIdentity()
+        if (gatewayOn()) obj["use_gateway"] = true
+        return obj
+    }
+
+    /** The Phobos outbound has no gateway option, so its profiles always dial their server. */
+    private fun gatewayOn(): Boolean = useGateway && phobos_key.isEmpty()
 
     /** socks::Build (socks.cpp): the core's UoT option is udp_over_tcp. */
     override fun build(ctx: BuildContext): BuildResult {
@@ -207,15 +225,28 @@ class Socks : Outbound("socks") {
         if (password.isNotEmpty()) obj["password"] = password
         if (version == 4) obj["version"] = if (socks4a) "4a" else "4"
         if (uot) obj["udp_over_tcp"] = true
+        if (useGateway) obj["use_gateway"] = true
         return BuildResult(obj)
     }
 
     /** socks.cpp:115-118. */
     override fun displayType(): String = if (phobos_key.isEmpty()) "Socks" else "Phobos"
 
-    /** socks::Validate (socks.cpp). */
+    override fun displayAddress(): String = if (gatewayOn()) "gateway:$serverPort" else super.displayAddress()
+
+    /** The gateway is on the local network, as withPrivateServer reports a private server. */
+    override fun security(): SecurityInfo {
+        val info = super.security()
+        return if (gatewayOn()) info.copy(label = "Private", level = SecurityLevel.Secure, compromised = false) else info
+    }
+
+    override fun serverAddressOptional(): Boolean = gatewayOn()
+
+    /** socks::Validate (socks.cpp): with the gateway on, the stored server is never dialed, so none of its issues apply. */
     override fun validate(issues: MutableList<Issue>, ctx: BuildContext) {
+        val start = issues.size
         super.validate(issues, ctx)
+        if (gatewayOn()) issues.subList(start, issues.size).removeAll { it.field == "server" }
         issues.addIssue(Severity.Warning, "password", SocksChecks.socksAuth(version, username, password))
     }
 }

@@ -23,13 +23,22 @@ data class TestSpec(
     val sortGroupId: Long = 0L,
     /** A test the app started by itself (the flags of a new subscription): it stores what it found, never a failure. */
     val quiet: Boolean = false,
+    /** The steps of a [KIND_COMPOUND] session (TestRunner::CompoundPlan). */
+    val compoundUrl: Boolean = false,
+    val compoundRemoveUnavailable: Boolean = false,
+    val compoundServices: Boolean = false,
+    val compoundSpeed: Boolean = false,
+    val compoundServiceIds: List<String> = emptyList(),
 ) : Parcelable {
 
     override fun equals(other: Any?): Boolean = this === other ||
         other is TestSpec && kind == other.kind && profileIds.contentEquals(other.profileIds) &&
         testCurrent == other.testCurrent && scopeLabel == other.scopeLabel && url == other.url &&
         timeoutMs == other.timeoutMs && concurrency == other.concurrency && speedMode == other.speedMode &&
-        speedTimeoutMs == other.speedTimeoutMs && simpleDlUrl == other.simpleDlUrl && sortGroupId==other.sortGroupId && quiet == other.quiet
+        speedTimeoutMs == other.speedTimeoutMs && simpleDlUrl == other.simpleDlUrl && sortGroupId==other.sortGroupId && quiet == other.quiet &&
+        compoundUrl == other.compoundUrl && compoundRemoveUnavailable == other.compoundRemoveUnavailable &&
+        compoundServices == other.compoundServices && compoundSpeed == other.compoundSpeed &&
+        compoundServiceIds == other.compoundServiceIds
 
     override fun hashCode(): Int = 31 * kind + profileIds.contentHashCode()
 
@@ -40,6 +49,9 @@ data class TestSpec(
 
         /** The service availability checks (runServiceChecks): never automatic, the menus ask first. */
         const val KIND_SERVICE = 3
+
+        /** URL test, service check and speed test in turn, each over the profiles the one before passed; every step is reported as its own kind. */
+        const val KIND_COMPOUND = 4
 
         /** kMaxServiceCheckProfiles: every profile sends about 20 requests to third-party services. */
         const val SERVICE_MAX_PROFILES = 100

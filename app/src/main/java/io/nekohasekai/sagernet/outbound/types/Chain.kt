@@ -4,6 +4,7 @@ import app.rawline.mobile.R
 import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.BuildResult
 import app.rawline.mobile.outbound.Outbound
+import app.rawline.mobile.outbound.OutboundFactory
 import app.rawline.mobile.outbound.SecurityInfo
 import app.rawline.mobile.outbound.json.JsonArray
 import app.rawline.mobile.outbound.json.JsonObject
@@ -43,7 +44,11 @@ class Chain : Outbound("chain") {
     override fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
         if (obj.contains("name")) name = obj.string("name")
-        if (obj.contains("list")) list = obj.array("list").mapTo(ArrayList()) { JsonValues.toInteger(it) }
+        if (obj.contains("list")) list = obj.array("list").mapTo(ArrayList()) { hop ->
+            if (hop is JsonObject) EmbeddedHops.embed(hop.string("type"), hop.obj("outbound"))
+            // An embedded id means nothing outside the process that gave it.
+            else JsonValues.toInteger(hop).let { if (EmbeddedHops.contains(it)) -1L else it }
+        }
         return true
     }
 
@@ -53,9 +58,34 @@ class Chain : Outbound("chain") {
         obj["name"] = name
         obj["type"] = "chain"
         val ids = JsonArray()
-        for (id in list) ids.add(id)
+        for (id in list) if (EmbeddedHops.contains(id)) ids.add(EmbeddedHops.json(id) ?: JsonObject()) else ids.add(id)
         obj["list"] = ids
         return obj
+    }
+
+    /** chain.cpp: a changed way to the same server is still that server. */
+    override fun exportIdentity(): JsonObject {
+        val exit = list.lastOrNull()?.let(EmbeddedHops::outbound) ?: return exportToJson()
+        val obj = JsonObject()
+        obj["exit"] = exit.type
+        obj["identity"] = exit.exportIdentity()
+        return obj
+    }
+
+    /** chain.cpp: refuses or cleans the embedded hops as an import of each would. */
+    override fun stripForeignState(issues: MutableList<Issue>) {
+        for ((i, id) in list.withIndex()) {
+            if (!EmbeddedHops.contains(id)) continue
+            val type = EmbeddedHops.json(id)?.string("type").orEmpty()
+            val hop = EmbeddedHops.outbound(id)
+            val refusal = OutboundFactory.refusedForeignType(type).ifEmpty { if (hop == null) vtr(R.string.validation_import_unparsed) else "" }
+            if (refusal.isNotEmpty() || hop == null) {
+                issues.add(Issue(Severity.Error, "list", refusal))
+                continue
+            }
+            hop.stripForeignState(issues)
+            list[i] = EmbeddedHops.embed(hop)
+        }
     }
 
     /** chain.h:37-40. */

@@ -13,6 +13,17 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     override fun displayType()="olcRTC"
     override fun parseFromJson(obj:JsonObject):Boolean {
         data=obj.copy();name=obj.string("name").ifEmpty { obj.string("tag") }
+        if(RelayImportDefaults.active) {
+            if(!data.contains("dns")) data["dns"]=RelayImportDefaults.text("olcrtc","dns")
+            // The bridge's own value stays unwritten: a link imported before keeps its identity.
+            val prefix=when(data.string("transport")) { "vp8channel" -> "vp8-";"seichannel" -> "";else -> null }
+            if(prefix!=null) {
+                val options=if(prefix.isEmpty()) data.obj("options").copy() else vp8Options(data.obj("options"))
+                for(key in listOf(prefix+"fps",prefix+"batch"))
+                    if(!options.contains(key) && !RelayImportDefaults.isBuiltin("olcrtc",key)) options[key]=RelayImportDefaults.text("olcrtc",key)
+                if(options.isNotEmpty()) data["options"]=options
+            }
+        }
         for((key,value) in listOf("provider" to "jitsi","transport" to "datachannel","dns" to "8.8.8.8:53")) if(!data.contains(key)) data[key]=value
         if(data.string("transport")=="vp8channel" && data.contains("options")) data["options"]=vp8Options(data.obj("options"))
         if(obj.string("device_id").isNotEmpty()) deviceId=obj.string("device_id")
@@ -22,9 +33,9 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     }
     private fun valid():Boolean {
         val provider=data.string("provider");val transport=data.string("transport");val room=data.string("room")
-        if(provider !in listOf("jitsi","telemost","wbstream","vkcalls","vkteams","mtslink","dion","salutejazz","max","ktalk") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
+        if(provider !in listOf("jitsi","telemost","wbstream","vkcalls","vkteams","mtslink","dion","salutejazz","max","ktalk","bitrix24") || transport !in listOf("datachannel","vp8channel","seichannel","videochannel")) return false
         if(provider in listOf("vkcalls","vkteams","mtslink","dion") && transport!="vp8channel") return false
-        if(provider in listOf("salutejazz","max","ktalk") && transport!="datachannel") return false
+        if(provider in listOf("salutejazz","max","ktalk","bitrix24") && transport!="datachannel") return false
         if(provider=="max" && data.string("token").isBlank()) return false
         if(provider=="telemost" && transport in listOf("datachannel","seichannel")) return false
         if(provider=="wbstream" && transport=="datachannel" && data.string("token").isEmpty()) return false
@@ -33,6 +44,8 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
             val url=LinkParser.parse(if(isUrl(room)) room else "https://"+room)
             if(!url.isValid || !url.scheme.equals("https",ignoreCase=true) || url.host.isEmpty() || url.path.length<2 || url.userName.isNotEmpty()) return false
         }
+        // As upstream auth/bitrix24 ParseRoom reads it: <portal>/<conference> or the whole conference link.
+        if(provider=="bitrix24" && !BITRIX_ROOM.matches(room.trim())) return false
         val dns=LinkParser.parse("tcp://"+data.string("dns"))
         if(!dns.isValid || dns.host.isEmpty() || dns.port !in 1..65535 || dns.path.isNotEmpty() || dns.userName.isNotEmpty()) return false
         val options=data.obj("options")
@@ -90,6 +103,7 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
     }
     override fun build(ctx:BuildContext)=BuildResult(JsonObject(),"olcRTC requires a prepared native transport bridge")
     companion object {
+        private val BITRIX_ROOM=Regex("""^(https://)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.bitrix24\.(ru|by|kz|com|de|eu|es|fr|it|pl|uk|in|com\.br|com\.tr)/(video/)?[A-Za-z0-9]{4,32}/?([?#].*)?$""",RegexOption.IGNORE_CASE)
         private const val DEFAULT_DNS="8.8.8.8:53"
         private fun isUrl(room:String)=room.startsWith("https://",ignoreCase=true)
         private fun isHex(c:Char)=c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
@@ -130,9 +144,9 @@ class OlcRtc:Outbound("olcrtc"),NativeCarrier {
             if(!text.matches(Regex("[+-]?\\d+"))) return null
             return text.toIntOrNull()?.toLong()
         }
-        /** Only VP8 and the DataChannel of WB Stream and SaluteJazz carry UDP; the other channels carry TCP alone. */
+        /** Only VP8 and the DataChannel of WB Stream, SaluteJazz and Bitrix24 carry UDP; the other channels carry TCP alone. */
         fun tcpOnly(provider:String,transport:String)=transport!="vp8channel" &&
-            !(transport=="datachannel" && provider in listOf("wbstream","salutejazz"))
+            !(transport=="datachannel" && provider in listOf("wbstream","salutejazz","bitrix24"))
         /** Short names some subscriptions use in place of the transport ids of the URI convention. */
         private val TRANSPORT_ALIASES=mapOf("dc" to "datachannel","data" to "datachannel","vp8" to "vp8channel","sei" to "seichannel","video" to "videochannel")
     }

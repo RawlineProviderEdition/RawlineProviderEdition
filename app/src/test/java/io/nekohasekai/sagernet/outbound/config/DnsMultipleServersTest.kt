@@ -60,6 +60,18 @@ class DnsMultipleServersTest {
         assertTrue(rules.filter { it.string("rcode") == "SERVFAIL" }.none { it.contains("server") })
     }
 
+    @Test fun anOrderedRoleAsksTheNextServerOnlyWhenTheFirstIsSilent() {
+        val rules = generator("1.1.1.1", "8.8.8.8").expandDnsRaces(
+            JsonArray.of(jsonObjectOf("action" to "route", "server" to "remote")),
+            mapOf("remote" to listOf("router", "public")), setOf("remote"),
+        ).filterIsInstance<JsonObject>()
+        assertEquals(listOf("2s", ""), rules.filter { it.string("action") == "evaluate" }.map { it.string("timeout") })
+        assertEquals(listOf("race0-0", "race0-0", "race0-1", "race0-1"),
+            rules.filter { it.string("action") == "respond" }.map { it.string("match_response") })
+        assertFalse(rules.any { it.contains("race") })
+        assertEquals("SERVFAIL", rules.last().string("rcode"))
+    }
+
     @Test fun aSingleResolverDoesNotChangeTheExistingRuleShape() {
         val result = generator("https://1.1.1.1/dns-query", "8.8.8.8").build(1)
         assertNull(result.error)

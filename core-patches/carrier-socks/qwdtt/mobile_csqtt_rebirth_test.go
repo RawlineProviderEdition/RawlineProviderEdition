@@ -10,7 +10,7 @@ import (
 
 func TestMobileSOCKSCSQTTRebirthNegotiatedConfiguration(t *testing.T) {
     legacy := "TUNCONF:10.66.67.2:1.1.1.1:9000:stream-v1"
-    for _, suffix := range []string{"", ":workers=5", ":workers=100"} {
+    for _, suffix := range []string{"", ":workers=5", ":workers=100", ":workers=10:keep-v1:call-v1:rtp-v1:ice-v1"} {
         config, err := csqtt.ParseTunnelConfig(legacy + suffix)
         if err != nil { t.Fatal(err) }
         if config.Address.String() != "10.66.67.2" || config.Revision != "stream-v1" {

@@ -1,0 +1,7 @@
+RawlineMobile DNS engines 2478c53a118b7c5dd24c484e431823bcaa611cd9
+CottenDNS ac8e86ed83a5006ab320468daaebe759d9574da6
+Soar 8e947a7733796954418fbc0027d6f81ea8ec71fb
+OpenFlux 0a4e645da6b38efea019ed92c7b46e4b17634d1b
+OpenFlux Key be7482d04eb7f80d87530226243cf86030225a0e
+MasterDnsVPN 7198b45b86c7def2e226e41bcca3eca8ca2ea502
+Android ABI x86_64

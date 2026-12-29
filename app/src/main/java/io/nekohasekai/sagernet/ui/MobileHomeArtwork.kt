@@ -23,6 +23,15 @@ class MobileHomeBackdrop : Drawable() {
                 paint.shader = null
                 return
             }
+            if (MobileStyle.winter) {
+                // A clear night: almost black at the top, violet towards the ground.
+                paint.shader = LinearGradient(0f, 0f, 0f, bounds.height().toFloat().coerceAtLeast(1f),
+                    intArrayOf(Color.rgb(7, 12, 32), Color.rgb(11, 15, 42), Color.rgb(14, 19, 49), Color.rgb(24, 21, 52)),
+                    floatArrayOf(0f, .25f, .55f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRect(bounds, paint)
+                paint.shader = null
+                return
+            }
             canvas.drawColor(MobilePalette.background)
             if(!MobilePalette.light) return
             val w=bounds.width().toFloat(); val h=bounds.height().toFloat()

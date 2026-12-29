@@ -58,6 +58,11 @@ object SubscriptionClient {
     /** gid → 1 queued / 2 running ([SubscriptionQueue.STATE_QUEUED], [SubscriptionQueue.STATE_RUNNING]); absent = idle. */
     val states: StateFlow<Map<Long, Int>> get() = mutableStates
 
+    /** The reload hint for a change made in this process. */
+    fun reloadNeeded(gid: Long) {
+        mutableReports.tryEmit(Report(gid, "", "", popup = false, error = false, reload = true))
+    }
+
     private val mutableReports = MutableSharedFlow<Report>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,

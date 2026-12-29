@@ -1,0 +1,5 @@
+# Exact bytes: their checksums are in native/manifest.json.
+native/** -text
+*.xz binary
+
+carriers/masterdns/patch/* text eol=lf

@@ -83,6 +83,20 @@ class MrttLinkTest {
         val old = Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=h.example&peer=1&password=p&hashes=" + "a".repeat(16)))) }
         assertTrue(old.hashes.isEmpty())
     }
+    @Test fun aLinkCanNameVkTeamsAndSharingKeepsIt() {
+        val base = "connect?v=2&name=Home&host=h.example&peer=46000&password=p"
+        val plain = Mrtt().apply { assertTrue(parseFromLink(link(base))) }
+        val teams = Mrtt().apply { assertTrue(parseFromLink(link(base + "&sa=" + encode("""{"prov":"teams"}""")))) }
+        assertEquals("teams", teams.provider); assertEquals("", teams.serverAccess)
+        assertEquals(plain.exportIdentity().toCompact(), teams.exportIdentity().toCompact())
+        val sa = jsonObjectOf("pin" to pin, "dns" to "m.example.org", "dk" to key, "server_selected" to true)
+        val server = Mrtt().apply { assertTrue(parseFromLink(link(base + "&sa=" + encode(sa.toCompact())))); provider = "teams" }
+        for (profile in listOf(teams, server)) {
+            val copy = Mrtt().apply { assertTrue(parseFromLink(profile.exportToLink())) }
+            assertEquals("teams", copy.provider)
+            assertEquals(profile.exportIdentity().toCompact(), copy.exportIdentity().toCompact())
+        }
+    }
     @Test fun grantIsTheServersBindingSecret() {
         val grant = Mrtt.bindingGrant("vk", "secret")
         assertTrue(grant.matches(Regex("[A-Za-z0-9_-]{43}")))
@@ -190,13 +204,13 @@ class MrttLinkTest {
     }
     @Test fun readsPlainUstarEntriesWithoutTheReleaseFolder() {
         val header = ByteArray(512)
-        "mrtt-server-v2.6/deploy.sh".toByteArray().copyInto(header)
+        "mrtt-server-v2.7/deploy.sh".toByteArray().copyInto(header)
         "00000000003 ".toByteArray().copyInto(header, 124)
         header[156] = '0'.code.toByte()
         val files = MrttBundle.untar(header + "abc".toByteArray().copyOf(512) + ByteArray(1024))
         assertEquals("abc", files.getValue("deploy.sh").toString(Charsets.UTF_8))
         val next = header.clone()
-        "mrtt-server-v2.6/second.sh".toByteArray().copyInto(next)
+        "mrtt-server-v2.7/second.sh".toByteArray().copyInto(next)
         val data = header + ByteArray(512) + next + "xyz".toByteArray().copyOf(512)
         val chosen = MrttBundle.untar(data.inputStream(), setOf("second.sh"))
         assertEquals(setOf("second.sh"), chosen.keys)

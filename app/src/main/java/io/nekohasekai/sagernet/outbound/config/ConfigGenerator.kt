@@ -32,13 +32,34 @@ import app.rawline.mobile.validation.Validation
  */
 class ConfigGenerator @JvmOverloads constructor(
     private val profiles: ProfileProvider,
-    private val settings: GeneratorSettings,
+    settings: GeneratorSettings,
     buildContext: BuildContext = BuildContext.DEFAULT,
     private val routing: RoutingInput = RoutingInput.DEFAULT,
     /** Unix seconds: result freshness and warm-health ages of auto-selector members. */
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
-    private val buildContext = buildContext.copy(visionUdp443 = settings.enableWarp && settings.warpMode == "masque")
+    private val chosenWarp = WarpHop.chosen(settings, profiles)
+    private val settings = chosenWarp?.let { settings.copy(warpMode = WarpHop.modeOf(it)) } ?: settings
+    private val buildContext = buildContext.copy(visionUdp443 = this.settings.enableWarp && this.settings.warpMode == "masque")
+
+    private fun warpHop(): Outbound = chosenWarp ?: WarpHop.outbound(settings)
+
+    /** A server that already leaves through the chosen WARP is not wrapped in it again: one identity cannot carry itself. */
+    private fun leavesThroughChosenWarp(profileId: Long, landingProxyId: Long, frontProxyId: Long): Boolean {
+        val warp = settings.warpProfile
+        if (chosenWarp == null) return false
+        val hops = profiles.get(profileId)?.takeIf { it.type == "chain" }?.let { TypeAccess.chainHops(it) }.orEmpty()
+        // A copy of it under another id holds the same identity.
+        val chosen = profiles.get(warp)
+        return (hops + listOf(profileId, landingProxyId, frontProxyId)).any { it == warp || (it > 0 && WarpHop.sameIdentity(profiles.get(it), chosen)) }
+    }
+
+    /** The WireGuard or MASQUE server the main path already leaves through, -1 when it is another kind. */
+    private fun tunnelExitOf(reads: ProfileProvider, profileId: Long, landingProxyId: Long): Long {
+        val exit = if (landingProxyId > 0) landingProxyId
+            else reads.get(profileId)?.takeIf { it.type == "chain" }?.let { TypeAccess.chainHops(it).lastOrNull() } ?: profileId
+        return if (reads.get(exit)?.type in listOf("wireguard", "masque")) exit else -1L
+    }
 
     /**
      * The config for the started profile [profileId]; [landingProxyId] becomes the exit and [frontProxyId] the
@@ -60,7 +81,11 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     private fun buildLeased(profileId: Long, landingProxyId: Long, frontProxyId: Long, ports: PortLease, groupName: String): GeneratedConfig {
+        if (settings.enableWarp && leavesThroughChosenWarp(profileId, landingProxyId, frontProxyId))
+            return ConfigGenerator(profiles, settings.copy(enableWarp = false), buildContext, routing, clock)
+                .buildLeased(profileId, landingProxyId, frontProxyId, ports, groupName)
         val reads = RecordingProfiles(profiles)
+        if (chosenWarp != null) reads.get(settings.warpProfile)
         val profile = reads.get(profileId) ?: return GeneratedConfig.failure("Profile $profileId does not exist")
         if (profile.invalid) return GeneratedConfig.failure("Profile $profileId has a type this build cannot use: ${profile.type}")
         // A custom full config is the whole core config (:2320-2350), never wrapped in WARP.
@@ -68,9 +93,15 @@ class ConfigGenerator @JvmOverloads constructor(
         if (custom != null && custom.isFullConfig()) {
             val core = custom.build(buildContext).json
             if (core.isEmpty()) return GeneratedConfig.failure("Custom full config is not a valid JSON object")
+            var tproxy: RootTproxyCapture? = null
             if(settings.vpnMode && core.array("inbounds").filterIsInstance<JsonObject>().none { it.string("type")=="tun" }) {
                 val inbounds=core.array("inbounds")
-                inbounds.add(buildTunInbound(BuildState(forTest=false, ports)))
+                val state=BuildState(forTest=false, ports)
+                if(settings.tproxyRoot) {
+                    inbounds.add(buildTproxyInbound(state) ?: return GeneratedConfig.failure(state.error.orEmpty()))
+                    inbounds.add(dnsInbound())
+                    tproxy=rootTproxyCapture(state)
+                } else inbounds.add(buildTunInbound(state))
                 core["inbounds"]=inbounds
                 if(core.obj("dns").array("servers").isEmpty()) {
                     core["dns"]=jsonObjectOf("servers" to JsonArray.of(jsonObjectOf(
@@ -84,7 +115,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 }
                 core["route"]=route
             }
-            if(settings.vpnMode && settings.perAppEnabled) VpnAppGuard.apply(core,settings.perAppAllowedUids)
+            if(appGuard) VpnAppGuard.apply(core,settings.perAppAllowedUids)
             return GeneratedConfig(
                 coreConfig = core.toCompact(),
                 xrayConfig = null,
@@ -96,6 +127,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 fullConfigs = emptyMap(),
                 skipped = emptyMap(),
                 tunIPv4Cidr = tunIPv4CidrOf(core),
+                rootTproxy = tproxy,
                 error = null,
                 involvedProfileIds = reads.ids,
             )
@@ -127,8 +159,8 @@ class ConfigGenerator @JvmOverloads constructor(
             // A rule's Xray full config runs as its proxy outbound (the main profile keeps the whole config).
             (reads.get(id) as? app.rawline.mobile.outbound.types.Custom)?.routeOutbound()?.let { reads.overrides[id] = it }
         }
-        val chains = ChainBuilder(reads, buildContext, state, if (settings.enableWarp) WarpHop.outbound(settings) else null)
-        calculatePrerequisites(state, chains, reads, profile, route, landing, front, plan)
+        val chains = ChainBuilder(reads, buildContext, state, if (settings.enableWarp) warpHop() else null)
+        calculatePrerequisites(state, chains, reads, profile, profileId, route, landing, front, plan)
         if (state.failed) return GeneratedConfig.failure(state.error)
 
         buildLogSection(state)
@@ -146,7 +178,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val routeOrigins = routeRules.filterIsInstance<JsonObject>().map { rule ->
             state.routeRuleOrigins[rule] ?: RouteRuleOrigin(RouteRuleOriginKind.QUIC_GUARD)
         }
-        if(settings.vpnMode && settings.perAppEnabled) VpnAppGuard.apply(state.coreConfig,settings.perAppAllowedUids)
+        if(appGuard) VpnAppGuard.apply(state.coreConfig,settings.perAppAllowedUids)
         val guardCount = (state.coreConfig.obj("route").array("rules").size - routeRules.size).coerceAtLeast(0)
         buildExperimentalSection(state)
         buildServicesSection(state)
@@ -169,6 +201,7 @@ class ConfigGenerator @JvmOverloads constructor(
             error = null,
             involvedProfileIds = reads.ids,
             autoSelector = state.autoSelector,
+            rootTproxy = if (settings.tproxyRoot) rootTproxyCapture(state) else null,
             carrierPlans = state.carrierPlans.values.toList(),
             optionalCarrierKeys = state.selectorCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet() -
                 state.requiredCarriers.mapNotNull { state.carrierPlans[it]?.key }.toSet(),
@@ -197,11 +230,11 @@ class ConfigGenerator @JvmOverloads constructor(
      * identity check, the Xray decision, the route outbounds, the rule-sets, the DNS site lists and the tun exclusions.
      */
     private fun calculatePrerequisites(
-        state: BuildState, chains: ChainBuilder, reads: ProfileProvider, profile: Outbound, route: RouteProfile,
+        state: BuildState, chains: ChainBuilder, reads: ProfileProvider, profile: Outbound, profileId: Long, route: RouteProfile,
         landingProxyId: Long, frontProxyId: Long, plan: AutoSelectorPlan?,
     ) {
         val pre = state.prerequisites
-        if (settings.enableWarp && WarpHop.missing(settings)) {
+        if (settings.enableWarp && chosenWarp == null && (settings.warpProfile > 0 || WarpHop.missing(settings))) {
             state.error = WarpHop.MISSING_ERROR
             return
         }
@@ -214,8 +247,17 @@ class ConfigGenerator @JvmOverloads constructor(
         // Each outbound is wrapped in its group's landing / front proxies exactly like the main chain
         // (buildOutboundsSection), so a server the group only dials through its front proxy is not left bare here.
         var suffix = 0
+        val tunnelExit = if (settings.enableWarp || plan != null) -1L else tunnelExitOf(reads, profileId, landingProxyId)
         for (id in route.usedOutboundIds()) {
             if (id < 0) continue
+            // One identity cannot run twice: a rule to the WARP that already carries everything takes that path.
+            // So does a rule to a chain that ends in it.
+            val running = if (chosenWarp != null) settings.warpProfile else tunnelExit
+            val exit = if (running > 0) tunnelExitOf(reads, id, routeChainWrap(reads, id).first ?: -1L) else -1L
+            if (running > 0 && (id == running || exit == running || WarpHop.sameIdentity(reads.get(exit), reads.get(running)))) {
+                pre.outboundMap[id] = Tags.PROXY
+                continue
+            }
             val needed = reads.get(id)
             if (needed == null) {
                 state.error = "The routing profile is referencing outbounds that no longer exist, consider revising your settings"
@@ -364,6 +406,16 @@ class ConfigGenerator @JvmOverloads constructor(
         return l to f
     }
 
+    /** The tag of the routing rules' path that leaves through the profile [exit], "" when no rule runs it. */
+    private fun routeTagEndingIn(state: BuildState, reads: ProfileProvider, exit: Long): String {
+        var suffix = 0
+        for (hops in state.prerequisites.routeOutboundGroups) {
+            if (hops.first() == exit || WarpHop.sameIdentity(reads.get(hops.first()), reads.get(exit))) return hopTag(Tags.ROUTE_CHAIN_PREFIX, suffix)
+            suffix += hops.size
+        }
+        return ""
+    }
+
     /**
      * get_used_rule_sets resolved the way buildRuleSetArray does (:1916-1936): an `.srs` URL downloads verbatim under
      * its hashed tag, a srslist name through the ruleset_mirror. Entries are trimmed and deduplicated by tag (the core
@@ -459,6 +511,13 @@ class ConfigGenerator @JvmOverloads constructor(
         }
     }
 
+    /**
+     * The scan's probe box: every candidate is the scan's base cloned onto one target, so the candidate check is
+     * skipped (the base was checked once) and one failed build fails the whole box.
+     */
+    fun buildScanTest(candidates: List<TestCandidate>): GeneratedConfig =
+        PortLease().use { lease -> buildTestLeased(candidates, lease, chainPrefix = "scan", validate = false) }
+
     @JvmOverloads
     fun buildChainStepTest(hops: List<Long>, landingProxyId: Long, frontProxyId: Long, ports: PortLease? = null): ChainStepBuild {
         if (hops.isEmpty()) return ChainStepBuild(error = vtr(R.string.chain_step_no_hops))
@@ -535,7 +594,9 @@ class ConfigGenerator @JvmOverloads constructor(
         }
     }
 
-    private fun buildTestLeased(candidates: List<TestCandidate>, ports: PortLease): GeneratedConfig {
+    private fun buildTestLeased(
+        candidates: List<TestCandidate>, ports: PortLease, chainPrefix: String = Tags.TEST_CHAIN_PREFIX, validate: Boolean = true,
+    ): GeneratedConfig {
         val ctx = buildContext.copy(buildingTestConfig = true)
         val state = BuildState(forTest = true, ports)
         val chains = ChainBuilder(profiles, ctx, state)
@@ -620,7 +681,7 @@ class ConfigGenerator @JvmOverloads constructor(
             hopIds.addAll(chains.unwrapChain(id))
             if (candidate.frontProxyId > 0) hopIds.add(candidate.frontProxyId)
             val origin = HopOrigin(outbound, listOf(ChainGroup(candidate.groupName, candidate.landingProxyId, candidate.frontProxyId)))
-            val invalid = chains.candidateError(hopIds, origin)
+            val invalid = if (validate) chains.candidateError(hopIds, origin) else ""
             if (invalid.isNotEmpty()) {
                 skipped[id] = invalid
                 continue
@@ -635,12 +696,13 @@ class ConfigGenerator @JvmOverloads constructor(
             val mark = ChainBuildMark(state)
             val tag = chains.buildOutboundChain(
                 ChainRequest(
-                    hopIds, "${Tags.TEST_CHAIN_PREFIX}-$id",
+                    hopIds, "$chainPrefix-$id",
                     singToXrayPort = singToXrayPort, xrayToSingPort = xrayToSingPort, origin = origin,
                 ),
             )
             // skipFailedBuild (generate.cpp): a profile whose chain fails halfway is reported failed; the rest still test.
             if (state.failed) {
+                if (!validate) return GeneratedConfig.failure(state.error)
                 skipped[id] = state.error
                 mark.rollback()
                 continue
@@ -735,13 +797,17 @@ class ConfigGenerator @JvmOverloads constructor(
         state.coreConfig["certificate"] = jsonObjectOf("store" to if (settings.useMozillaCerts) "mozilla" else "system")
     }
 
-    /** buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in, then the custom inbounds; bridges come later. */
+    /**
+     * buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in (tproxy-in in Root mode without an interface), then
+     * the custom inbounds; bridges come later.
+     */
     private fun buildInboundSection(state: BuildState) {
         if (state.forTest) return
         val inbounds = JsonArray()
         // Android apps share loopback across UIDs. VPN uses the core's native TUN,
         // so exposing a second proxy/DNS listener would bypass per-app VPN selection.
-        if (!settings.vpnMode) inbounds.add(jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort))
+        // TPROXY without a tun needs the DNS one: on kernels without port rules root sends the queries there.
+        if (!settings.vpnMode || settings.tproxyRoot) inbounds.add(dnsInbound())
         if ((settings.mixedInboundEnabled && !settings.vpnMode) || (settings.vpnMode && (settings.lanSharingEnabled || settings.appProxyEnabled))) {
             require(settings.mixedPort != settings.httpPort) { "SOCKS5 and HTTP ports must differ" }
             val mixed = jsonObjectOf(
@@ -762,9 +828,45 @@ class ConfigGenerator @JvmOverloads constructor(
                 if (!settings.httpProxyAuth && settings.vpnMode && settings.lanSharingEnabled) http.remove("users")
             })
         }
-        if (settings.vpnMode) inbounds.add(buildTunInbound(state))
+        when {
+            settings.tproxyRoot -> buildTproxyInbound(state)?.let { inbounds.add(it) }
+            settings.vpnMode -> inbounds.add(buildTunInbound(state))
+        }
         for (item in JsonInput.parseObject(settings.customInboundJson).array("inbounds")) inbounds.add(item)
         state.coreConfig["inbounds"] = inbounds
+    }
+
+    /** Not in Root mode: its uid rules pick the apps, and it also carries other apps' DNS and tethered devices. */
+    private val appGuard: Boolean get() = settings.vpnMode && !settings.rootMode && settings.perAppEnabled
+
+    private fun dnsInbound(): JsonObject =
+        jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort)
+
+    /**
+     * Root mode without an interface: the root helper TPROXYs the captured traffic into this listener, which takes the
+     * tun's place in the rules. Its port is leased with the bridge ports, a free one each start.
+     */
+    private fun buildTproxyInbound(state: BuildState): JsonObject? {
+        val port = state.ports.reserve(1, "::")[0].takeIf { it > 0 } ?: state.ports.reserve(1, "0.0.0.0")[0]
+        if (port <= 0) {
+            state.error = "No free port for the TPROXY inbound"
+            return null
+        }
+        return jsonObjectOf("tag" to Tags.TPROXY_IN, "type" to ROOT_TPROXY_TYPE, "listen" to "::", "listen_port" to port)
+    }
+
+    /**
+     * Root mode without an interface (TPROXY) has no tun inbound to carry what the root helper captures: the per-app
+     * lists, IPv6, and the tun's route_exclude_address minus the tun's own subnets.
+     */
+    private fun rootTproxyCapture(state: BuildState): RootTproxyCapture {
+        val packages = perAppList()
+        return RootTproxyCapture(
+            includePackages = if (settings.perAppBypass) emptyList() else packages,
+            excludePackages = if (settings.perAppBypass) packages else emptyList(),
+            bypass = routeExcludeAddresses(state, tunSubnets = false),
+            ipv6 = settings.ipv6Enabled,
+        )
     }
 
     /**
@@ -793,8 +895,13 @@ class ConfigGenerator @JvmOverloads constructor(
         tun["tag"] = Tags.TUN_IN
         tun["type"] = "tun"
         tun["auto_route"] = true
-        tun["mtu"] = settings.tunMtu
-        if (settings.tunStack.isNotEmpty()) {
+        // VPN + root: root runs the redirect for the platform.
+        if (settings.vpnRedirect) tun["auto_redirect"] = true
+        tun["mtu"] = if (settings.hiddenRootTun) ROOT_HIDDEN_TUN_MTU else settings.tunMtu
+        if (settings.hiddenRootTun) {
+            // The system stack answers TCP from the tun's own address, which the kernel only takes while it is assigned.
+            tun["stack"] = "gvisor"
+        } else if (settings.tunStack.isNotEmpty()) {
             require(settings.tunStack in setOf("system", "gvisor", "mixed")) { "Unknown TUN stack" }
             tun["stack"] = settings.tunStack
         }
@@ -808,9 +915,9 @@ class ConfigGenerator @JvmOverloads constructor(
         // and connections to it are hijacked into the DNS module; "disabled" would leave apps on the LAN resolver,
         // which the bypassed private ranges keep outside the tun (fork docs/configuration/inbound/tun.md, dns_mode).
         tun["dns_mode"] = "hijack"
-        if (settings.perAppEnabled) {
-            val packages = JsonValues.stringArray(settings.perAppPackages.map { it.trim() })
-            if (packages.isNotEmpty()) tun[if (settings.perAppBypass) "exclude_package" else "include_package"] = packages
+        val packages = perAppList()
+        if (packages.isNotEmpty()) {
+            tun[if (settings.perAppBypass) "exclude_package" else "include_package"] = JsonValues.stringArray(packages)
         }
         // ProxyInfo carries no credentials: apps would only get 407 from a mixed inbound with users.
         if (settings.mixedInboundEnabled && !settings.vpnMode && settings.httpProxyEnabled && !settings.mixedAuth) {
@@ -822,13 +929,20 @@ class ConfigGenerator @JvmOverloads constructor(
         return tun
     }
 
+    /** The inbound of the platform's captured traffic: tun-in, or tproxy-in in Root mode without an interface. */
+    private val captureInbound: String get() = if (settings.tproxyRoot) Tags.TPROXY_IN else Tags.TUN_IN
+
+    /** The per-app packages, empty while the per-app mode is off. */
+    private fun perAppList(): List<String> =
+        if (settings.perAppEnabled) settings.perAppPackages.map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+
     /**
      * route_exclude_address (:1158-1178): loopback, broadcast and the bypassed private ranges while the bypass is on,
      * plus the direct ip_cidr values with enable_tun_routing. Never route_exclude_address_set: the Android tun ignores
      * address sets (D13). The desktop cuts the tun subnet out only on macOS; Android needs it too, since the tun DNS
      * address (tun address + 1) lies in 172.16.0.0/12 and an excluded one takes every query out of the tunnel (D13).
      */
-    private fun routeExcludeAddresses(state: BuildState): List<String> {
+    private fun routeExcludeAddresses(state: BuildState, tunSubnets: Boolean = true): List<String> {
         val pre = state.prerequisites
         var excluded: List<String> = ArrayList<String>().apply {
             if (settings.bypassLan) {
@@ -836,17 +950,22 @@ class ConfigGenerator @JvmOverloads constructor(
                 add("255.255.255.255/32")
                 addAll(pre.bypassedPrivateRanges)
             }
-            if (settings.enableTunRouting && !state.remotePrivateNetworks) {
+            // The kill switch lets nothing out around the tun, so direct IPs reach the direct outbound.
+            if (settings.enableTunRouting && !settings.killSwitch && !state.remotePrivateNetworks) {
                 // The route rule drops a bare IPv6's zone (Prefixable), so the exclusion must too; anything unparsable fails that rule anyway.
+                // What does not fit stays in the tun, where the route rule sends it out directly all the same.
+                val budget = Cidrs.RouteBudget(MAX_EXCLUDED_ROUTES)
                 for (item in pre.directIpCidrs) {
                     var text = item.trim()
                     val zone = text.indexOf('%')
                     if (zone > 0 && text.substring(0, zone).contains(':') && !text.contains('/')) text = text.substring(0, zone)
-                    DnsServers.routeExcludePrefix(text).takeIf { it.isNotEmpty() }?.let { add(it) }
+                    val range = DnsServers.routeExcludePrefix(text)
+                    if (range.isNotEmpty() && Cidrs.parse(range)?.let(budget::add) != false) add(range)
                 }
             }
             if (state.sstpRemoteLan && settings.bypassLan) addAll(settings.localLanCidrs)
         }
+        if (!tunSubnets) return excluded
         excluded = Cidrs.subtract(excluded, settings.tunIPv4Cidr)
         if (settings.ipv6Enabled) excluded = Cidrs.subtract(excluded, settings.tunIPv6Cidr)
         return excluded
@@ -1029,7 +1148,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val groupTag = request.groupTag
         val viaUpstream = request.upstreamTag.isNotEmpty()
 
-        class PlannedMember(val member: SelectorMember, val hopIds: List<Long>, val bridges: MemberBridges, val origin: HopOrigin)
+        class PlannedMember(val member: SelectorMember, val hopIds: List<Long>, val bridges: MemberBridges, val origin: HopOrigin, val runningTag: String = "")
 
         // One member the core rejects fails the whole group's start, so drop it instead.
         val existingCarrierIds = state.carrierPlans.keys.toSet()
@@ -1047,6 +1166,15 @@ class ConfigGenerator @JvmOverloads constructor(
             if (memberGroup.landingProxyId > 0) hopIds.add(memberGroup.landingProxyId)
             hopIds.add(id)
             if (memberGroup.frontProxyId > 0) hopIds.add(memberGroup.frontProxyId)
+            // The WARP that carries everything cannot also be a member behind itself.
+            if (chosenWarp != null && hopIds.any { it == settings.warpProfile || WarpHop.sameIdentity(reads.get(it), reads.get(settings.warpProfile)) }) continue
+            // A rule already runs this WireGuard or MASQUE server, and one identity cannot run twice: the group takes that path.
+            val runningTag = if (reads.get(hopIds.first())?.type in listOf("wireguard", "masque")) routeTagEndingIn(state, reads, hopIds.first()) else ""
+            if (runningTag.isNotEmpty()) {
+                // Members with one WARP key share that path, and a group lists a path once.
+                if (!viaUpstream && plannedMembers.none { it.runningTag == runningTag }) plannedMembers.add(PlannedMember(member, hopIds, MemberBridges(false, false, false), HopOrigin(selector, emptyList()), runningTag))
+                continue
+            }
             if (viaUpstream && (!chains.fitsBeforeUpstream(hopIds) ||
                     hopIds.any { reads.get(it) is app.rawline.mobile.bg.carrier.NativeCarrier })) continue
             if (reads.get(hopIds.first())?.let(chains::resolvesHostnamesViaDnsRules) == true) request.headsResolveViaDns = true
@@ -1078,7 +1206,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val members = LinkedHashMap<String, Long>()
         for ((idx, planned) in plannedMembers.withIndex()) {
             val bridges = planned.bridges
-            val tag = chains.buildOutboundChain(
+            val tag = if (planned.runningTag.isNotEmpty()) planned.runningTag else chains.buildOutboundChain(
                 ChainRequest(
                     planned.hopIds,
                     hopTag(Tags.POOL_CHAIN_PREFIX, idx),
@@ -1149,6 +1277,7 @@ class ConfigGenerator @JvmOverloads constructor(
             group["failback_delay"] = "${selector.failbackDelaySec}s"
             if (selector.failbackInterrupt) group["failback_interrupt"] = true
         }
+        if (selector.stallCheck) group["stall_check"] = true
         if (selector.passive) {
             group["passive"] = jsonObjectOf("enabled" to true, "site_memory" to "${selector.siteMemoryMins}m")
         }
@@ -1199,7 +1328,7 @@ class ConfigGenerator @JvmOverloads constructor(
 
     /** buildWarpInFrontOfSelector (:1779-1792): the group holds warp-bypass, so WARP is `proxy` dialing through it. */
     private fun buildWarpInFrontOfSelector(state: BuildState) {
-        val warp = WarpHop.outbound(settings)
+        val warp = warpHop()
         val error = WarpHop.adaptToTransport(warp, state.carrierPlans.values.any { it.tcpOnly })
         if (error.isNotEmpty()) { state.error = error; return }
         val result = warp.buildChecked(buildContext)
@@ -1229,7 +1358,6 @@ class ConfigGenerator @JvmOverloads constructor(
             state.coreConfig["dns"] = dns
             return
         }
-        var independentCache = false
         val servers = JsonArray()
         val rules = JsonArray()
         // Merged in front of `rules` at the end.
@@ -1263,15 +1391,15 @@ class ConfigGenerator @JvmOverloads constructor(
             for ((index, address) in remoteAddresses.withIndex()) {
                 var remoteDnsObj = DnsServers.buildDnsObj(address)
                 // Xray resolves through this server's transport and cannot carry udp or quic (:882-885).
-                if (state.proxyUsesXray && (remoteDnsObj.string("type") == "udp" || remoteDnsObj.string("type") == "quic")) {
-                    remoteDnsObj = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(remoteDnsObj.string("server")))
-                }
+                if (state.proxyUsesXray) remoteDnsObj = DnsServers.forXray(remoteDnsObj)
                 remoteDnsObj = tcpOnlyDns(remoteDnsObj)
                 if (index == 0) {
                     state.tunnelDnsLabel = when {
                         state.sstpDnsTag.isNotEmpty() -> "tcp/sstp"
                         state.wireGuardDns.isNotEmpty() && !state.proxyUsesXray -> "udp/wireguard"
-                        else -> null
+                        // The log names what runs: a udp server the transport carries over TCP is not "udp" there.
+                        else -> app.rawline.mobile.bg.proto.DnsDiagnostics.describe("${remoteDnsObj.string("type")}://${remoteDnsObj.string("server")}")
+                            .takeIf { remoteDnsObj.string("type") != DnsServers.buildDnsObj(address).string("type") }
                     }
                 }
                 remoteDnsObj["tag"] = tags[index]
@@ -1351,14 +1479,13 @@ class ConfigGenerator @JvmOverloads constructor(
             headRules.add(jsonObjectOf("preferred_by" to JsonArray.of(tag), "action" to "route", "server" to tag))
         }
 
-        if (settings.fakeDns) {
+        if (settings.fakeIp) {
             val fakeServer = jsonObjectOf("tag" to Tags.DNS_FAKE, "type" to "fakeip", "inet4_range" to "198.18.0.0/15")
             // No inet6_range makes the transport answer AAAA empty itself; the rule stays on both types.
             // Not fc00::/18: the Tun's fc00::/7 private-range bypass would route fake addresses outside it.
             if (!settings.fakeIpDisableIpv6) fakeServer["inet6_range"] = "2001:db8::/32"
             servers.add(fakeServer)
             rules.add(jsonObjectOf("query_type" to JsonArray.of("A", "AAAA"), "action" to "route", "server" to Tags.DNS_FAKE))
-            independentCache = true
         }
 
         // Below the fakeip rule, which keeps answering A / AAAA for these sites as on the desktop (R6 В§3.5).
@@ -1371,8 +1498,7 @@ class ConfigGenerator @JvmOverloads constructor(
             val type = server.string("type")
             val viaProxy = !rule.direct && type !in listOf("local", "dhcp")
             // Through Xray a resolver cannot use udp or quic, as for dns-remote.
-            if (viaProxy && state.proxyUsesXray && (type == "udp" || type == "quic"))
-                server = DnsServers.buildDnsObj(DnsServers.upgradeUdpDnsToDoH(server.string("server")))
+            if (viaProxy && state.proxyUsesXray) server = DnsServers.forXray(server)
             if (viaProxy && state.sstpDnsTag.isEmpty()) server = tcpOnlyDns(server)
             server["tag"] = tag
             if (type != "local" && type != "dhcp") server["domain_resolver"] = Tags.DNS_LOCAL
@@ -1441,6 +1567,9 @@ class ConfigGenerator @JvmOverloads constructor(
             echRules.add(0, jsonObjectOf("domain" to JsonArray.of(name), "query_type" to JsonArray.of("HTTPS"), "action" to "route", "server" to tag))
         }
 
+        // A router that routes by domain (Keenetic) must resolve the name itself, so a public resolver on the same
+        // DNS line may not outrun it.
+        val ordered = if (state.wireGuardDns.isNotEmpty() && state.sstpDnsTag.isEmpty()) setOf(Tags.DNS_REMOTE) else emptySet()
         val allRules = JsonArray()
         // A Tun without IPv6 cannot carry it: empty AAAA answers send browsers straight to IPv4.
         if (!state.forTest && settings.vpnMode && !settings.ipv6Enabled)
@@ -1448,11 +1577,10 @@ class ConfigGenerator @JvmOverloads constructor(
         for (rule in echRules) allRules.add(rule)
         for (rule in headRules) allRules.add(rule)
         for (rule in rules) allRules.add(rule)
-        val dns = jsonObjectOf("servers" to servers, "rules" to expandDnsRaces(allRules, dnsMembers), "cache_capacity" to settings.dnsCacheCapacity)
+        val dns = jsonObjectOf("servers" to servers, "rules" to expandDnsRaces(allRules, dnsMembers, ordered), "cache_capacity" to settings.dnsCacheCapacity)
         if (settings.dnsDisableCache) dns["disable_cache"] = true
         if (settings.dnsDisableExpire) dns["disable_expire"] = true
         if (settings.dnsReverseMapping) dns["reverse_mapping"] = true
-        if (independentCache) dns["independent_cache"] = true
         val queryTimeout = validDuration(settings.dnsQueryTimeout)
         if (queryTimeout.isNotEmpty()) dns["timeout"] = queryTimeout
         // The core refuses the config outright when optimistic meets either cache switch.
@@ -1473,14 +1601,14 @@ class ConfigGenerator @JvmOverloads constructor(
      * while the tun has no IPv6 address: Android then keeps VPN apps off IPv6, and A-less answers would cut them off.
      */
     private fun appFamilyGuard(state: BuildState): JsonObject? {
-        if (state.forTest || settings.fakeDns) return null
+        if (state.forTest || settings.fakeIp) return null
         val dropped = when (settings.resolveDomainStrategy) {
             "ipv4_only" -> "AAAA"
             "ipv6_only" -> if (settings.vpnMode && !settings.ipv6Enabled) return null else "A"
             else -> return null
         }
         return jsonObjectOf(
-            "inbound" to JsonArray.of(Tags.DNS_IN, Tags.MIXED_IN, Tags.TUN_IN),
+            "inbound" to JsonArray.of(Tags.DNS_IN, Tags.MIXED_IN, captureInbound),
             "query_type" to JsonArray.of(dropped),
             "action" to "predefined",
         )
@@ -1535,7 +1663,8 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     // The pinned core starts evaluated queries before waiting on the following response race.
-    internal fun expandDnsRaces(rules: JsonArray, members: Map<String, List<String>>): JsonArray {
+    // The servers of a role in [ordered] are a preference, not equals: the next one answers only when the one before it is silent.
+    internal fun expandDnsRaces(rules: JsonArray, members: Map<String, List<String>>, ordered: Set<String> = emptySet()): JsonArray {
         val result = JsonArray()
         var groups = 0
         for (item in rules) {
@@ -1546,14 +1675,21 @@ class ConfigGenerator @JvmOverloads constructor(
                 continue
             }
             val prefix = "race${groups++}-"
+            val inOrder = rule.string("server") in ordered
             for ((index, server) in servers.withIndex()) {
                 val evaluate = rule.copy()
                 evaluate["action"] = "evaluate"
                 evaluate["server"] = server
                 evaluate["tag"] = "$prefix$index"
+                if (inOrder && index < servers.lastIndex) evaluate["timeout"] = "2s"
                 result.add(evaluate)
             }
-            for (rcode in listOf("NOERROR", "NXDOMAIN")) for (index in servers.indices) {
+            // Without `race` a rule waits for its own response, so the order of the servers holds.
+            if (inOrder) {
+                for (index in servers.indices) for (rcode in listOf("NOERROR", "NXDOMAIN")) {
+                    result.add(jsonObjectOf("match_response" to "$prefix$index", "response_rcode" to rcode, "action" to "respond"))
+                }
+            } else for (rcode in listOf("NOERROR", "NXDOMAIN")) for (index in servers.indices) {
                 result.add(jsonObjectOf("match_response" to "$prefix$index", "response_rcode" to rcode,
                     "action" to "respond", "race" to true))
             }
@@ -1600,7 +1736,7 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         // SO_BINDTODEVICE can inject ownerless traffic from the tunnel's own address. Basic protection leaves
         // UDP/ICMP and forwarded client addresses alone; strict protection also checks these ownerless flows.
-        if (settings.blockUnownedTun && settings.vpnMode && !state.forTest) {
+        if (settings.blockUnownedTun && settings.vpnMode && !settings.rootMode && !state.forTest) {
             val traffic = jsonObjectOf("inbound" to JsonArray.of(Tags.TUN_IN))
             if (!settings.blockUnownedTunStrict) {
                 traffic["network"] = "tcp"
@@ -1618,7 +1754,7 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         append(jsonObjectOf("action" to "sniff").also { if (!settings.sniffRouteOnly) it["override_destination"] = true }, RouteRuleOriginKind.SNIFF)
         if (settings.resolveDomainStrategy.isNotEmpty()) {
-            append(jsonObjectOf("inbound" to JsonArray.of(Tags.MIXED_IN, "http-in", Tags.TUN_IN), "action" to "resolve", "strategy" to settings.resolveDomainStrategy), RouteRuleOriginKind.RESOLVE)
+            append(jsonObjectOf("inbound" to JsonArray.of(Tags.MIXED_IN, "http-in", captureInbound), "action" to "resolve", "strategy" to settings.resolveDomainStrategy), RouteRuleOriginKind.RESOLVE)
         }
         append(jsonObjectOf("protocol" to "dns", "action" to "hijack-dns"), RouteRuleOriginKind.DNS_HIJACK)
         if (!state.forTest) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
@@ -1676,7 +1812,7 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         routeObj["rule_set"] = buildRuleSetArray(state, ruleSetDetour)
         routeObj["final"] = finalTag
-        if (settings.trafficStats || (settings.blockUnownedTun && settings.vpnMode) ||
+        if (settings.trafficStats || (settings.blockUnownedTun && settings.vpnMode && !settings.rootMode) ||
             state.prerequisites.perAppDns.isNotEmpty()) routeObj["find_process"] = true
         routeObj["default_domain_resolver"] = directDomainResolver(buildContext)
         if (settings.vpnMode) routeObj["auto_detect_interface"] = true
@@ -1687,8 +1823,8 @@ class ConfigGenerator @JvmOverloads constructor(
      * get_route_rules(false, outboundMap) (RouteProfile.cpp:593-628) with get_rule_json (RouteRule.cpp:82-190): simple
      * rules without a condition are skipped and the adblock reject goes in front of the first `route` rule, else last.
      * Endpoint rules are skipped (no auxiliary endpoints on Android), rule-level TLS spoof is dropped (D8), so is a
-     * TLS fragment fallback delay the core would refuse (an imported value; the editor checks its own), so is
-     * tls_record_fragment next to tls_fragment on route-options, and a rule
+     * TLS fragment fallback delay the core would refuse (an imported value; the editor checks its own), the two
+     * fragment switches become the one method the core takes, and a rule
      * whose apps include unidentified ones, or that has both apps and package regexes, becomes a logical rule
      * ([RouteRule.toConfigJson]).
      */
@@ -1718,11 +1854,11 @@ class ConfigGenerator @JvmOverloads constructor(
                 json.remove("tls_fragment_fallback_delay")
                 stripped = true
             }
-            // Mutually exclusive for route-options only (rule_action.go; a route action embeds the raw options unchecked);
-            // an imported rule can carry both, the editor cannot.
-            if (json.string("action") == "route-options" && json.contains("tls_fragment") && json.contains("tls_record_fragment")) {
-                json.remove("tls_record_fragment")
-            }
+            // Since sing-box 1.15 a rule names one method and the core refuses both old switches together, which a stored
+            // or imported rule can carry: segment wins.
+            val segment = json.contains("tls_fragment")
+            val record = json.remove("tls_record_fragment") != null
+            if (segment) json["tls_fragment"] = "segment" else if (record) json["tls_fragment"] = "record"
             // The core refuses a route-options rule left without options ("empty route option action").
             if (stripped && json.string("action") == "route-options" && ROUTE_OPTION_KEYS.none { json.contains(it) }) continue
             if (!addedAdblock && settings.adblockEnable && json.string("action") == "route") {
@@ -1736,7 +1872,9 @@ class ConfigGenerator @JvmOverloads constructor(
         return out
     }
 
-    private fun adblockRule(): JsonObject = jsonObjectOf("action" to "reject", "rule_set" to JsonArray.of(RuleSets.ADBLOCK_TAG))
+    /** no_drop: past 50 rejects in 30 s the core would silently drop instead, stalling ad-heavy pages on SYN retries. */
+    private fun adblockRule(): JsonObject =
+        jsonObjectOf("action" to "reject", "rule_set" to JsonArray.of(RuleSets.ADBLOCK_TAG), "no_drop" to true)
 
     /**
      * MASQUE becomes ready after the router loads uncached rule sets, so initial downloads must use its upstream.
@@ -1759,6 +1897,8 @@ class ConfigGenerator @JvmOverloads constructor(
             // (rule_set_remote.go:97-140); the updater then fetches such a set right away (rule_set_updater.go:45-50).
             ruleSet["initial_path"] = EMPTY_RULE_SET_PATH
         }
+        // The presets' sets ship with the app, so their first start needs no download.
+        if (tag in settings.bundledRuleSets) ruleSet["initial_path"] = "$BUNDLED_RULE_SET_DIR/$tag.srs"
         if (settings.directPublicRuleSets && !settings.deferRuleSets) {
             val uri = runCatching { java.net.URI(url) }.getOrNull()
             if (uri != null && uri.scheme == "https" && uri.port in listOf(-1, 443) && uri.rawUserInfo == null &&
@@ -1795,7 +1935,7 @@ class ConfigGenerator @JvmOverloads constructor(
         experimental["cache_file"] = jsonObjectOf(
             "enabled" to true,
             // Fake addresses outlive a core restart in the apps' DNS caches, so their mapping must too.
-            "store_fakeip" to (settings.dnsPersistCache || settings.fakeDns),
+            "store_fakeip" to (settings.dnsPersistCache || settings.fakeIp),
             "store_dns" to settings.dnsPersistCache,
         )
         state.coreConfig["experimental"] = experimental
@@ -1847,6 +1987,7 @@ class ConfigGenerator @JvmOverloads constructor(
         state.xrayConfig["inbounds"] = inbounds
         state.xrayConfig["outbounds"] = state.xrayOutbounds
         state.xrayConfig["routing"] = jsonObjectOf("domainStrategy" to "AsIs", "rules" to routeRules)
+        state.chainedFullConfig?.let { state.xrayConfig = XrayBalancers.chain(state.xrayConfig, it, state.chainedFullConfigNext) }
     }
 
     /** The first IPv4 tun address of a custom full config (:2316-2331). */
@@ -1870,6 +2011,18 @@ class ConfigGenerator @JvmOverloads constructor(
 
         /** The empty binary rule-set a deferred start begins uncached sets with, relative to the core's working dir. */
         const val EMPTY_RULE_SET_PATH = "empty-rule-set.srs"
+
+        /** The unpacked bundled rule-sets (`<tag>.srs`), relative to the core's working dir. */
+        const val BUNDLED_RULE_SET_DIR = "rule-sets"
+
+        /** Routes a VPN can safely have on Android before 13. */
+        private const val MAX_EXCLUDED_ROUTES = 2000
+
+        /** Root mode's hidden tun takes the default network's MTU: a connected socket's IP_MTU reports the route's. */
+        private const val ROOT_HIDDEN_TUN_MTU = 1500
+
+        /** The core's transparent listener of Root mode without an interface (Rawline core/mobile). */
+        const val ROOT_TPROXY_TYPE = "root_tproxy"
 
         private val SELECTOR_PREFIXES = listOf("ruleset:", "domain:", "suffix:", "keyword:", "regex:", "ip:")
 
@@ -1926,6 +2079,15 @@ private class ChainBuildMark(private val state: BuildState) {
     }
 }
 
+/** What Root mode without an interface captures ([GeneratedConfig.rootTproxy]). */
+class RootTproxyCapture(
+    @JvmField val includePackages: List<String>,
+    @JvmField val excludePackages: List<String>,
+    /** The destinations left out of the capture, both families. */
+    @JvmField val bypass: List<String>,
+    @JvmField val ipv6: Boolean,
+)
+
 /** Records every profile id a build reads (buildProfileSink, generate.cpp:411-418). */
 private class RecordingProfiles(private val inner: ProfileProvider) : ProfileProvider {
     val ids = LinkedHashSet<Long>()
@@ -1943,6 +2105,9 @@ private class RecordingProfiles(private val inner: ProfileProvider) : ProfilePro
  */
 internal fun guardQuic(rules: JsonArray, from: Int, finalIsProxy: Boolean, block: (String) -> Boolean = { true }): JsonArray {
     val quic = jsonObjectOf("network" to "udp", "port" to 443)
+    // no_drop: after 50 refusals in 30 s the core would drop QUIC silently instead, and apps that keep trying it
+    // (Instagram, YouTube) then wait for a timeout rather than switching to TCP at once.
+    fun reject(rule: JsonObject) = rule.also { it["action"] = "reject"; it["no_drop"] = true }
     val guarded = JsonArray()
     for ((index, item) in rules.withIndex()) {
         val rule = item as? JsonObject
@@ -1952,11 +2117,11 @@ internal fun guardQuic(rules: JsonArray, from: Int, finalIsProxy: Boolean, block
             // Only the action and its options go: network_type is a match condition (Wi-Fi, cellular) and stays,
             // or a Wi-Fi-only proxy rule would refuse QUIC on every network.
             for (key in listOf("action", "outbound", "fallback_network_type") + ConfigGenerator.routeOptionKeys) condition.remove(key)
-            guarded.add(if (condition.isEmpty()) quic.copy().also { it["action"] = "reject" }
-                else jsonObjectOf("type" to "logical", "mode" to "and", "rules" to JsonArray().add(condition).add(quic.copy()), "action" to "reject"))
+            guarded.add(if (condition.isEmpty()) reject(quic.copy())
+                else reject(jsonObjectOf("type" to "logical", "mode" to "and", "rules" to JsonArray().add(condition).add(quic.copy()))))
         }
         guarded.add(item)
     }
-    if (finalIsProxy) guarded.add(quic.copy().also { it["action"] = "reject" })
+    if (finalIsProxy) guarded.add(reject(quic.copy()))
     return guarded
 }

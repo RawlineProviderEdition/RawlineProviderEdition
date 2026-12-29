@@ -55,6 +55,15 @@
             app:title="@string/auto_update_interval" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="@string/iplist_title">
+        <Preference
+            app:icon="@drawable/ic_action_dns"
+            app:key="ipLists"
+            app:persistent="false"
+            app:title="@string/iplist_title"
+            app:widgetLayout="@layout/qmobile_preference_arrow" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="@string/cag_warp">
         <app.rawline.mobile.ui.settings.WarpEntryPreference
             app:fragment="app.rawline.mobile.ui.settings.WarpSettingsFragment"

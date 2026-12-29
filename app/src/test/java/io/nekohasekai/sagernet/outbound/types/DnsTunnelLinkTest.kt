@@ -39,6 +39,31 @@ class DnsTunnelLinkTest {
         assertEquals("abcdef1234", config(master).string("mkey"))
     }
 
+    @Test fun masterDnsAndDnsttLinksNeverDropSettings() {
+        fun master(vararg extra: Pair<String, Any?>) = MasterDns().apply {
+            val json = jsonObjectOf("type" to "masterdns", "tag" to "M", "domain" to JsonArray.of("v.example.com"), "mode" to "socks5",
+                "encryption_method" to "chacha20", "encryption_key" to "abcdef1234")
+            for ((k, v) in extra) json[k] = v
+            assertTrue(parseFromJson(json))
+        }
+        val simple = master()
+        assertTrue(simple.exportToLink().startsWith("dnst://v.example.com/masterdns/socks?"))
+        simple.resolvers.ipListId = 7
+        assertTrue(simple.exportToLink().isNotEmpty())
+        val resolved = master("resolvers" to JsonArray.of("192.0.2.53:5353"))
+        assertEquals(1, resolved.resolvers.lines.size)
+        assertEquals(resolved.exportToJson().toCompact(), MasterDns().apply { assertTrue(parseFromLink(resolved.exportToLink())) }.exportToJson().toCompact())
+        assertEquals("", master("domain" to JsonArray.of("v.example.com", "w.example.com")).exportToLink())
+        assertEquals("", master("packet_duplication" to 3).exportToLink())
+
+        val dns = jsonObjectOf("type" to "dnstt", "tag" to "D", "mode" to "vaydns", "domain" to "t.example.com", "public_key" to key, "record_type" to "txt",
+            "resolvers" to JsonArray.of("192.0.2.53:5353"), "socks" to jsonObjectOf("username" to "u", "password" to "p"))
+        val tunnel = Dnstt().apply { assertTrue(parseFromJson(dns)) }
+        assertEquals(tunnel.exportToJson().toCompact(), Dnstt().apply { assertTrue(parseFromLink(tunnel.exportToLink())) }.exportToJson().toCompact())
+        dns["rps"] = 5
+        assertEquals("", Dnstt().apply { assertTrue(parseFromJson(dns)) }.exportToLink())
+    }
+
     @Test fun base64JsonFormFromTheSpecification() {
         val link = "dnst://eyJ0YWciOiJteS10dW5uZWwiLCJ0cmFuc3BvcnQiOnsidHlwZSI6InNsaXBzdHJlYW0iLCJkb21haW4iOiJhLmV4YW1wbGUuY29tIiwiY2VydCI6Ii0tLS0tQkVHSU4gQ0VSVElGSUNBVEUtLS0tLVxuTUlJQmtUQ0IuLi5cbi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0ifSwiYmFja2VuZCI6eyJ0eXBlIjoic2hhZG93c29ja3MiLCJtZXRob2QiOiJhZXMtMjU2LWdjbSIsInBhc3N3b3JkIjoic2VjcmV0In19"
         val profile = read(link)!!

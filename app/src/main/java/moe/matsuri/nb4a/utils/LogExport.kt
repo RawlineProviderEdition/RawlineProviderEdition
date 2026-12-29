@@ -77,14 +77,23 @@ object LogExport {
                 section(out, "core.log.prev (previous service session)", String(CoreLog.readPrevious()), redactor, managedUrls)
             }
             // The core's own text of a fatal error: Android keeps only the signal it ends in.
-            val crash = File(context.filesDir, "core-crash.log")
-            if (crash.length() > 0) {
-                section(out, "core-crash.log (written " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(crash.lastModified())) + ")", crash.readText(), redactor, managedUrls)
+            for (crash in listOf(CoreLog.crashFile, CoreLog.previousCrashFile)) {
+                if (crash.length() == 0L) continue
+                section(out, crash.name + " (written " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(crash.lastModified())) + ")", readHead(crash), redactor, managedUrls)
             }
             section(out, "logcat (this app, last $LOGCAT_LINES lines)", logcat.get(), redactor, managedUrls)
         }
         return file
     }
+
+    /** The start of a crash dump: the panic and the goroutine that raised it come first. */
+    private fun readHead(file: File): String = runCatching {
+        java.io.RandomAccessFile(file, "r").use { input ->
+            String(ByteArray(minOf(input.length(), CRASH_BYTES).toInt()).also { input.readFully(it) })
+        }
+    }.getOrElse { it.stackTraceToString() }
+
+    private const val CRASH_BYTES = 1024L * 1024L
 
     private fun section(out: Writer, title: String, text: String, redactor: LogRedactor?, managedUrls: List<String>) {
         out.write("\n===== $title =====\n")

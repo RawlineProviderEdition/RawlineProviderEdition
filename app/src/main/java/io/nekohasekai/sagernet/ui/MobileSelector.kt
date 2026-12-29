@@ -34,7 +34,9 @@ object MobileSelector {
                     }
             }
         }
-        // Keep long DNS lists attached to their row instead of filling the middle of the screen.
+        // Keep long DNS lists attached to their row instead of filling the middle of the screen; a short list, as the
+        // themes, is shown whole.
+        val shown = if (labels.size <= 6) labels.size else 4
         val background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(MobilePalette.solid); cornerRadius = dp(MobilePalette.cardDp).toFloat()
                 setStroke(1, MobilePalette.outline)
@@ -45,7 +47,7 @@ object MobileSelector {
         val popup = PopupWindow(
             MobilePalette.insetPopupScroller(list),
             minOf((anchor.width - dp(24)).coerceAtLeast(dp(120)), dp(300)),
-            minOf(labels.size, 4) * dp(48) + dp(2 * MobilePalette.popupScrollVerticalInsetDp),
+            shown * dp(48) + dp(2 * MobilePalette.popupScrollVerticalInsetDp),
             true,
         ).apply {
             setBackgroundDrawable(background)
@@ -53,6 +55,7 @@ object MobileSelector {
             isOutsideTouchable = true
         }
         list.setOnItemClickListener { _, _, index, _ -> if(enabled(index)) { popup.dismiss(); onSelect(index) } }
+        popup.height = minOf(popup.height, popup.getMaxAvailableHeight(anchor).coerceAtLeast(dp(120)))
         popup.showAsDropDown(anchor, dp(12), 0)
     }
     fun show(context: Context, preference: ListPreference): Boolean {

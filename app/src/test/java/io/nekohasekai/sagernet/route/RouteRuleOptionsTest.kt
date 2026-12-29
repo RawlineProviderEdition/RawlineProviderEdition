@@ -42,6 +42,18 @@ class RouteRuleOptionsTest {
         assertNull(record["tls_fragment_fallback_delay"])
     }
 
+    @Test fun fragmentMethodNamesAreReadFromNewerExports() {
+        fun tls(method: String) = app.rawline.mobile.outbound.common.Tls().apply {
+            parseFromJson(app.rawline.mobile.outbound.json.jsonObjectOf("enabled" to true, "fragment" to method))
+        }
+        val ctx = app.rawline.mobile.outbound.BuildContext()
+        for (method in listOf("segment", "record")) assertEquals(method, tls(method).build(ctx)["fragment"])
+        // The core refuses both old switches together: one method goes out.
+        val both = tls("segment").apply { record_fragment = true }.build(ctx)
+        assertEquals("segment", both["fragment"])
+        assertNull(both["record_fragment"])
+    }
+
     @Test fun disabledRulesSurviveShareAndCopy() {
         val profile = RouteProfile().apply {
             name = "p"

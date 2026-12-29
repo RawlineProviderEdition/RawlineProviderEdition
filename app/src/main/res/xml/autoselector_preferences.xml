@@ -159,6 +159,10 @@
             app:dialogMessage="@string/autosel_site_memory_tip"
             app:key="siteMemoryMins"
             app:title="@string/autosel_site_memory" />
+        <SwitchPreference
+            app:key="stallCheck"
+            app:summary="@string/autosel_stall_tip"
+            app:title="@string/autosel_stall" />
     </PreferenceCategory>
 
     <PreferenceCategory

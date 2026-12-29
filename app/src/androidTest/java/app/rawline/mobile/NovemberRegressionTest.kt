@@ -159,6 +159,7 @@ class NovemberRegressionTest {
             override fun onSpeedProgress(snapshot: SpeedTestSnapshot?) = Unit
             override fun onSpeedResult(profileId: Long, dl: String?, ul: String?, latency: Int, country: String?, error: String?) = Unit
             override fun onServiceResult(profileId: Long, error: String?) = Unit
+            override fun onStep(session: Int, kind: Int, profileIds: LongArray?) = Unit
             override fun onDone(session: Int, cancelled: Boolean) = Unit
         }
         val spec = TestSpec(TestSpec.KIND_URL)

@@ -64,4 +64,47 @@ class XrayMuxTest {
         assertEquals("front.example", json["address"])
         assertEquals(3, json.obj("xdriveSettings").array("secrets").size)
     }
+
+    /** Xray reads settings.multiplex and refuses negative counts there. */
+    @Test fun muxGoesIntoTheSettingsXrayReads() {
+        assertEquals(8, XrayMuxSettings(concurrency = 0, xudp_concurrency = 0).build().int("maxInnerConns"))
+        val tcpOnly = XrayMuxSettings(concurrency = 4, xudp_concurrency = -1).build()
+        assertEquals(1, tcpOnly.int("xudpMaxInnerConns"))
+        assertTrue(XrayMuxSettings(concurrency = -1, xudp_concurrency = -1).build().isEmpty())
+        val udpOnly = XrayMuxSettings(concurrency = -1, xudp_concurrency = 16).build()
+        assertTrue(!udpOnly.contains("maxInnerConns") && !udpOnly.contains("enabled"))
+
+        fun built(link: String): JsonObject {
+            val profile = app.rawline.mobile.outbound.types.XrayVless()
+            assertTrue(profile.parseFromLink(link))
+            return profile.buildXray(BuildContext(xrayMuxDefaultOn = true)).json
+        }
+        val id = "11111111-1111-4111-8111-111111111111"
+        val raw = built("vless://$id@example.org:443?type=raw&encryption=none")
+        assertTrue(!raw.contains("mux") && raw.obj("settings").obj("multiplex").int("maxInnerConns") > 0)
+        // XHTTP pools connections itself: Keep Default leaves Mux off there, an explicit On does not.
+        assertTrue(!built("vless://$id@example.org:443?type=xhttp&encryption=none").obj("settings").contains("multiplex"))
+        assertTrue(built("vless://$id@example.org:443?type=xhttp&encryption=none&mux=1").obj("settings").contains("multiplex"))
+    }
+
+    @Test fun customConfigsWithTheOldMuxAreConverted() {
+        val custom = app.rawline.mobile.outbound.types.Custom().apply {
+            subtype = app.rawline.mobile.outbound.types.Custom.CUSTOM_XRAY_OUTBOUND
+            config = """{"protocol":"vless","mux":{"enabled":true,"concurrency":-1,"xudpConcurrency":16,"xudpProxyUDP443":"allow"},
+                "settings":{"vnext":[{"address":"example.org","port":443,"users":[{"id":"x","encryption":"none"}]}]}}"""
+        }
+        val result = custom.xrayRuntimeConfig()
+        assertTrue(!result.contains("mux") && !result.obj("settings").contains("vnext"))
+        val multiplex = result.obj("settings").obj("multiplex")
+        assertEquals(16, multiplex.int("xudpMaxInnerConns"))
+        assertEquals("allow", multiplex.string("xudpProxyUDP443"))
+        assertTrue(!multiplex.contains("maxInnerConns"))
+        // settings.multiplex as Xray named its counts before 26.12.22.
+        custom.config = """{"protocol":"vless","settings":{"address":"example.org","port":443,"id":"x","encryption":"none",
+            "multiplex":{"concurrency":4,"xudpConcurrency":2}}}"""
+        val renamed = custom.xrayRuntimeConfig().obj("settings").obj("multiplex")
+        assertEquals(4, renamed.int("maxInnerConns"))
+        assertEquals(2, renamed.int("xudpMaxInnerConns"))
+        assertTrue(!renamed.contains("concurrency") && !renamed.contains("xudpConcurrency"))
+    }
 }

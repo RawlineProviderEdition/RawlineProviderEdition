@@ -1,5 +1,6 @@
 package moe.matsuri.nb4a
 
+import go.Seq
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -7,18 +8,25 @@ import android.content.Intent
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.OsConstants
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
+import app.rawline.mobile.Key
 import app.rawline.mobile.R
 import app.rawline.mobile.SagerNet
+import app.rawline.mobile.bg.RootTunService
+import app.rawline.mobile.bg.root.RootAutoRedirect
+import app.rawline.mobile.bg.root.RootClient
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.app
 import app.rawline.mobile.utils.DefaultNetworkListener
 import app.rawline.mobile.utils.PackageCache
 import app.rawline.mobile.utils.WifiStateAccess
+import app.rawline.core.mobile.AutoRedirectHandler
+import app.rawline.core.mobile.AutoRedirectSession
 import app.rawline.core.mobile.ConnectionOwner
 import app.rawline.core.mobile.InterfaceUpdateListener
 import app.rawline.core.mobile.LocalDNSTransport
@@ -52,12 +60,29 @@ class NativeInterface : PlatformInterface {
     // Test boxes run in this process while no VPN service exists; their sockets then take the plain
     // dial path, which is what those tests want, so a missing service is not an error.
     override fun autoDetectInterfaceControl(fd: Int) {
-        DataStore.vpnService?.protect(fd)
+        val service = DataStore.vpnService ?: return
+        // An unprotected socket would run into the tunnel itself; the core reports the failed dial instead.
+        if (!service.protect(fd)) error("android: VpnService.protect failed")
     }
 
     override fun openTun(options: TunOptions): Int {
+        (DataStore.baseService as? RootTunService)?.let { return it.openTun(options) }
         val service = DataStore.vpnService ?: error("android: no VpnService")
         return service.openTun(options)
+    }
+
+    // VPN + root: sing-tun's auto-redirect runs in the root helper, never here.
+    override fun usePlatformAutoRedirect(): Boolean = try {
+        DataStore.serviceMode == Key.MODE_VPN && DataStore.rootVpnRedirect && !SagerNet.isSelectedProfileManaged()
+    } catch (_: Throwable) {
+        false
+    }
+
+    override fun createAutoRedirect(options: ByteArray, handler: AutoRedirectHandler): AutoRedirectSession =
+        RootAutoRedirect.start(options, handler)
+
+    override fun controlTransparentSocket(fd: Int, bindAddress: String, bindPort: Int) {
+        ParcelFileDescriptor.fromFd(fd).use { RootClient.controlTransparentSocket(it, bindAddress, bindPort) }
     }
 
     override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
@@ -69,14 +94,19 @@ class NativeInterface : PlatformInterface {
         destinationAddress: String,
         destinationPort: Int,
     ): ConnectionOwner {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            error("android: connection owner lookup requires API 29")
+        var uid = if (DataStore.baseService is RootTunService) {
+            // Only the active VpnService may ask ConnectivityManager; the root helper reads procfs instead.
+            RootClient.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort)
+        } else {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                error("android: connection owner lookup requires API 29")
+            }
+            SagerNet.connectivity.getConnectionOwnerUid(
+                ipProtocol,
+                InetSocketAddress(sourceAddress, sourcePort),
+                InetSocketAddress(destinationAddress, destinationPort),
+            )
         }
-        var uid = SagerNet.connectivity.getConnectionOwnerUid(
-            ipProtocol,
-            InetSocketAddress(sourceAddress, sourcePort),
-            InetSocketAddress(destinationAddress, destinationPort),
-        )
         if (ipProtocol == OsConstants.IPPROTO_UDP) {
             val found = UdpOwnerCache.resolve(
                 "$sourceAddress|$sourcePort|$destinationAddress|$destinationPort",
@@ -114,7 +144,7 @@ class NativeInterface : PlatformInterface {
     // Registered synchronously so DefaultInterface() is populated before the box's first dial.
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         runBlocking {
-            DefaultNetworkListener.start(listener) { network ->
+            DefaultNetworkListener.start(monitorKey(listener)) { network ->
                 checkDefaultInterfaceUpdate(listener, network)
             }
         }
@@ -122,8 +152,21 @@ class NativeInterface : PlatformInterface {
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         runBlocking {
-            DefaultNetworkListener.stop(listener)
+            DefaultNetworkListener.stop(monitorKey(listener))
         }
+    }
+
+    private data class MonitorKey(val refnum: Int)
+
+    /**
+     * The bridge wraps the core's monitor in a new Java object on every call, so start and close never hand over the
+     * same one: every box closed since the app started stayed registered, and each held the next network change back
+     * for up to a second. The number of the Go object behind the wrapper is the same while the listener is registered.
+     */
+    private fun monitorKey(listener: InterfaceUpdateListener): Any {
+        val refnum = (listener as? Seq.Proxy)?.incRefnum() ?: return listener
+        Seq.destroyRef(refnum)
+        return MonitorKey(refnum)
     }
 
     private class IfaceReportState {

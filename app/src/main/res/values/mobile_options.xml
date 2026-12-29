@@ -20,7 +20,8 @@
 <string name="qmobile_route_apps_bypass">%d apps bypass</string>
 <string name="qmobile_route_apps_proxy">%d apps via VPN</string>
 <string name="qmobile_route_chip_provider">Provider</string>
-<string name="qmobile_route_locked_short">The routing of the subscription is in use now</string>
-<string name="qmobile_route_locked">The subscription follows the routing from its provider. Turn that off in the routing settings of the subscription to pick a Rawline profile.</string>
+<string name="qmobile_route_locked">The subscription follows the routing from its provider. Tap a profile below to switch to it, or here for the settings.</string>
+<string name="provider_geo_skipped">Some routing rules are skipped, there is no geo data for them: %s</string>
+<string name="qmobile_route_offered">Turned off. Tap to follow the routing from the provider.</string>
 <string name="qmobile_route_group_hint">This subscription has its own routing profile; picking here changes the profile of the others.</string>
 </resources>

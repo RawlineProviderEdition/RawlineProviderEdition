@@ -12,8 +12,8 @@ from pathlib import Path
 
 MODULE = "github.com/sagernet/sing"
 SOURCE = "github.com/throneproj/sing"
-VERSION = "v0.9.4-0.20261206125103-760e2b01c326"
-SUM = "h1:Ivnpfn1bTmZDYVghrr2XZtUNL233lp84+CR7uoS9lJ0="
+VERSION = "v0.9.4-0.20261228151332-2c474626c5c6"
+SUM = "h1:r63Iupcd6aCf+JUAGk/cKzZRDjCHici5G+5D4VScXBg="
 MOD_SUM = "h1:K3Owt3xPhHugvlnlPPxZJ/exXdaJfEPOTNorGk4AXjo="
 
 

@@ -11,6 +11,7 @@ import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.database.ProxyGroup
 import app.rawline.mobile.database.RouteManager
+import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.ktx.snackbar
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.route.RouteProfile
@@ -18,6 +19,7 @@ import app.rawline.mobile.ui.MainActivity
 import app.rawline.mobile.ui.ProviderRoutingActivity
 import app.rawline.mobile.ui.settings.WarpSettingsFragment
 import app.rawline.mobile.ui.warp.WarpClient
+import app.rawline.mobile.utils.ru
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +108,35 @@ object RouteQuickSwitch {
         null
     }
 
+    /** Picks [id] for the subscription [gid] too: its provider's routing goes off, as the user's own choice. */
+    suspend fun leaveProvider(gid: Long, id: Long): String? {
+        val left = withContext(Dispatchers.IO) {
+            val options = GroupRepo.get(gid)?.subOptions
+            val used = options != null && options.providerRoutingEnabled && options.routingProvider.isNotBlank() &&
+                ProfileManager.runningProfileId().let { SagerDatabase.proxyDao.getById(it)?.groupId } == gid
+            setProvider(gid, false)
+            used
+        }
+        val kept = switchTo(id)
+        // The running server's group keeps its own profile, but until now the provider's routing could stand over it.
+        if (kept != null && left) SagerNet.reloadService()
+        return kept
+    }
+
+    /** The provider's routing of the subscription [gid] again; a running server of it reloads. */
+    suspend fun useProvider(gid: Long) = withContext(Dispatchers.IO) {
+        setProvider(gid, true)
+        if (DataStore.serviceState.started && ProfileManager.runningProfileId().let { SagerDatabase.proxyDao.getById(it)?.groupId } == gid)
+            SagerNet.reloadService()
+    }
+
+    private fun setProvider(gid: Long, enabled: Boolean) = SagerDatabase.instance.runInTransaction {
+        val group = GroupRepo.get(gid) ?: return@runInTransaction
+        group.subOptions.providerRoutingEnabled = enabled
+        group.subOptions.providerRoutingManual = true
+        SagerDatabase.groupDao.update(group)
+    }
+
     /** route_switched, followed by why the running profile did not follow when a group [kept] its own. */
     fun switchedMessage(fragment: Fragment, name: CharSequence, kept: String?): String {
         val switched = fragment.getString(R.string.route_switched, name)
@@ -113,11 +144,20 @@ object RouteQuickSwitch {
     }
 
     /** "Enable Warp" (mainwindow_setup.cpp:893-903): saves enable_warp and reloads a running service. */
-    fun setWarpEnabled(fragment: Fragment, enabled: Boolean) {
+    fun setWarpEnabled(fragment: Fragment, enabled: Boolean, onDone: (() -> Unit)? = null) {
+        fragment.lifecycleScope.launch {
+            val ready = !enabled || withContext(Dispatchers.IO) { WarpClient.isGenerated() }
+            if (!fragment.isAdded) return@launch
+            applyWarp(fragment, enabled, ready)
+            onDone?.invoke()
+        }
+    }
+
+    private fun applyWarp(fragment: Fragment, enabled: Boolean, ready: Boolean) {
         val activity = fragment.activity as? MainActivity
-        if (enabled && !WarpClient.isGenerated()) {
+        if (!ready) {
             DataStore.enableWarp = false
-            fragment.snackbar(fragment.getString(R.string.warp_not_generated)).apply {
+            fragment.snackbar(ru("Сначала добавьте WARP")).apply {
                 if (activity != null) setAction(R.string.settings) {
                     val screen = WarpSettingsFragment::class.java.name
                     activity.openSettingsScreen(screen, activity.getString(R.string.warp_settings))

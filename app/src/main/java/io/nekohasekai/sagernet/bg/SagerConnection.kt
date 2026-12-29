@@ -28,6 +28,7 @@ class SagerConnection(
                 isSelectedProfileManaged() -> VpnService::class
                 DataStore.serviceMode == Key.MODE_PROXY -> ProxyService::class
                 DataStore.serviceMode == Key.MODE_VPN -> VpnService::class
+                DataStore.serviceMode == Key.MODE_ROOT -> RootTunService::class
                 else -> throw UnknownError()
             }.java
 

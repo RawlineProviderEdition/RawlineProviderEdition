@@ -324,7 +324,8 @@ class ProfileListFragment : Fragment(R.layout.layout_profile_list) {
 
             override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
                 super.clearView(recyclerView, viewHolder)
-                adapter.endDrag()
+                // Android can end a drag from inside a layout pass, where a list change throws.
+                if (recyclerView.isComputingLayout) recyclerView.post { adapter.endDrag() } else adapter.endDrag()
             }
         }).also { it.attachToRecyclerView(list) }
     }

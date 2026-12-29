@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.os.Bundle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -29,18 +31,18 @@ class RelayImportDefaultsFragment : PreferenceFragmentCompat() {
     private fun build() {
         val protocol = RelayImportDefaults.find(kind) ?: return
         val group = PreferenceCategory(requireContext()).apply {
-            title = "Параметры импорта — " + protocol.title
-            summary = "Новые и импортированные профили получают эти параметры, если ссылка их не задаёт. " +
-                "Уже добавленные профили и выбор в самом профиле не меняются."
+            title = ru("Параметры импорта — ") + protocol.title
+            summary = ru("Новые и импортированные профили получают эти параметры, если ссылка их не задаёт. ") +
+                ru("Уже добавленные профили и выбор в самом профиле не меняются.")
         }
         preferenceScreen.addPreference(group)
         for (field in protocol.fields) group.addPreference(SimpleMenuPreference(requireContext()).apply {
-            title = field.title; key = key(field); isPersistent = false
-            entries = field.options.map { if (it.value == field.builtin) it.label + " (по умолчанию)" else it.label }.toTypedArray()
+            title = ru(field.title); key = key(field); isPersistent = false
+            entries = field.options.map { if (it.value == field.builtin) ru(it.label) + ru(" (по умолчанию)") else ru(it.label) }.toTypedArray()
             entryValues = field.options.indices.map(Int::toString).toTypedArray()
             value = indexOf(field, RelayImportDefaults.value(kind, field.key))
             summaryProvider = Preference.SummaryProvider<ListPreference> { preference ->
-                if (field.hint.isEmpty()) preference.entry else "${preference.entry}\n${field.hint}"
+                if (field.hint.isEmpty()) preference.entry else "${preference.entry}\n${ru(field.hint)}"
             }
             setOnPreferenceChangeListener { _, new ->
                 val option = field.options.getOrNull(new.toString().toIntOrNull() ?: -1) ?: return@setOnPreferenceChangeListener false
@@ -48,7 +50,9 @@ class RelayImportDefaultsFragment : PreferenceFragmentCompat() {
             }
         })
         group.addPreference(Preference(requireContext()).apply {
-            title = "Сбросить"; summary = "Вернуть стандартные параметры"; isPersistent = false
+            // MobileSettingsStyle draws this row as plain text, without a plate.
+            title = ru("Сбросить"); key = RESET_KEY; isPersistent = false
+            isEnabled = !RelayImportDefaults.isBuiltin(kind)
             setOnPreferenceClickListener {
                 save(protocol, protocol.fields.associate { it.key to it.builtin })
                 // The menus show the reset values in place: the screen is not rebuilt.
@@ -65,5 +69,10 @@ class RelayImportDefaultsFragment : PreferenceFragmentCompat() {
     private fun save(protocol: RelayImportDefaults.Protocol, changes: Map<String, Any>) {
         val values = protocol.fields.associate { it.key to (changes[it.key] ?: RelayImportDefaults.value(kind, it.key) ?: it.builtin) }
         RelayImportDefaults.store(kind, values)
+        findPreference<Preference>(RESET_KEY)?.isEnabled = !RelayImportDefaults.isBuiltin(kind)
+    }
+
+    companion object {
+        const val RESET_KEY = "relay_defaults_reset"
     }
 }

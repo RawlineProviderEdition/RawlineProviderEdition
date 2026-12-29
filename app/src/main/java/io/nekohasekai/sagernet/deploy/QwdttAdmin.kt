@@ -15,6 +15,14 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
+private const val MAX_ANSWER = 8L * 1024 * 1024
+
+/** The whole answer, or an error when it is larger than any real one: it must not take the app's memory. */
+internal fun okhttp3.ResponseBody.limitedString(limit: Long = MAX_ANSWER): String {
+    if (contentLength() > limit || source().request(limit + 1)) throw IllegalStateException("Ответ сервера слишком большой")
+    return string()
+}
+
 /**
  * The qWDTT server's admin API, as the original app's AdminApiClient uses it: HTTPS on the admin
  * port, the certificate pinned to the fingerprint the installer printed, the admin token as Bearer.
@@ -73,7 +81,7 @@ class QwdttAdmin(private val server: DeployServer) {
             else if (form == null) get() else post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
         }.build()
         client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = response.body?.limitedString().orEmpty()
             if (!response.isSuccessful) {
                 val error = runCatching { JSONObject(text).optString("error") }.getOrNull().orEmpty()
                 throw IllegalStateException(error.ifBlank { "HTTP ${response.code}" })
@@ -119,7 +127,7 @@ class QwdttAdmin(private val server: DeployServer) {
                 }
                 if (node === this) data.put("days", days) else data.put("shared_expiry", expiry)
                 touched.add(node)
-                val saved = node.send("save").getJSONArray("subscriptions")
+                val saved = node.send("save", data).getJSONArray("subscriptions")
                 val fragment = (0 until saved.length()).map { saved.getJSONObject(it) }.first { it.optString("id") == id }
                 if (node === this) expiry = fragment.optLong("expires_at")
                 check(days == 0 || expiry > 0) { "Не удалось подтвердить срок подписки" }
@@ -136,6 +144,19 @@ class QwdttAdmin(private val server: DeployServer) {
         require(server.kind == "mrtt" && action in listOf("", "/activate", "/delete"))
         return call("/admin/local-proxy" + action, null, data)
     }
+
+    /** The load and the log of a server since MRTT 2.7; an older one has no such pages. */
+    private fun watch(path: String): JSONObject {
+        require(server.kind == "mrtt")
+        return try { call(path, null) } catch (error: IllegalStateException) {
+            throw if (error.message == "HTTP 404") IllegalStateException(MrttMonitoring.OLD_SERVER) else error
+        }
+    }
+
+    fun monitoring() = MrttMonitoring(watch("/admin/monitoring"))
+
+    fun serverLog() = MrttMonitoring.log(watch("/admin/log"),
+        listOf("sshPassword", "key", "keyPassword", "sudoPassword", "password", "adminToken").map { server[it] })
 
     fun mrttSubscriptions(): List<Subscription> {
         require(server.kind == "mrtt")

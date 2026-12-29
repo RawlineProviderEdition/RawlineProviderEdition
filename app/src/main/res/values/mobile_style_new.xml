@@ -1,33 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The shapes of the current style: row or button, card or sheet, input field, switch. -->
+    <!-- The shapes of the current style: row or button, card or sheet, input field. -->
     <attr name="qtRowRadius" format="dimension" />
     <attr name="qtCardRadius" format="dimension" />
     <attr name="qtWellRadius" format="dimension" />
-    <attr name="qtSwitchRadius" format="dimension" />
-    <attr name="qtSwitchThumb" format="reference" />
     <attr name="qtWellColor" format="color" />
     <attr name="qtSheetColor" format="color" />
     <!-- Bars and spinners: the theme's primary colour is clear in the new style. -->
     <attr name="qtProgressColor" format="color" />
-    <style name="MobileStyleClassic">
-        <item name="qtRowRadius">5dp</item>
-        <item name="qtCardRadius">12dp</item>
-        <item name="qtWellRadius">12dp</item>
-        <item name="qtSwitchRadius">6dp</item>
-        <item name="qtSwitchThumb">@drawable/mobile_switch_thumb</item>
-        <item name="qtWellColor">#24000000</item>
-        <item name="qtSheetColor">?android:attr/colorBackground</item>
-        <item name="qtProgressColor">?attr/colorPrimary</item>
-    </style>
     <style name="MobileStyleNew">
         <item name="qtRowRadius">20dp</item>
         <item name="qtCardRadius">28dp</item>
         <item name="qtWellRadius">18dp</item>
-        <item name="qtSwitchRadius">14dp</item>
-        <item name="qtSwitchThumb">@drawable/mobile_switch_thumb_drop</item>
-        <item name="switchStyle">@style/MobileSwitchNew</item>
-        <item name="android:switchStyle">@style/MobilePlatformSwitchNew</item>
         <item name="android:fontFamily">@font/geologica</item>
         <item name="fontFamily">@font/geologica</item>
         <item name="toolbarStyle">@style/MobileToolbarNew</item>
@@ -54,16 +38,6 @@
     <style name="MobileWellNewWhite">
         <item name="qtWellColor">#10000000</item>
         <item name="qtSheetColor">#F8FAFAFC</item>
-    </style>
-    <style name="MobileSwitchNew" parent="MobileSwitch">
-        <item name="track">@drawable/mobile_switch_track_new</item>
-        <item name="thumbTint">@color/mobile_switch_thumb_alpha</item>
-        <item name="thumbTintMode">multiply</item>
-    </style>
-    <style name="MobilePlatformSwitchNew" parent="MobilePlatformSwitch">
-        <item name="android:track">@drawable/mobile_switch_track_new</item>
-        <item name="android:thumbTint">@color/mobile_switch_thumb_alpha</item>
-        <item name="android:thumbTintMode">multiply</item>
     </style>
     <!-- A shadow shows through translucent glass as a bar across the button. -->
     <style name="MobileButtonNew" parent="Widget.SagerNet.Button">
@@ -121,6 +95,21 @@
         <item name="qtSheetColor">#F8232529</item>
         <item name="elevationOverlayEnabled">false</item>
     </style>
+    <style name="MobileSurfaceNewWinter" parent="MobileSurfaceNewOled">
+        <item name="android:windowBackground">#0D112E</item>
+        <item name="android:colorBackground">#0D112E</item>
+        <item name="colorPrimary">#0D112E</item>
+        <item name="colorPrimaryDark">#0D112E</item>
+        <item name="colorSurface">#1D2040</item>
+        <item name="colorOnSurface">#F4F6FF</item>
+        <item name="colorOnPrimary">#F4F6FF</item>
+        <item name="android:textColorPrimary">#F4F6FF</item>
+        <item name="android:textColorSecondary">@color/rawline_winter_secondary</item>
+        <item name="colorControlNormal">@color/rawline_winter_secondary</item>
+        <item name="colorAccent">#F4F6FF</item>
+        <item name="qtSheetColor">#F8141734</item>
+        <item name="elevationOverlayEnabled">false</item>
+    </style>
     <!-- Pastel keeps a light bar in the day and a dark one at night, so the status icons stay readable. -->
     <style name="MobileSurfacePastelLight" parent="MobileSurfaceNewWhite">
         <item name="android:windowBackground">#FFE4D6</item>
@@ -133,6 +122,8 @@
         <item name="android:textColorPrimary">#1B1C2A</item>
         <item name="android:textColorSecondary">@color/pastel_secondary_light</item>
         <item name="colorControlNormal">@color/pastel_secondary_light</item>
+        <!-- Dark toolbar icons, as in White: the base theme is made for a dark bar. -->
+        <item name="actionBarTheme">@style/ThemeOverlay.MaterialComponents.ActionBar</item>
         <item name="colorAccent">#7C6BF2</item>
         <item name="qtWellColor">#127C6BF2</item>
         <item name="qtSheetColor">#F8FFFAFC</item>

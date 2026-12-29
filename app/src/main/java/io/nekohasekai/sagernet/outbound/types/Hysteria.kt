@@ -350,6 +350,10 @@ class Hysteria : Outbound("hysteria") {
                 auth = q.value("auth")
                 auth_type = "STRING"
             }
+            if (q.has("auth_base64")) {
+                auth = q.valueFully("auth_base64")
+                auth_type = "BASE64"
+            }
             if (q.has("recv_window_conn")) recv_window_conn = QtStrings.toInt(q.value("recv_window_conn"))
             if (q.has("recv_window")) recv_window = QtStrings.toInt(q.value("recv_window"))
             if (q.has("disable_mtu_discovery")) disable_mtu_discovery = q.value("disable_mtu_discovery") == "true"
@@ -581,7 +585,11 @@ class Hysteria : Outbound("hysteria") {
         var linkPassword: String? = null
         if (v1) {
             if (obfs.isNotEmpty()) url.addQueryItemPercentEncoded("obfsParam", LinkCodec.percentEncodeAll(obfs))
-            if (auth_type == "STRING" && auth.isNotEmpty()) url.addQueryItem("auth", auth)
+            if (auth.isNotEmpty()) {
+                // The URI's auth is the string form; the base64 one has a key of its own.
+                if (auth_type == "STRING") url.addQueryItem("auth", auth)
+                if (auth_type == "BASE64") url.addQueryItem("auth_base64", auth)
+            }
             if (recv_window_conn > 0) url.addQueryItem("recv_window_conn", recv_window_conn.toString())
             if (recv_window > 0) url.addQueryItem("recv_window", recv_window.toString())
             if (disable_mtu_discovery) url.addQueryItem("disable_mtu_discovery", "true")
@@ -648,12 +656,11 @@ class Hysteria : Outbound("hysteria") {
             if (disable_mtu_discovery) obj["disable_mtu_discovery"] = disable_mtu_discovery
         } else {
             if (obfs.isNotEmpty()) {
-                obj["obfs"] = jsonObjectOf(
-                    "type" to obfs_type,
-                    "password" to obfs,
-                    "min_packet_size" to min_packet_size,
-                    "max_packet_size" to max_packet_size,
-                )
+                obj["obfs"] = jsonObjectOf("type" to obfs_type, "password" to obfs).also {
+                    // Only gecko has these; zero means its own default.
+                    if (min_packet_size > 0) it["min_packet_size"] = min_packet_size
+                    if (max_packet_size > 0) it["max_packet_size"] = max_packet_size
+                }
             }
             if (password.isNotEmpty()) obj["password"] = password
             if (hop_interval_max.isNotEmpty()) obj["hop_interval_max"] = hopDuration(hop_interval_max)

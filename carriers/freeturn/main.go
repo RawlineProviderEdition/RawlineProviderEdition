@@ -46,6 +46,8 @@ type profile struct {
 	VKToken string `json:"vk_token"`
 	// VK Teams instead of the account: TURN from guest VK Teams calls (teams.go).
 	Teams bool `json:"teams"`
+	// Another service's account, as the qwdtt helper reads it (turn_account): its TURN comes the same way.
+	TurnAccount json.RawMessage `json:"turn_account"`
 }
 
 func readConfig(path string) (profile, error) {
@@ -206,14 +208,14 @@ func main() {
 
 	var vn *virtualNet
 	deps := session.Deps{Logger: logger, Options: session.Options{Traffic: true}}
-	if cfg.Provider.Name == "vk" && p.Teams {
+	if cfg.Provider.Name == "vk" && (p.Teams || len(p.TurnAccount) > 0) {
 		dir := p.StateDir
 		if dir == "" {
 			dir = os.TempDir()
 		}
-		stopTeams, err := useTeamsTURN(dir)
+		stopTeams, err := useHelperTURN(dir, p.TurnAccount)
 		if err != nil {
-			fatal("Cannot start VK Teams: %v", err)
+			fatal("Cannot start the TURN helper: %v", err)
 		}
 		defer stopTeams()
 	} else if cfg.Provider.Name == "vk" {

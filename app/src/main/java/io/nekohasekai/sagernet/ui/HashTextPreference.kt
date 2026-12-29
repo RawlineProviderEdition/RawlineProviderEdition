@@ -1,5 +1,7 @@
 package app.rawline.mobile.ui
 
+import app.rawline.mobile.utils.ru
+
 import android.content.Context
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceViewHolder
@@ -17,10 +19,10 @@ class HashTextPreference(context: Context) : EditTextPreference(context) {
     fun setCheckStatus(status: String?) {
         val base=originalTitle ?: title.toString().also { originalTitle=it }
         val label=when(status) {
-            null, "В очереди", "Проверяется…", "Остановлено" -> null
-            "TURN доступен", "Звонок доступен" -> "доступен"
-            "Не удалось проверить", "Нет ответа проверки" -> "не проверен"
-            else -> "недоступен"
+            null, ru("В очереди"), ru("Проверяется…"), "Остановлено" -> null
+            ru("TURN доступен"), "Звонок доступен" -> ru("доступен")
+            ru("Не удалось проверить"), "Нет ответа проверки" -> ru("не проверен")
+            else -> ru("недоступен")
         }
         title=if(label==null) base else SpannableString("$base $label").apply {
             setSpan(ForegroundColorSpan(MobilePalette.accent(context)),base.length+1,length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -30,6 +32,7 @@ class HashTextPreference(context: Context) : EditTextPreference(context) {
         super.onBindViewHolder(holder)
         (holder.findViewById(R.id.hash_copy) as? ImageButton)?.apply {
             imageTintList=ColorStateList.valueOf(MobilePalette.accent(context))
+            contentDescription=ru("Скопировать хеш VK")
             isEnabled = !text.isNullOrBlank()
             alpha=if(isEnabled) 1f else .35f
             setOnClickListener { text?.takeIf(String::isNotBlank)?.let { SagerNet.trySetPrimaryClip(it) } }

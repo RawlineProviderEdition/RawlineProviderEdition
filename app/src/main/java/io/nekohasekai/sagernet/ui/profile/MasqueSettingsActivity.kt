@@ -1,9 +1,16 @@
 package app.rawline.mobile.ui.profile
 
+import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.TwoStatePreference
 import app.rawline.mobile.R
+import app.rawline.mobile.outbound.link.Hosts
 import app.rawline.mobile.outbound.types.Masque
 import app.rawline.mobile.ui.ValidationForm
+import app.rawline.mobile.ui.scan.ScannerUi
+import app.rawline.mobile.ui.scan.WarpFinderActivity
 import app.rawline.mobile.ui.warp.WarpClient
 import app.rawline.mobile.ui.warp.WarpGenerate
 import app.rawline.mobile.ui.warp.setFieldText
@@ -25,8 +32,10 @@ class MasqueSettingsActivity : BindingSettingsActivity<Masque>() {
         pbm.int("mtu")
         pbm.int("http_version")
         pbm.bool("disable_version_fallback")
+        pbm.bool("detour_handshake_only")
         TlsBlock.bind(pbm)
         QuicBlock.bind(pbm)
+        DialBlock.bindQuicOpener(pbm)
     }
 
     // edit_masque.cpp: comma-separated addresses are accepted too, and bare ones are saved with /32 or /128
@@ -60,6 +69,40 @@ class MasqueSettingsActivity : BindingSettingsActivity<Masque>() {
                 setFieldText("serverPort", port)
             }
         }
+
+        findPreference<Preference>("warpFind")?.setOnPreferenceClickListener {
+            ScannerUi.findWarpEndpoint(this@MasqueSettingsActivity, warpFinder) { validationOutbound() }
+            true
+        }
+    }
+
+    private val warpFinder = registerForActivityResult(WarpFinderActivity.Contract()) { choice ->
+        val screen = supportFragmentManager.findFragmentById(R.id.settings) as? PreferenceFragmentCompat
+        if (choice != null && screen != null) applyWarpEndpoint(screen, choice)
+    }
+
+    // edit_masque.cpp applyWarpEndpoint
+    private fun applyWarpEndpoint(screen: PreferenceFragmentCompat, choice: WarpFinderActivity.Choice) {
+        fun text(key: String) = screen.findPreference<EditTextPreference>(key)?.text.orEmpty().trim()
+        val previous = text("server").removeSurrounding("[", "]")
+        // The search kept the old host name as SNI; an empty SNI would become the new address.
+        if (previous.isNotEmpty() && !Hosts.isIpAddress(previous) && text("tls.server_name").isEmpty()) {
+            screen.setFieldText("tls.server_name", previous)
+        }
+        screen.setFieldText("server", choice.entry.cidr)
+        screen.setFieldText("serverPort", (if (choice.entry.port > 0) choice.entry.port else DEFAULT_PORT).toString())
+        val version = screen.findPreference<ListPreference>("http_version")
+        val noFallback = screen.findPreference<TwoStatePreference>("disable_version_fallback")
+        // HTTP/3 only becomes HTTP/3 with the HTTP/2 fallback the search needed.
+        if (choice.http2 && version != null && noFallback != null && version.value != "2" && noFallback.isChecked) {
+            version.value = "0"
+            noFallback.isChecked = false
+        }
+        if (choice.ownAddress) useOwnEndpoint()
+    }
+
+    private companion object {
+        const val DEFAULT_PORT = 443
     }
 
 }

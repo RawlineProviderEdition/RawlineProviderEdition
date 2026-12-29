@@ -9,6 +9,19 @@ import java.util.Locale
 object QtStrings {
     private val INTEGER = Regex("[+-]?[0-9]+")
 
+    // QChar::isSpace.
+    private fun isSpace(c: Char): Boolean {
+        if (c == ' ' || c in '\t'..'\r' || c == '\u0085') return true
+        return when (Character.getType(c).toByte()) {
+            Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true
+            else -> false
+        }
+    }
+
+    /** QString::trimmed(): Kotlin's trim() also strips U+001C..U+001F and keeps U+0085, unlike Qt. */
+    @JvmStatic
+    fun trimmed(s: String): String = s.dropWhile(::isSpace).dropLastWhile(::isSpace)
+
     /** QString::toInt(): surrounding whitespace tolerated, optional sign, ASCII digits only; 0 on any failure or overflow. */
     @JvmStatic
     fun toInt(s: String): Int {

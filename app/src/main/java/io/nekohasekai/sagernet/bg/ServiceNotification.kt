@@ -181,6 +181,7 @@ class ServiceNotification(
 
     /** A restart in place: the new profile's title and buttons, and no speed or exit of the old one. */
     suspend fun refresh(newTitle: String) {
+        blocking = false
         updateActions()
         ExitIp.clear()
         location = null
@@ -192,6 +193,25 @@ class ServiceNotification(
             it.setContentText(null)
             it.setSubText(null)
             it.setStyle(null)
+        }
+        update()
+    }
+
+    /** Stopped behind the kill switch: its title and the one button that turns it off. */
+    suspend fun postBlocking() {
+        blocking = true
+        updateActions()
+        ExitIp.clear()
+        location = null
+        latency = null
+        speedText = null
+        useBuilder {
+            shownTitle = (service as Context).getString(R.string.kill_switch_blocking)
+            it.setContentTitle(shownTitle)
+            it.setContentText(null)
+            it.setSubText(null)
+            it.setStyle(null)
+            it.setProgress(0, 0, false)
         }
         update()
     }
@@ -237,6 +257,9 @@ class ServiceNotification(
         }
         update()
     }
+
+    @Volatile
+    private var blocking = false
 
     private var shownTitle = title
 
@@ -285,6 +308,14 @@ class ServiceNotification(
         val actions = notificationActions()
         useBuilder {
             it.clearActions()
+            if (blocking) {
+                it.addAction(
+                    broadcastAction(
+                        R.drawable.ic_notification_stop, service.getText(R.string.kill_switch_disable), Action.KILL_SWITCH_OFF, 7,
+                    )
+                )
+                return@useBuilder
+            }
             for (action in actions) when (action) {
                 ACTION_STOP -> it.addAction(
                     broadcastAction(R.drawable.ic_notification_stop, service.getText(R.string.stop), Action.CLOSE, 1)

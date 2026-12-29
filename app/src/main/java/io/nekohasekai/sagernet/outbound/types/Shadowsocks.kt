@@ -189,8 +189,8 @@ class Shadowsocks : Outbound("shadowsocks") {
         plugin_opts = if (pluginSpec.contains(';')) QtStrings.substrAfter(pluginSpec, ";").trim() else ""
         if (q.has("plugin-opts")) plugin_opts = q.valueFully("plugin-opts").trim()
         if (q.has("uot")) uot = q.value("uot") == "true" || QtStrings.toInt(q.value("uot")) > 0
-        // the desktop hands the original text to the multiplex parser (not a valid URL in the v2rayN form)
-        multiplex.parseFromLink(link)
+        // not the link itself: in the v2rayN form everything after the scheme is base64
+        multiplex.parseFromLink(url)
 
         return server.isNotEmpty()
     }

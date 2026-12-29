@@ -14,8 +14,9 @@ import app.rawline.mobile.outbound.json.JsonInput
 object RouteSource {
     enum class Kind { GROUP, PROVIDER, PROVIDER_OFF, CLIENT }
 
-    data class Info(val kind: Kind, val name: String, val apps: ProviderApps?) {
-        /** The client's routing profiles cannot be chosen for this group while the provider's routing is on. */
+    /** [provider]: the routing the subscription brought, on or not, while no routing profile of its own decides; null without one. */
+    data class Info(val kind: Kind, val name: String, val apps: ProviderApps?, val provider: String? = null) {
+        /** The provider's routing decides; picking a client profile turns it off (RouteQuickSwitch.leaveProvider). */
         val providerLocked: Boolean get() = kind == Kind.PROVIDER || kind == Kind.PROVIDER_OFF
     }
 
@@ -30,9 +31,10 @@ object RouteSource {
     }
 
     internal fun kind(provider: String, enabled: Boolean, routing: String, globalName: String, apps: ProviderApps?): Info {
-        if (provider.isBlank() || !enabled) return Info(Kind.CLIENT, globalName, apps)
-        if (routing == "off") return Info(Kind.PROVIDER_OFF, provider, apps)
-        val name = JsonInput.parseObjectOrNull(routing)?.string("Name").orEmpty()
-        return Info(Kind.PROVIDER, name.ifBlank { provider }, apps)
+        if (provider.isBlank()) return Info(Kind.CLIENT, globalName, apps)
+        val name = JsonInput.parseObjectOrNull(routing)?.string("Name").orEmpty().ifBlank { provider }
+        if (!enabled) return Info(Kind.CLIENT, globalName, apps, name.takeIf { routing.isNotBlank() && routing != "off" })
+        if (routing == "off") return Info(Kind.PROVIDER_OFF, provider, apps, provider)
+        return Info(Kind.PROVIDER, name, apps, name)
     }
 }

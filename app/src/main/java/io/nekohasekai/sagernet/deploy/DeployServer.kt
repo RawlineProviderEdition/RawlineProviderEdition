@@ -42,7 +42,7 @@ class DeployServer(val json: JSONObject) {
     fun panelUrl(): String = "https://"+Hosts.displayAddress(get("host").ifBlank { "IP" },
         port("webPort"))+get("secretPath").takeIf { it.isNotBlank() }?.let { "/$it" }.orEmpty()
     fun editSignature(): String = json.keys().asSequence()
-        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","adminPin","mdttKey","autoPorts") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
+        .filterNot { json.optString(it).isEmpty() || it in setOf("config","installed","hostKey","exitHostKeys","adminPin","mdttKey","autoPorts") || (it in setOf("manualPorts","docker") && json.optString(it)!="true") }.sorted()
         .joinToString(";") { key -> val value=json.optString(key);"${key.length}:$key${value.length}:$value" }
     fun validateAddress() {
         require(get("host").matches(Regex("[A-Za-z0-9.:_-]+"))) { "Укажите IP или домен без схемы и порта" }
@@ -187,7 +187,10 @@ object DeployStore {
         return parse(text)
     }
     @Synchronized fun save(server: DeployServer) {
-        val items = all().filter { it.id != server.id } + server
+        val stored = all()
+        // Confirmed on the server's exit IP screen; an editor opened before that does not know them.
+        if(server["exitHostKeys"].isEmpty()) stored.firstOrNull { it.id == server.id }?.get("exitHostKeys")?.takeIf { it.isNotEmpty() }?.let { server["exitHostKeys"] = it }
+        val items = stored.filter { it.id != server.id } + server
         write(items)
     }
     @Synchronized fun remove(id: String) { write(all().filter { it.id != id }) }

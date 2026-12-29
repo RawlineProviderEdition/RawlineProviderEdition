@@ -96,6 +96,7 @@ class ObfuscatedTransportLinksTest {
         assertFalse(config.contains("e2e_encryption"))
         val again = read(key.exportToLink()) as OpenFluxKey
         assertEquals(key.exportToJson(), again.exportToJson())
+        assertEquals(key.exportToJson(), (read(link + "#My name") as OpenFluxKey).exportToJson())
         assertTrue(read("openflux://import?data=" + b64("""{"transport":"boards","doc_url":"http://boards.yandex.ru/x"}""")) == null)
     }
 

@@ -49,9 +49,10 @@ object RwlBackup {
         val routes: Boolean = false,
         val settings: Boolean = false,
         val otp: Boolean = false,
+        val ipLists: Boolean = false,
         val icons: Boolean = false,
     ) {
-        fun anyDb(): Boolean = profiles || routes || settings || otp
+        fun anyDb(): Boolean = profiles || routes || settings || otp || ipLists
         fun any(): Boolean = anyDb() || icons
     }
 
@@ -137,6 +138,7 @@ object RwlBackup {
                 routes = po.bool("routes") && hasDatabase,
                 settings = po.bool("settings") && hasDatabase,
                 otp = po.bool("otp") && hasDatabase,
+                ipLists = po.bool("ipLists") && hasDatabase,
                 icons = po.bool("icons") && hasIcons,
             )
         }
@@ -188,6 +190,7 @@ object RwlBackup {
             }
             this["parts"] = JsonObject().apply {
                 this["icons"] = false
+                this["ipLists"] = parts.ipLists
                 this["otp"] = parts.otp
                 this["profiles"] = parts.profiles
                 this["routes"] = parts.routes

@@ -59,7 +59,7 @@ class ProviderRouteActivity : ServerScreenActivity() {
             existing?.let { ProviderRouting.stored(it) }?.let { (source, stored) -> provider = source; document = stored.copy() }
             globalProxy = ProviderRouting.truth(document, "GlobalProxy", true)
             build(body)
-        }
+        }.holdFirstFrame(window.decorView)
     }
 
     private fun build(body: LinearLayout) {
@@ -74,7 +74,19 @@ class ProviderRouteActivity : ServerScreenActivity() {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
             }
         }
-        name = field(getString(R.string.provider_route_name), document.string("Name"))
+        name = field(getString(R.string.provider_route_name), document.string("Name")).apply {
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { v, actionId, event ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT ||
+                    event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
+                    v.clearFocus()
+                    (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                        ?.hideSoftInputFromWindow(v.windowToken, 0)
+                    true
+                } else false
+            }
+        }
         body.addView(card(
             name,
             ui.text(getString(R.string.provider_route_format), 14f, MobilePalette.muted),

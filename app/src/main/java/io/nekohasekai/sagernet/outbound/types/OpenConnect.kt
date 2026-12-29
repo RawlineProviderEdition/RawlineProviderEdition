@@ -874,7 +874,7 @@ class OpenConnect : Outbound("openconnect") {
     /** openconnect::GetSecurity: the core still checks a pinned fingerprint when insecure is set. */
     override fun security(): SecurityInfo {
         if (tls.insecure && tls.peer_fingerprint.isEmpty()) return SecurityInfo("Insecure TLS", "", SecurityLevel.Weak)
-        return SecurityInfo("TLS", "", SecurityLevel.Secure)
+        return SecurityInfo("TLS", "", if (allow_insecure_crypto) SecurityLevel.Weak else SecurityLevel.Secure)
     }
 
     /** openconnect::IsEndpoint. */
@@ -915,6 +915,13 @@ class OpenConnect : Outbound("openconnect") {
     /** openconnect::StripForeignState: the authenticator binding belongs to another installation, and each wrapper is an executable the core starts during authentication. */
     override fun stripForeignState(issues: MutableList<Issue>) {
         super.stripForeignState(issues)
+        token.secret_path = withoutForeignPath(token.secret_path, "token.secret_path", issues)
+        tls.certificate_authority_path = withoutForeignPath(tls.certificate_authority_path, "tls.certificate_authority_path", issues)
+        tls.client_certificate_path = withoutForeignPath(tls.client_certificate_path, "tls.client_certificate_path", issues)
+        tls.client_key_path = withoutForeignPath(tls.client_key_path, "tls.client_key_path", issues)
+        tls.mca_certificate_path = withoutForeignPath(tls.mca_certificate_path, "tls.mca_certificate_path", issues)
+        tls.mca_key_path = withoutForeignPath(tls.mca_key_path, "tls.mca_key_path", issues)
+        for (cert in tncc.certificates) cert.certificate_path = withoutForeignPath(cert.certificate_path, "tncc.certificates.certificate_path", issues)
         if (otp_profile_id >= 0) {
             otp_profile_id = -1
             issues.add(Issue(Severity.Warning, "otp_profile_id", vtr(R.string.validation_oc_otp_removed)))

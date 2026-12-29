@@ -49,6 +49,10 @@ def prepare(kind: str, folder: Path):
 		_ = writeSocksReply(control, socksReplyNotAllowed, nil)
 		return fmt.Errorf("authenticated UDP association requires the client's reserved source port")
 	}""")
+        # Its proxies were made for one browser and close every connection past the 64th; here the whole phone comes through.
+        source = replace_once(source, "clientSlots := make(chan struct{}, 64)\n", "clientSlots := make(chan struct{}, 1024)\n")
+        proxy = folder / "proxy_server.go"
+        proxy.write_text(replace_once(proxy.read_text(encoding="utf-8"), "const proxyMaxClients = 64\n", "const proxyMaxClients = 1024\n"), encoding="utf-8", newline="\n")
     else:
         raise ValueError("Expected qwdtt or wdttplus")
     path.write_text(source, encoding="utf-8", newline="\n")
@@ -59,7 +63,7 @@ def prepare(kind: str, folder: Path):
             ("raw_netstack.go", "\t\treturn nil, nil, err\n\t}\n\treturn &rawPacketDevice{tun: dev}, network, nil\n", None),
         ],
         "wdttplus": [
-            ("socks_wg.go", '\t\treturn nil, nil, fmt.Errorf("создание userspace TUN: %w", err)\n\t}\n', "\ttuneNetstack(tunnelNetwork)\n"),
+            ("socks_wg.go", '\t\treturn nil, nil, fmt.Errorf("создание userspace TUN: %w", err)\n\t}\n', "\ttuneNetstack(tunnelNetwork)\n\ttunDevice = newReorderTUN(tunDevice)\n"),
         ],
     }
     for name, anchor, call in tuning[kind]:
