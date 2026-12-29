@@ -14,7 +14,8 @@ if [ ! -s app/libs/RawlineCore.aar ] || [ ! -s app/src/main/assets/schema/sing-b
   test -n "$REF"
 
   CORE_DIR="/tmp/Rawline-core"
-  rm -rf "$CORE_DIR"
+  chmod -R u+w "$CORE_DIR" 2>/dev/null || true
+  rm -rf "$CORE_DIR" || true
   git init -q "$CORE_DIR"
   git -C "$CORE_DIR" remote add origin https://github.com/ttrroyy/Rawline
   git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"

@@ -249,16 +249,16 @@ jobs:
           name: Ensure RawlineCore AAR and sing-box schema (zero-fetch on cache hit)
           no_output_timeout: 30m
           command: bash scripts/ci_ensure_core.sh
-      - run:
-          name: Ensure all staged native carriers (skip downloads & builds on cache hit)
-          no_output_timeout: 30m
-          command: bash scripts/ci_ensure_carriers.sh
       - save_cache:
           name: Save RawlineCore AAR & schema cache
           key: rawline-core-v2-{{ checksum "/tmp/core-key.txt" }}
           paths:
             - app/libs/RawlineCore.aar
             - app/src/main/assets/schema/sing-box.json
+      - run:
+          name: Ensure all staged native carriers (skip downloads & builds on cache hit)
+          no_output_timeout: 30m
+          command: bash scripts/ci_ensure_carriers.sh
       - save_cache:
           name: Save staged native carriers cache
           key: staged-carriers-v2-{{ checksum "/tmp/carriers-key.txt" }}
