@@ -35,21 +35,9 @@ class TurnSourcePreference(context: Context, private var open: Boolean, private 
         val arrow = holder.findViewById(R.id.turn_source_expand) as ImageView
         motion?.cancel()
         motion = null
-        rows.findViewById<View>(R.id.turn_source_line).setBackgroundColor(MobilePalette.outline)
-        row(rows.findViewById(R.id.turn_source_bind_vk), ru("Привязать аккаунт VK"), R.drawable.ic_mobile_vk, "vk")
-        row(rows.findViewById(R.id.turn_source_bind_max), ru("Привязать аккаунт MAX"), R.drawable.ic_mobile_max, "max")
-        rows.layoutParams = rows.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
-        rows.visibility = if (open) View.VISIBLE else View.GONE
-        arrow.animate().cancel()
-        arrow.rotation = turn()
-        arrow.contentDescription = action()
-        arrow.setOnClickListener {
-            open = !open
-            opened(open)
-            arrow.contentDescription = action()
-            arrow.animate().rotation(turn()).setDuration(MOTION).start()
-            slide(rows)
-        }
+        rows.visibility = View.GONE
+        arrow.visibility = View.GONE
+        arrow.setOnClickListener(null)
     }
 
     private fun turn() = if (open) -90f else 90f

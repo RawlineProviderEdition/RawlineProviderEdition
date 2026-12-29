@@ -85,8 +85,10 @@ class QwdttAccessActivity : ServerScreenActivity() {
             if (mrtt) {
                 toolbar.title = ru("Конфиги MRTT")
                 accountsItem.isVisible = true
-                content.addView(ui.button(ru("Управление трафиком · SOCKS5")) { localProxy() }, 0)
-                content.addView(ui.button(ru("Подписки MRTT")) { subscriptions() }, 0)
+                content.addView(ui.button(ru("Управление трафиком · SOCKS5")) { localProxy() }, 0,
+                    LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
+                content.addView(ui.button(ru("Подписки MRTT")) { subscriptions() }, 0,
+                    LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
             }
             items = ServerSeen.get("access", loaded.id) ?: emptyList()
             if (items.isEmpty()) status.text = ru("Загрузка…")
@@ -139,8 +141,16 @@ class QwdttAccessActivity : ServerScreenActivity() {
                 })
                 if (access.label.isNotBlank()) addView(ui.text(access.password, 13f, MobilePalette.muted, mono = true))
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(ui.iconButton(R.drawable.ic_mobile_copy_outline, ru("Скопировать пароль")) {
-                app.rawline.mobile.SagerNet.trySetPrimaryClip(access.password)
+            addView(ui.iconButton(R.drawable.ic_mobile_copy_outline, if (mrtt) ru("Скопировать ссылку MRTT") else ru("Скопировать ссылку qWDTT")) {
+                if (mrtt) {
+                    request(access.password, { mrttAdmin.link(access.password, access.title, access.diagKey) }) { link ->
+                        app.rawline.mobile.SagerNet.trySetPrimaryClip(link)
+                        Toast.makeText(this@QwdttAccessActivity, ru("Скопировано"), Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    app.rawline.mobile.SagerNet.trySetPrimaryClip(admin.links(access).first)
+                    Toast.makeText(this@QwdttAccessActivity, ru("Скопировано"), Toast.LENGTH_SHORT).show()
+                }
             }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
         })
         addView(LinearLayout(context).apply {
@@ -563,7 +573,8 @@ class QwdttAccessActivity : ServerScreenActivity() {
         })
         if (mrtt) {
             val link = requireNotNull(resolvedLink)
-            body.addView(ui.button(ru("Серверная маршрутизация и исходящие")) { sheet.dismiss(); routes(access) })
+            body.addView(ui.button(ru("Серверная маршрутизация и исходящие")) { sheet.dismiss(); routes(access) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8); bottomMargin = ui.dp(8) })
             body.addView(ui.linkRow(ru("Ссылка MRTT"), link))
             body.addView(ui.qrRow(link))
             body.addView(ui.button(ru("В мои профили")) { addToProfiles(link, access.title + " · " + server["name"].ifBlank { server["host"] }) },

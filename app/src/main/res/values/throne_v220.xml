@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sudoku_server_public_key">Server public key</string>
+    <string name="sudoku_udp_mode">UDP mode</string>
+    <string name="sudoku_http_mask">HTTP mask</string>
+    <string name="sudoku_http_mask_host">HTTP mask host</string>
+    <string name="sudoku_connections">Connections</string>
+    <string name="sudoku_padding_rate">Padding rate</string>
+    <string name="sudoku_padding_rate_hint">From 0 to 1; at most 0.2 is recommended.</string>
+    <string name="sudoku_table_type">Table type</string>
+    <string name="vpn_tunnel_dns">Tunnel DNS</string>
+    <string name="ikev2_auth_psk">Pre-shared key</string>
+    <string name="ikev2_post_quantum">Post-quantum</string>
+    <string name="tailscale_control_url">Control URL</string>
+    <string name="tailscale_auth_key">Auth key</string>
+    <string name="vpn_browser_sign_in">Sign in through the browser</string>
+    <string name="vpn_hostname">Hostname</string>
+    <string name="tailscale_ephemeral">Ephemeral</string>
+    <string name="vpn_exit_node">Exit node</string>
+    <string name="tailscale_use_exit_node">Use exit node</string>
+    <string name="tailscale_exit_node_lan">Allow LAN access</string>
+    <string name="tailscale_advertise_exit_node">Advertise exit node</string>
+    <string name="tailscale_routes">Routes</string>
+    <string name="tailscale_accept_routes">Accept routes</string>
+    <string name="tailscale_advertise_routes">Advertise routes</string>
+    <string name="tailscale_advertise_routes_hint">Subnets to advertise, one per line.</string>
+    <string name="tailscale_global_dns">Global DNS</string>
+    <string name="tailscale_global_dns_sum">Use Tailscale DNS as the remote DNS.</string>
+    <string name="tailscale_relay_servers">Relay servers</string>
+    <string name="tailscale_derp_region">DERP region</string>
+    <string name="tailscale_derp_region_hint">ID of the relay region to use. Empty: the nearest one.</string>
+    <string name="tailscale_derp_servers">DERP servers</string>
+    <string name="tailscale_derp_servers_hint">Your own relay servers as host or host:port, one per line.</string>
+    <string name="tailscale_ignore_control_derp">Ignore the control server\'s DERP servers</string>
+    <string name="netbird_management_url">Management URL</string>
+    <string name="netbird_setup_key">Setup key</string>
+    <string name="netbird_exit_node_hint">Network ID, or a peer\'s name or address. Empty: the one the server applies.</string>
+    <string name="netbird_pre_shared_key_hint">Must be the same on every peer.</string>
+    <string name="netbird_extra_dns_labels">Extra DNS labels</string>
+    <string name="netbird_extra_dns_labels_hint">More DNS names for this device, one per line.</string>
+    <string name="validation_tailscale_default_route">Do not advertise the default route; turn on Advertise exit node instead.</string>
+    <string name="validation_tailscale_exit_node">A node that advertises itself as an exit node cannot use another one; clear the exit node or turn off Advertise exit node.</string>
+    <string name="validation_tailscale_derp_region">A DERP region is one of the control server\'s; clear it to use your own servers.</string>
+    <string name="validation_tailscale_derp_options">These DERP server options are not supported and were ignored: %1$s.</string>
+    <string name="validation_http3_utls">uTLS is not used with HTTP/3.</string>
+    <string name="validation_sudoku_padding_rate">Must be a number from 0 to 1, for example 0.1.</string>
+    <string name="validation_sudoku_force_tls">With the HTTP mask, everything over QUIC means HTTP/3, which needs TLS.</string>
+    <string name="validation_sudoku_v1">Only Sudoku v2 is supported; this profile is for v1.</string>
+    <string name="validation_sudoku_mask_path">The path of the HTTP mask address is not supported, so it was ignored.</string>
+    <string name="validation_sudoku_tls_ignored">TLS is used only with the HTTP mask, so it is ignored.</string>
+    <string-array name="sudoku_udp_mode_entry">
+        <item>UDP over QUIC</item>
+        <item>Everything over TCP</item>
+        <item>Everything over QUIC</item>
+    </string-array>
+    <string-array name="sudoku_udp_mode_value" translatable="false">
+        <item>on</item>
+        <item>off</item>
+        <item>force</item>
+    </string-array>
+    <string-array name="sudoku_table_types" translatable="false">
+        <item>prefer_ascii</item>
+        <item>prefer_entropy</item>
+    </string-array>
+    <string-array name="ikev2_post_quantum_entry" translatable="false">
+        <item>@string/off</item>
+        <item>@string/ikev2_post_quantum_preferred</item>
+        <item>@string/ikev2_post_quantum_required</item>
+    </string-array>
+    <string-array name="ikev2_post_quantum_value" translatable="false">
+        <item></item>
+        <item>preferred</item>
+        <item>required</item>
+    </string-array>
+    <string-array name="vpn_tunnel_dns_entry" translatable="false">
+        <item>@string/vpn_tunnel_dns_none</item>
+        <item>@string/vpn_tunnel_dns_prefer</item>
+        <item>@string/vpn_tunnel_dns_strict</item>
+    </string-array>
+    <string-array name="vpn_tunnel_dns_value" translatable="false">
+        <item>none</item>
+        <item>prefer</item>
+        <item>strict</item>
+    </string-array>
+</resources>

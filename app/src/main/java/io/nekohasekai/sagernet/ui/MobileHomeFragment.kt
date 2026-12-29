@@ -822,13 +822,13 @@ class MobileHomeFragment : ToolbarFragment() {
                 val window=MobileProfilePaging.window(focusedIds,pageSnapshot[focusedGroup],selected)
                 // Only the page is read whole, however many servers the subscription has.
                 val pageIds=focusedIds.subList(window.start,window.end)
-                val pageRows=SagerDatabase.proxyDao.getEntities(pageIds).associateBy { it.id }
+                val pageRows=SagerDatabase.proxyDao.getEntitiesSafe(pageIds).associateBy { it.id }
                 val shown=pageIds.mapNotNull { pageRows[it] }
                 val keys=groups.map { (group,ids) ->
                     val focused=group.id==focusedGroup
                     GroupContent(group.copy(subOptions=group.subOptions.copy()),ids,if(focused) shown.map { ProfileContent(it.id,it.type,it.name,it.outboundJson) } else emptyList(),false,if(focused) window.page else 0,colors,
                         // Only the cards on the screen carry the line: grouped, that is the focused subscription alone.
-                        if(focused) routeLabel(group,pageRows[selected] ?: (if(selected in ids) selected else ids.firstOrNull())?.let { SagerDatabase.proxyDao.getById(it) }) else "",
+                        if(focused) routeLabel(group,pageRows[selected] ?: (if(selected in ids) selected else ids.firstOrNull())?.let { SagerDatabase.proxyDao.getByIdSafe(it) }) else "",
                         if(focused) shown.filter { app.rawline.mobile.ui.warp.WarpMark.shown(it,group) }.mapTo(HashSet()) { it.id } else emptySet(),
                         focused && app.rawline.mobile.ui.warp.WarpProfiles.connectionUsesWarp(group))
                 }

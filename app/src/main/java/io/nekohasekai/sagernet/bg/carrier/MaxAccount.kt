@@ -28,17 +28,22 @@ object MaxAccount {
         val renewKey: String = "")
     private const val ALIAS = "Rawline.max.account"
     private fun storage(slot: String) = AtomicFile(File(app.noBackupFilesDir,if(slot=="max") "max-account" else "max-account-$slot"))
-    private fun key(): SecretKey {
+    private fun key(createIfMissing: Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS,null) as? SecretKey)?.let { return it }
+        if (!createIfMissing) throw IllegalStateException("MAX account keystore key missing")
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
     /** The interface and :bg share these files: one of them at a time changes a binding. */
-    private fun <T> locked(action: () -> T): T = java.io.RandomAccessFile(File(app.noBackupFilesDir,"max-account.lock"),"rw").use { file ->
-        file.channel.lock().use { action() }
+    private var lockDepth = 0
+    private fun <T> locked(action: () -> T): T = synchronized(this) {
+        if (lockDepth > 0) return@synchronized action()
+        java.io.RandomAccessFile(File(app.noBackupFilesDir,"max-account.lock"),"rw").use { file ->
+            file.channel.lock().use { lockDepth++; try { action() } finally { lockDepth-- } }
+        }
     }
     private const val RENEWAL_AAD = "rawline-max-session"
     private fun renewalPrefix(slot: String) = "$slot.renewed-"
@@ -74,13 +79,15 @@ object MaxAccount {
     }
     /** A binding is here, even one that can no longer be read. */
     fun stored(slot: String) = storage(slot).baseFile.exists()
-    @Synchronized fun current(slot: String = "max"): Binding? = runCatching {
-        val bytes = storage(slot).readFully()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
-        val json = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
-        Binding(json.getString("token"),json.getString("group"),json.optString("device"),json.optString("userAgent").ifEmpty { "{}" },json.optString("renewKey"))
-    }.getOrNull()
+    @Synchronized fun current(slot: String = "max"): Binding? = locked {
+        runCatching {
+            val bytes = storage(slot).readFully()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,key(createIfMissing = false),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+            val json = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
+            Binding(json.getString("token"),json.getString("group"),json.optString("device"),json.optString("userAgent").ifEmpty { "{}" },json.optString("renewKey"))
+        }.getOrNull()
+    }
     /** Stores the session web.max.ru itself renewed in the sign-in window, when [old] is still the stored one. */
     @Synchronized fun renew(slot: String,old: String,next: String) = locked {
         val stored = current(slot)
@@ -90,7 +97,7 @@ object MaxAccount {
     @Synchronized fun save(binding: Binding, slot: String = "max") = locked { write(binding,slot); dropRenewals(slot) }
     private fun write(binding: Binding, slot: String) {
         require(validToken(binding.token) && validGroup(binding.group) && (binding.device.isEmpty() || validDevice(binding.device)))
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key(createIfMissing = true)) }
         val bytes = cipher.iv + cipher.doFinal(JSONObject().put("token",binding.token).put("group",binding.group)
             .put("device",binding.device).put("userAgent",binding.userAgent).put("renewKey",binding.renewKey).toString().toByteArray(Charsets.UTF_8))
         val file = storage(slot); val output = file.startWrite()

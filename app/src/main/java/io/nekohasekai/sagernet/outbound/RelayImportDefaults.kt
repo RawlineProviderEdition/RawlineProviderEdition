@@ -63,7 +63,7 @@ object RelayImportDefaults {
             Field("captcha_mode", "Обработка капчи", captcha, "auto"),
             Field("fingerprint", "Отпечаток TLS", listOf(Option("firefox", "Firefox"), Option("chrome", "Chrome"), Option("safari", "Safari"),
                 Option("edge", "Edge"), Option("opera", "Opera")), "firefox"),
-            Field("csqtt_version", "Версия", listOf(Option("2.5.0", "CSQTT 2.5.0"), Option("2.5.3", "CSQTTR 2.5.3"),
+            Field("csqtt_version", "Версия", listOf(Option("2.5.0", "CSQTT 2.5.0"), Option("2.5.3", "CSQTTR 2.5.3"), Option("3.0.0", "CSQTTR 3.0"),
                 Option("2.6.0", "CSQTT 2.6 (SanityProtocol)"), Option("2.1.9", "CSQTT 2.1.9")), "2.5.0", hint = "Если ссылка не называет версию"),
             Field("workers", "Потоки", numbers(5, 10, 20, 30, 40, 50, 100), 10),
             Field("dpi_split", "Дробление TCP/TLS", listOf(Option("off", "Выключено"), Option("light", "Лёгкое"), Option("medium", "Среднее"),

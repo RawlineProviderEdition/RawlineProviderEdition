@@ -675,6 +675,16 @@ class RouteProfileActivity : ThemedActivity(R.layout.layout_route_profile) {
                 model.urlError = ""
                 bindErrors()
             }
+            binding.name.setOnEditorActionListener { v, actionId, event ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT ||
+                    event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
+                    v.clearFocus()
+                    (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                        ?.hideSoftInputFromWindow(v.windowToken, 0)
+                    true
+                } else false
+            }
             binding.name.setOnFocusChangeListener { _, focused ->
                 val p = model.profile
                 if (!focused && p != null) {

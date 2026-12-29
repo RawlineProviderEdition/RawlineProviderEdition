@@ -35,6 +35,9 @@ fun settingsActivityFor(type: String): Class<out ProfileSettingsActivity<*>> =
         "masque-client" -> MasqueClientSettingsActivity::class.java
         "openvpn" -> OpenVpnSettingsActivity::class.java
         "openconnect" -> OpenConnectSettingsActivity::class.java
+        "tailscale" -> TailscaleSettingsActivity::class.java
+        "netbird" -> NetBirdSettingsActivity::class.java
+        "sudoku" -> SudokuSettingsActivity::class.java
         "chain" -> ChainSettingsActivity::class.java
         "autoselector" -> AutoSelectorSettingsActivity::class.java
         else -> CustomSettingsActivity::class.java

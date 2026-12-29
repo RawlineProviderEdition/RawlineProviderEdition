@@ -50,15 +50,15 @@ object OutboundFactory {
     val ALL_TYPES: List<String> = listOf(
         "qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "openflux", "openfluxkey", "olcrtc", "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar", "s3bypass", "aivpn", "sstp", "l2tp", "ikev2", "socks", "http", "shadowsocks", "chain", "autoselector", "vmess", "trojan", "vless", "xrayvless", "hysteria",
         "shadowsocksr", "tuic", "juicity", "trusttunnel", "anytls", "mieru", "snell", "shadowtls", "wireguard", "masque", "masque-client", "openvpn",
-        "openconnect", "tailscale", "ssh", "custom", "extracore", "naive", "direct",
+        "openconnect", "tailscale", "netbird", "sudoku", "ssh", "custom", "extracore", "naive", "direct",
     )
 
     /** OutboundFactory.cpp:44 and the JSON alias of openvpn.cpp:157-158. */
     private val TYPE_ALIASES = mapOf("wdtt" to "qwdtt", "hysteria2" to "hysteria", "openvpn-client" to "openvpn", "ssr" to "shadowsocksr")
 
-    /** Not ported (tailscale) or desktop-only (extracore); always an [InvalidOutbound]. */
+    /** Desktop-only (extracore); always an [InvalidOutbound]. */
     @JvmField
-    val UNSUPPORTED_TYPES: Set<String> = setOf("tailscale", "extracore")
+    val UNSUPPORTED_TYPES: Set<String> = setOf("extracore")
 
     /** Factory string to the class expected in app.rawline.mobile.outbound.types for the types other packages add. */
     @JvmField
@@ -67,6 +67,7 @@ object OutboundFactory {
         "hysteria" to "Hysteria", "tuic" to "Tuic", "juicity" to "Juicity", "trusttunnel" to "TrustTunnel",
         "anytls" to "AnyTls", "mieru" to "Mieru", "snell" to "Snell", "shadowtls" to "ShadowTls",
         "wireguard" to "WireGuard", "masque" to "Masque", "openvpn" to "OpenVpn", "openconnect" to "OpenConnect",
+        "tailscale" to "Tailscale", "netbird" to "NetBird", "sudoku" to "Sudoku",
         "ssh" to "Ssh", "custom" to "Custom", "naive" to "Naive", "direct" to "Direct", "chain" to "Chain",
         "autoselector" to "AutoSelector", "qwdtt" to "Qwdtt", "csqtt" to "Csqtt", "mrtt" to "Mrtt", "openflux" to "OpenFlux", "olcrtc" to "OlcRtc", "sstp" to "Sstp", "freeturn" to "Freeturn",
     )
@@ -173,6 +174,9 @@ object OutboundFactory {
         Protocol("vless", listOf("vless://"), listOf("vless"), listOf("vless")),
         Protocol("trojan", listOf("trojan://"), listOf("trojan"), listOf("trojan")),
         Protocol("anytls", listOf("anytls://"), listOf("anytls"), listOf("anytls")),
+        Protocol("sudoku", listOf("sudoku://"), listOf("sudoku"), listOf("sudoku")),
+        Protocol("netbird", emptyList(), listOf("netbird"), emptyList()),
+        Protocol("tailscale", emptyList(), listOf("tailscale"), emptyList()),
         Protocol("mieru", listOf("mierus://", "mieru://"), listOf("mieru"), emptyList()),
         Protocol("snell", listOf("snell://"), listOf("snell"), listOf("snell")),
         Protocol("hysteria", listOf("hysteria://", "hysteria2://", "hy2://"), listOf("hysteria", "hysteria2"), listOf("hysteria", "hysteria2")),

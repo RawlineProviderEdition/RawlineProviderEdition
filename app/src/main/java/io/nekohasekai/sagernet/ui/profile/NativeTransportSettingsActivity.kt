@@ -391,7 +391,7 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
             "congestion_control" to listOf("BBR","DCUBIC"),"encryption" to listOf(ru("Нет"),"XOR","ChaCha20","AES-128-GCM","AES-192-GCM","AES-256-GCM"),"configPreset" to listOf("Default","Speed","Survival","TCP Survival","Master/Storm"),"hash_source" to listOf(ru("Вручную"),ru("Созданные в клиенте")),"mode" to listOf("RAW","WG"),"turn_tcp" to listOf("UDP","TCP"),
             "vk_anon_path" to listOf(ru("Звонок VK"),ru("Капча")),"captcha_mode" to listOf(ru("Автоматически, с переходом в браузер"),ru("Окно браузера"),ru("Автоматически")),
             "provider" to listOf("Jitsi",ru("Телемост"),"WBStream","VK Calls","VK Teams","MTS Link","DION","SaluteJazz","MAX","Kontur Talk","Bitrix24"),"obfs" to listOf(ru("Аудио"),ru("Видео")),
-            "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTT 2.6 (SanityProtocol)","CSQTT 2.1.9"),
+            "engine" to listOf("TARVIS (WDTT Plus)","qWDTT"),"csqtt_version" to listOf("CSQTT 2.5.0","CSQTTR 2.5.3","CSQTTR 3.0","CSQTT 2.6 (SanityProtocol)","CSQTT 2.1.9"),
             "tunnel_mode" to listOf(ru("UDP: встроенный WireGuard"),ru("TCP: первое звено цепочки")),"relay_transport" to listOf("TCP/TLS","UDP"),
             "dns_mode" to listOf(ru("Автоматически"),"UDP/53","DNS-over-HTTPS"))
         if(editingOutbound.type=="qwdtt") captions["obfs"]=listOf(ru("Аудио"),ru("Видео"),ru("Аудио + видео"))
@@ -566,7 +566,20 @@ class NativeTransportSettingsActivity : ProfileSettingsActivity<Outbound>() {
                 }
             }
             // Only the CSQTT 2.6 client splits the start of a TCP/TLS stream.
-            editors["dpi_split"]?.isVisible=DataStore.profileCacheStore.getString(cache("csqtt_version"))=="2.6.0" && DataStore.profileCacheStore.getString(cache("turn_transport"))=="tcp_tls"
+            val csqttVer=DataStore.profileCacheStore.getString(cache("csqtt_version")).orEmpty()
+            editors["dpi_split"]?.isVisible=csqttVer=="2.6.0" && DataStore.profileCacheStore.getString(cache("turn_transport"))=="tcp_tls"
+            if(editingOutbound.type=="csqtt") {
+                (editors["obfs"] as? ListPreference)?.apply {
+                    val supportsUnified=csqttVer!="2.1.9"
+                    entryValues=(if(supportsUnified) listOf("unified","audio","video") else listOf("audio","video")).toTypedArray()
+                    entries=(if(supportsUnified) listOf(ru("Аудио + видео"),ru("Аудио"),ru("Видео")) else listOf(ru("Аудио"),ru("Видео"))).toTypedArray()
+                    val cur=DataStore.profileCacheStore.getString(cache("obfs")).orEmpty()
+                    if(!supportsUnified && cur=="unified") {
+                        DataStore.profileCacheStore.putString(cache("obfs"),"audio")
+                        value="audio"
+                    }
+                }
+            }
             val backend=DataStore.profileCacheStore.getString(cache("backend_type")) ?: "socks"
             val backendUses=when(backend) { "ssh" -> listOf("user","password","pk"); "shadowsocks" -> listOf("password","method"); else -> listOf("user","password") }
             for(key in listOf("user","password","pk","method")) editors["backend.$key"]?.isVisible=key in backendUses

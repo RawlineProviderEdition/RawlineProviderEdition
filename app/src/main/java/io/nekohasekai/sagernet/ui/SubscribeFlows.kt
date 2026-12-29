@@ -63,6 +63,29 @@ object SubscribeFlows {
     fun importText(activity: FragmentActivity, text: String, gid: Long = -1L) {
         val content = text.trim()
         if (content.isEmpty()) return
+        if (content.startsWith(app.rawline.mobile.bg.carrier.AccountTransfer.PREFIX)) {
+            val input = android.widget.EditText(activity).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                hint = ru("Пароль шифрования")
+            }
+            MobileAlertDialogBuilder(activity)
+                .setTitle(ru("Импорт привязок"))
+                .setMessage(ru("Введите пароль, заданный при экспорте:"))
+                .setView(input)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(ru("Импортировать")) { _, _ ->
+                    val pass = input.text?.toString().orEmpty()
+                    runOnDefaultDispatcher {
+                        val res = runCatching { app.rawline.mobile.bg.carrier.AccountTransfer.importAccounts(content, pass) }
+                        onMainDispatcher {
+                            if (activity.isFinishing || activity.isDestroyed) return@onMainDispatcher
+                            res.onSuccess { count -> notify(activity, ru("Импортировано аккаунтов: $count")) }
+                                .onFailure { err -> notify(activity, err.message ?: ru("Ошибка импорта")) }
+                        }
+                    }
+                }.show()
+            return
+        }
         // SlipNet's encrypted bundle: its owner's password opens it, then its profiles import as any text.
         SlipNetBundle.links(content).firstOrNull()?.let { bundle ->
             askBundlePassword(activity) { password ->
