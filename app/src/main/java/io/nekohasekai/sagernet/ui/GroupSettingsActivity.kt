@@ -495,7 +495,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
             val url = if (managed) group.url.trim() else DataStore.subscriptionLink.trim()
             if (!managed && DataStore.groupType == TYPE_SUBSCRIPTION && url.isEmpty()) return@withContext SaveResult.URL_REQUIRED
             val store = DataStore.profileCacheStore
-            group.name = DataStore.groupName.trim()
+            if (!managed) group.name = DataStore.groupName.trim()
             group.autoClearUnavailable = store.getBoolean(KEY_AUTO_CLEAR, false)
             if (!managed) {
                 group.url = if (DataStore.groupType == TYPE_SUBSCRIPTION) url else ""
@@ -773,6 +773,13 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 findPreference<Preference>(key)?.isVisible = settings
             val lockedLabel = getString(R.string.managed_by_provider)
             if (managed) {
+                findPreference<Preference>(Key.GROUP_NAME)?.apply {
+                    isEnabled = false
+                    isSelectable = false
+                    summaryProvider = null
+                    val currentName = DataStore.groupName.trim()
+                    summary = if (currentName.isEmpty()) lockedLabel else "$currentName\n$lockedLabel"
+                }
                 // Front proxy dials the provider VLESS host directly (locked); landing proxy exits after VLESS (unlocked).
                 for (key in listOf(KEY_ROUTE, KEY_FRONT, KEY_HIDE_SERVER_SETTINGS)) {
                     findPreference<Preference>(key)?.apply {

@@ -7,6 +7,7 @@ import app.rawline.mobile.SagerNet
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.outbound.config.Cidrs
 import app.rawline.mobile.outbound.config.GeneratorSettings
+import app.rawline.mobile.policy.ManagedRuntimePolicy
 import java.net.InetAddress
 import android.net.VpnService as BaseVpnService
 
@@ -19,7 +20,11 @@ import android.net.VpnService as BaseVpnService
  */
 object KillSwitch {
 
-    val enabled: Boolean get() = DataStore.killSwitch
+    val enabled: Boolean
+        get() = ManagedRuntimePolicy.effectiveKillSwitch(
+            userEnabled = DataStore.killSwitch,
+            managed = SagerNet.isSelectedProfileManaged(),
+        )
 
     /** The service holding the tunnel while it does; a ProxyService start ends that hold. */
     @Volatile

@@ -78,6 +78,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         reloadOn(Key.METERED_NETWORK)
         killSwitch = pref(SettingsRegistry.KILL_SWITCH.key)
         killSwitch.setOnPreferenceChangeListener { _, newValue ->
+            if (managedGate.isLocked) return@setOnPreferenceChangeListener false
             if (newValue == false) {
                 SagerNet.killSwitchOff()
                 // Kept root rules outlive a killed service, which would have taken the broadcast.
@@ -94,6 +95,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
 
         alwaysOn = pref(KEY_ALWAYS_ON_VPN)
         alwaysOn.setOnPreferenceClickListener {
+            if (managedGate.isLocked) return@setOnPreferenceClickListener true
             if (!AlwaysOnVpn.openSettings(requireContext())) toast(R.string.vpn_settings_missing)
             true
         }
@@ -143,7 +145,9 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         val modes = ServiceModes.offered()
         val root = modes.any { it.first == Key.MODE_ROOT }
         rootSettings.isVisible = !managedGate.isLocked && (root || DataStore.rootVpnRedirect) && DataStore.captureMode
-        killSwitch.setSummary(if (root) R.string.kill_switch_summary_root else R.string.kill_switch_summary)
+        if (!managedGate.isConfirmedManaged) {
+            killSwitch.setSummary(if (root) R.string.kill_switch_summary_root else R.string.kill_switch_summary)
+        }
         if (modes.size == serviceMode.entryValues?.size) return
         serviceMode.entryValues = Array<CharSequence>(modes.size) { modes[it].first }
         serviceMode.entries = Array<CharSequence>(modes.size) { getString(modes[it].second) }
@@ -161,14 +165,13 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
             }
         )
         val alwaysOnState = AlwaysOnVpn.state()
-        alwaysOn.setSummary(
-            when (alwaysOnState) {
-                AlwaysOnVpn.State.OFF -> R.string.always_on_vpn_off
-                AlwaysOnVpn.State.ON -> R.string.always_on_vpn_on
-                AlwaysOnVpn.State.LOCKDOWN -> R.string.always_on_vpn_lockdown
-                AlwaysOnVpn.State.UNKNOWN -> R.string.always_on_vpn_unknown
-            }
-        )
+        val alwaysOnSummary = when (alwaysOnState) {
+            AlwaysOnVpn.State.OFF -> R.string.always_on_vpn_off
+            AlwaysOnVpn.State.ON -> R.string.always_on_vpn_on
+            AlwaysOnVpn.State.LOCKDOWN -> R.string.always_on_vpn_lockdown
+            AlwaysOnVpn.State.UNKNOWN -> R.string.always_on_vpn_unknown
+        }
+        if (!managedGate.isConfirmedManaged) alwaysOn.setSummary(alwaysOnSummary)
         val superseded = alwaysOnState == AlwaysOnVpn.State.ON || alwaysOnState == AlwaysOnVpn.State.LOCKDOWN
         autoConnect.setSummary(if (superseded) R.string.auto_connect_superseded else R.string.auto_connect_summary)
         managedGate.disablePending(this, MANAGED_GENERAL_KEYS)
@@ -182,6 +185,8 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
                 managedGate.lockPreference(findPreference(Key.SERVICE_MODE), label)
                 managedGate.lockSwitch(findPreference(Key.ALLOW_BYPASS), false, label)
                 managedGate.lockPreference(findPreference(KEY_ROOT_SETTINGS), label)
+                managedGate.lockSwitch(killSwitch, false, label)
+                managedGate.lockPreference(alwaysOn, label)
                 rootSettings.isVisible = false
             } else {
                 managedGate.markUnmanaged()
@@ -192,7 +197,10 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
                     restoredChecked = DataStore.allowBypass,
                 )
                 managedGate.unlock(findPreference(KEY_ROOT_SETTINGS), enabled = true)
+                managedGate.unlock(killSwitch, enabled = true, restoredChecked = DataStore.killSwitch)
+                managedGate.unlock(alwaysOn, enabled = true)
                 showRootSettings()
+                alwaysOn.setSummary(alwaysOnSummary)
             }
         }
     }
@@ -203,7 +211,13 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         const val KEY_BACKGROUND_RESTRICTIONS = "backgroundRestrictions"
         const val KEY_UPDATES = "cag_updates"
         const val KEY_ROOT_SETTINGS = "rootSettings"
-        val MANAGED_GENERAL_KEYS = listOf(Key.SERVICE_MODE, Key.ALLOW_BYPASS, KEY_ROOT_SETTINGS)
+        val MANAGED_GENERAL_KEYS = listOf(
+            Key.SERVICE_MODE,
+            Key.ALLOW_BYPASS,
+            KEY_ROOT_SETTINGS,
+            SettingsRegistry.KILL_SWITCH.key,
+            KEY_ALWAYS_ON_VPN,
+        )
     }
 }
 

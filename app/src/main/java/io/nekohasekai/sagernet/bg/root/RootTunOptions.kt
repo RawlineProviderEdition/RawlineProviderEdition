@@ -4,6 +4,7 @@ import android.net.Network
 import android.os.Process
 import android.system.OsConstants
 import app.rawline.mobile.SagerNet
+import app.rawline.mobile.bg.KillSwitch
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.readableMessage
@@ -75,7 +76,7 @@ class RootTunOptions private constructor(
             .put("bypass_inet4", JSONArray(bypass4))
             .put("bypass_inet6", JSONArray(bypass6))
         putDefaultNetwork(json, network)
-        return json.put("kill_switch", DataStore.killSwitch).toString()
+        return json.put("kill_switch", KillSwitch.enabled).toString()
     }
 
     companion object {

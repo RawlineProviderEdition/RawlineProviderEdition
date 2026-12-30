@@ -77,5 +77,6 @@
         <Preference app:icon="@drawable/ic_navigation_apps" app:key="routingApplications" app:title="@string/apps" app:widgetLayout="@layout/qmobile_preference_arrow" />
     </PreferenceCategory>
     <Preference app:fragment="app.rawline.mobile.ui.settings.XrayGeoSettingsFragment"
+        app:key="xrayGeoSettingsEntry" app:persistent="false"
         app:title="@string/xray_geo_download_title" app:widgetLayout="@layout/qmobile_preference_arrow" />
 </PreferenceScreen>

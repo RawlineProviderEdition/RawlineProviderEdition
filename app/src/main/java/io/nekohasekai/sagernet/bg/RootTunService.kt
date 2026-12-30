@@ -111,7 +111,7 @@ class RootTunService : Service(), BaseService.Interface {
 
     override val trafficBlocked: Boolean get() = rulesKept
 
-    override fun keepsBlock(): Boolean = DataStore.killSwitch && DataStore.rootMode
+    override fun keepsBlock(): Boolean = DataStore.rootMode && KillSwitch.enabled
 
     override fun onCreate() {
         super.onCreate()

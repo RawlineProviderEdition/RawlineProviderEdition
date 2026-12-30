@@ -142,6 +142,16 @@ class ManagedSecurityEnforcementTest {
         }
     }
 
+    @Test fun managedModeForceDisablesKillSwitch() {
+        assertFalse(ManagedRuntimePolicy.effectiveKillSwitch(userEnabled = true, managed = true))
+        assertTrue(ManagedRuntimePolicy.effectiveKillSwitch(userEnabled = true, managed = false))
+        assertFalse(ManagedRuntimePolicy.effectiveKillSwitch(userEnabled = false, managed = false))
+
+        val enabled = GeneratorSettings(killSwitch = true)
+        assertFalse(ManagedRuntimePolicy.enforceSettings(enabled, managed = true, sdkInt = 34).killSwitch)
+        assertTrue(ManagedRuntimePolicy.enforceSettings(enabled, managed = false, sdkInt = 34).killSwitch)
+    }
+
     @Test fun randomLocalPortAllocationRetriesCollisionsAndFailsClosed() {
         val sequence = ArrayDeque(listOf(41000, 41000, 41001))
         val allocated = ManagedRuntimePolicy.allocateRandomLocalPorts(portSupplier = { sequence.removeFirst() })

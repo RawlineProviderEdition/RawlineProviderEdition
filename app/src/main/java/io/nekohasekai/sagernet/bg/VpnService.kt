@@ -101,6 +101,11 @@ class VpnService : BaseVpnService(),
     override fun keepsBlock(): Boolean = !revoked && KillSwitch.enabled
 
     override fun killSwitchBeforeStart() {
+        if (!keepsBlock()) {
+            // Managed subscriptions force the kill switch off, including a block held from a previous start.
+            releaseBlock()
+            return
+        }
         // The old core's tunnel, kept for a restart, holds the traffic just as well.
         if (synchronized(tunnelLock) { pendingTun == null }) blockTraffic()
     }

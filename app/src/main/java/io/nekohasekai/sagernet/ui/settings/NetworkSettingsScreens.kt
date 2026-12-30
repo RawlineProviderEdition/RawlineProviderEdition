@@ -278,7 +278,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
 
     override fun bind() {
         super.bind()
-        LanSharingSettings.bind(this)
+        LanSharingSettings.bind(this) { tunGate.isLocked }
         reloadOn(
             SettingsRegistry.VPN_MTU.key, SettingsRegistry.VPN_IPV6.key,
             SettingsRegistry.ENABLE_TUN_ROUTING.key, SettingsRegistry.BLOCK_UNOWNED_TUN.key, SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key, SettingsRegistry.BLOCK_QUIC.key,
@@ -411,6 +411,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
                 )
                 tunGate.lockSwitch(findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key), true, label)
                 tunGate.lockPreference(findPreference<SwitchPreference>(Key.PROXY_APPS), label)
+                tunGate.lockPreference(findPreference(KEY_SHARING_QR), label)
             } else {
                 tunGate.markUnmanaged()
                 tunGate.unlock(
@@ -429,6 +430,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
                     restoredChecked = DataStore.blockUnownedTunStrict,
                 )
                 tunGate.unlock(findPreference<SwitchPreference>(Key.PROXY_APPS), enabled = true)
+                tunGate.unlock(findPreference(KEY_SHARING_QR), enabled = true)
             }
         }
     }
@@ -440,11 +442,13 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         const val KEY_BYPASS_PRIVATE_RANGES = "tunBypassPrivateRanges"
         const val KEY_RESTORE_RANGES = "tunRestoreRanges"
         const val KEY_RESTORE_ADDRESSES = "tunRestoreAddresses"
+        const val KEY_SHARING_QR = "sharingQr"
         val MANAGED_TUN_KEYS = listOf(
             SettingsRegistry.ENABLE_TUN_ROUTING.key,
             SettingsRegistry.BLOCK_UNOWNED_TUN.key,
             SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key,
             Key.PROXY_APPS,
+            KEY_SHARING_QR,
         )
     }
 }
@@ -477,13 +481,14 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
             DataStore.dirty = true
             true
         }
-        routingGate.disablePending(this, listOf(Key.PROXY_APPS))
+        routingGate.disablePending(this, MANAGED_ROUTING_KEYS)
         pref<Preference>("routingApplications").setOnPreferenceClickListener {
             startActivity(Intent(activity, AppManagerActivity::class.java))
             true
         }
 
         pref<Preference>(KEY_ROUTE_PROFILES).setOnPreferenceClickListener {
+            if (routingGate.isLocked) return@setOnPreferenceClickListener true
             (activity as? MainActivity)?.displayFragment(app.rawline.mobile.ui.RouteFragment())
             true
         }
@@ -536,7 +541,7 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
         super.onResume()
         // Setting it writes the store, and any write asks for a service reload: only when it really changed.
         pref<SwitchPreference>(Key.PROXY_APPS).apply { if (isChecked != DataStore.proxyApps) isChecked = DataStore.proxyApps }
-        routingGate.disablePending(this, listOf(Key.PROXY_APPS))
+        routingGate.disablePending(this, MANAGED_ROUTING_KEYS)
         showCurrentRoute()
     }
 
@@ -569,10 +574,14 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
                     findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary =
                         if (providerRouteName.isNotBlank()) "$providerRouteName · $label" else label
                     routingGate.lockPreference(findPreference<SwitchPreference>(Key.PROXY_APPS), label)
+                    routingGate.lockPreference(findPreference(KEY_ROUTE_PROFILES), label)
+                    routingGate.lockPreference(findPreference(KEY_XRAY_GEO), label)
                 } else {
                     routingGate.markUnmanaged()
                     findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = name
                     routingGate.unlock(findPreference<SwitchPreference>(Key.PROXY_APPS), enabled = true)
+                    routingGate.unlock(findPreference(KEY_ROUTE_PROFILES), enabled = true)
+                    routingGate.unlock(findPreference(KEY_XRAY_GEO), enabled = true)
                 }
             } finally {
                 routeNameReady = true
@@ -586,5 +595,7 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
         const val KEY_AUTO_UPDATE_INTERVAL = "routeAutoUpdateInterval"
         const val KEY_ROUTE_PROFILES = "routeProfiles"
         const val KEY_CURRENT_ROUTE = "currentRouteProfile"
+        const val KEY_XRAY_GEO = "xrayGeoSettingsEntry"
+        val MANAGED_ROUTING_KEYS = listOf(Key.PROXY_APPS, KEY_ROUTE_PROFILES, KEY_XRAY_GEO)
     }
 }

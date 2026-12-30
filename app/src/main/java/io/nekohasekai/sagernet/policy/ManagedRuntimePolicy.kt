@@ -112,6 +112,7 @@ object ManagedRuntimePolicy {
             rootHideInterface = false,
             rootTproxy = false,
             rootVpnRedirect = false,
+            killSwitch = false,
             enableTunRouting = true,
             blockUnownedTun = sdkInt >= 29,
             blockUnownedTunStrict = true,
@@ -235,4 +236,7 @@ object ManagedRuntimePolicy {
 
     /** True when the effective security policy requires TUN mode and random local ports to be locked ON. */
     fun requiresLockedSecurity(group: ProxyGroup?): Boolean = SubscriptionAccessPolicy.isManaged(group)
+
+    /** Kill switch is force-disabled while a provider-managed subscription is active. */
+    fun effectiveKillSwitch(userEnabled: Boolean, managed: Boolean): Boolean = userEnabled && !managed
 }

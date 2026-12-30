@@ -24,7 +24,10 @@ import java.net.NetworkInterface
 object LanSharingSettings {
     private var cachedAddresses: String? = null
     private var cachedIps: List<String> = emptyList()
-    fun bind(fragment: androidx.preference.PreferenceFragmentCompat) {
+    fun bind(
+        fragment: androidx.preference.PreferenceFragmentCompat,
+        isLocked: () -> Boolean = { false },
+    ) {
         fragment.findPreference<Preference>("sharingAddresses")!!.summary =
             cachedAddresses ?: fragment.getString(R.string.lan_sharing_loading)
         fragment.findPreference<Preference>("sharingAddresses")!!.setOnPreferenceClickListener {
@@ -34,7 +37,7 @@ object LanSharingSettings {
             title = ru("Поделиться VPN по QR-коду")
             summary = ru("Быстрое подключение другого устройства без ввода пароля")
             setOnPreferenceClickListener {
-                showShareQr(fragment)
+                if (!isLocked()) showShareQr(fragment, isLocked)
                 true
             }
         }
@@ -44,7 +47,11 @@ object LanSharingSettings {
             true
         }
     }
-    private fun showShareQr(fragment: androidx.preference.PreferenceFragmentCompat) {
+    private fun showShareQr(
+        fragment: androidx.preference.PreferenceFragmentCompat,
+        isLocked: () -> Boolean,
+    ) {
+        if (isLocked()) return
         val ctx = fragment.requireContext()
         if (!DataStore.lanSharingEnabled) {
             DataStore.lanSharingEnabled = true
