@@ -2221,8 +2221,9 @@ class MobileHomeFragment : ToolbarFragment() {
     private fun modeMenu(anchor: View) {
         val activeManaged = pickerGroups.firstOrNull { it.id == renderedGroupId }?.let { SubscriptionAccessPolicy.isManaged(it) } == true
         val popup=androidx.appcompat.widget.PopupMenu(requireContext(),anchor)
-        app.rawline.mobile.ui.settings.ServiceModes.offered().forEach { (mode,label) ->
+        app.rawline.mobile.ui.settings.ServiceModes.offered().forEach { (mode,labelRes) ->
             val enabled=!activeManaged
+            val label=getString(labelRes)
             val title=if(enabled) label else android.text.SpannableString(label).apply {
                 setSpan(android.text.style.ForegroundColorSpan(MobilePalette.muted),0,length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
