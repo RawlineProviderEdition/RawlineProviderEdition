@@ -2222,11 +2222,15 @@ class MobileHomeFragment : ToolbarFragment() {
         val activeManaged = pickerGroups.firstOrNull { it.id == renderedGroupId }?.let { SubscriptionAccessPolicy.isManaged(it) } == true
         val popup=androidx.appcompat.widget.PopupMenu(requireContext(),anchor)
         app.rawline.mobile.ui.settings.ServiceModes.offered().forEach { (mode,label) ->
-            popup.menu.add(label).apply {
-                isCheckable=true;isChecked=DataStore.serviceMode==mode
-                isEnabled=!activeManaged || mode==Key.MODE_VPN
+            val enabled=!activeManaged
+            val title=if(enabled) label else android.text.SpannableString(label).apply {
+                setSpan(android.text.style.ForegroundColorSpan(MobilePalette.muted),0,length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            popup.menu.add(title).apply {
+                isCheckable=true;isChecked=if(activeManaged) mode==Key.MODE_VPN else DataStore.serviceMode==mode
+                isEnabled=enabled
                 setOnMenuItemClickListener {
-                    if (activeManaged && mode != Key.MODE_VPN) {
+                    if (activeManaged) {
                         Toast.makeText(requireContext(), R.string.managed_by_provider, Toast.LENGTH_SHORT).show()
                         return@setOnMenuItemClickListener true
                     }
