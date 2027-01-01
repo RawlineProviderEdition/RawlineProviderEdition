@@ -29,7 +29,9 @@ class CarrierPlan private constructor(
          * [interactive] false (tests) never waits for a VK sign-in.
          */
         fun qwdtt(profileId:Long, profile:NativeCarrier, withAccount:Boolean=true, interactive:Boolean=true):CarrierPlan {
-            val key=keyOf(profile,if(withAccount) AccountLab.choice(profile as Outbound) else "validation")
+            val identity=(profile as app.rawline.mobile.outbound.Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
+            val selection=if(withAccount) AccountLab.profileAccount(profile.type,profile.server,profile.serverPort,(profile as? Qwdtt)?.password.orEmpty()) else "validation"
+            val key=java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
             CarrierPool.activePlan(key)?.let { return it }
             var vkSlot: String? = null
             val runtimeProfile = if(withAccount) withLabAccount(profile, interactive) { vkSlot = it } else forValidation(profile)
@@ -43,31 +45,6 @@ class CarrierPlan private constructor(
             } }
         }
 
-        private fun keyOf(profile:NativeCarrier, selection:String):String {
-            val identity=(profile as Outbound).exportToJson().also { it.remove("name");it.remove("tag") }.toCompact()
-            return java.security.MessageDigest.getInstance("SHA-256").digest((identity+"\u0000"+selection).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
-        }
-
-        /**
-         * The connected tunnel of the same server, device and password when [profile] differs from it only in its other
-         * settings. A second session would take that tunnel over, so tests go through it.
-         */
-        fun connectedWithOtherSettings(profile:NativeCarrier):CarrierPlan? {
-            if(profile.carrierKind !in NativeSessionPolicy.SHARED_KINDS) return null
-            if(CarrierPool.activePlan(keyOf(profile,AccountLab.choice(profile as Outbound)))!=null) return null
-            // A configuration that cannot be written is the build's error to report.
-            val config=runCatching { forValidation(profile).privateConfig(1,1,CarrierBridgeCredentials.fresh()).toCompact() }.getOrNull() ?: return null
-            return CarrierPool.connectedPlan(profile.carrierKind,config) ?: CarrierPool.connectedPlans(profile.carrierKind).firstOrNull {
-                NativeSessionPolicy.sameAccessByAddress(profile.carrierKind,it.privateJson,config,::addressesOf) }
-        }
-
-        /** Never for long: an unanswered name counts as another server. */
-        private fun addressesOf(host:String):Set<String> {
-            val lookup=java.util.concurrent.FutureTask { InetAddress.getAllByName(host).mapNotNull { it.hostAddress }.toSet() }
-            Thread(lookup,"test-host").apply { isDaemon=true }.start()
-            return runCatching { lookup.get(2,java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptySet())
-        }
-
         private fun copyOf(profile: Qwdtt): Qwdtt = (OutboundFactory.newByType(profile.type) as Qwdtt).also { check(it.parseFromJson(profile.exportToJson())) }
         private fun copyOf(profile: Freeturn): Freeturn = Freeturn().also { check(it.parseFromJson(profile.exportToJson())) }
 
@@ -79,13 +56,13 @@ class CarrierPlan private constructor(
             profile is Mrtt -> when {
                 profile.provider=="teams" || (profile.useServer && profile.hasServerBinding()) -> profile
                 // Nothing bound and nothing chosen: guest calls, as in the other relay profiles.
-                !AccountLab.choice(profile).startsWith(if(profile.provider=="max") "max" else "account") &&
-                    (if(profile.provider=="max") AccountLab.linkedMax() else AccountLab.linkedVk()).isEmpty() && !AccountLab.signedOut(profile.provider) ->
+                !AccountLab.profileAccount("mrtt", profile.server, profile.serverPort, profile.password).startsWith(if(profile.provider=="max") "max" else "account") &&
+                    (if(profile.provider=="max") AccountLab.linkedMax() else AccountLab.linkedVk()).isEmpty() ->
                     (copyOf(profile) as Mrtt).also { it.provider = "teams" }
-                else -> (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password, profile.turnSource) }
+                else -> (copyOf(profile) as Mrtt).also { it.turnAccount = AccountLab.turnAccount("mrtt", profile.server, profile.serverPort, profile.provider, interactive, profile.password) }
             }
             profile is Freeturn -> {
-                val slot = if(profile.provider == "direct") null else source(profile)
+                val slot = if(profile.provider == "direct") null else source(profile, profile.preferTeams)
                 when {
                     slot == null -> profile
                     slot == AccountLab.TEAMS -> copyOf(profile).also { it.teams = true }
@@ -104,9 +81,9 @@ class CarrierPlan private constructor(
             // as it did before 1.2.0, as on the desktop: only a choice made for this very profile overrides them, never
             // the import default or the server-wide choice.
             profile is Csqtt && profile.turnAccount == null && ownsCsqttAccess(profile) &&
-                AccountLab.ownOr(profile.turnSource) { AccountLab.profileChoice(profile.type, profile.server, profile.serverPort, profile.password) }.let { it.isEmpty() || it == AccountLab.HASHES } -> profile
+                AccountLab.profileChoice(profile.type, profile.server, profile.serverPort, profile.password).let { it.isEmpty() || it == AccountLab.HASHES } -> profile
             profile is Qwdtt -> {
-                val slot = if(profile.turnAccount != null) "" else source(profile)
+                val slot = if(profile.turnAccount != null) "" else source(profile, profile.preferTeams)
                 if(slot == AccountLab.TEAMS) copyOf(profile).also { it.teams = true }
                 else {
                     val account = profile.turnAccount ?: AccountLab.slotTurnAccount(slot, interactive)
@@ -121,7 +98,8 @@ class CarrierPlan private constructor(
         }
 
         /** The profile's TURN source: a lab slot or [AccountLab.TEAMS]. */
-        private fun source(profile: Outbound) = AccountLab.sourceSlot(AccountLab.choice(profile), AccountLab.linkedVk(), AccountLab.linkedMax(), AccountLab.signedOut("vk"), AccountLab.signedOut("max"))
+        private fun source(profile: Outbound, preferTeams: Boolean) = AccountLab.sourceSlot(AccountLab.profileAccount(profile.type, profile.server,
+            profile.serverPort, (profile as? Qwdtt)?.password.orEmpty(), if(preferTeams) AccountLab.TEAMS else ""), AccountLab.linkedVk(), AccountLab.linkedMax())
 
         /** The profile can reach VK by itself: its own Auto JS token, or manual call hashes. */
         internal fun ownsCsqttAccess(profile: Csqtt): Boolean =

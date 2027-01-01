@@ -42,7 +42,7 @@ class WebDAVSettingsActivity : ThemedActivity() {
         
         supportFragmentManager.beginTransaction()
             .replace(R.id.settings, WebDAVSettingsFragment())
-            .commitNow()
+            .commit()
     }
 
     override fun onSupportNavigateUp(): Boolean {

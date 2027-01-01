@@ -1,6 +1,5 @@
 package app.rawline.mobile.ui.profile
 
-import app.rawline.mobile.ui.holdFirstFrame
 import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.PluralsRes
@@ -439,19 +438,15 @@ class AutoSelectorSettingsActivity : BindingSettingsActivity<AutoSelector>() {
         store.getString("buildLimit")?.trim()?.toIntOrNull()?.let { preview.buildLimit = it }
         store.getString("resultValidityMins")?.trim()?.toIntOrNull()?.let { preview.resultValidityMins = it }
         val selectorId = DataStore.editingId
-        val first = planJob == null
         planJob?.cancel()
-        val planning = lifecycleScope.launch {
-            // Typing waits for a pause; the plan of a screen just opened does not.
-            if (!first) delay(150)
+        planJob = lifecycleScope.launch {
+            delay(150)
             val plan = withContext(Dispatchers.IO) {
                 runCatching { AutoSelectorPlanner(SettingsMapper.selectorStore()).plan(selectorId, preview) }
                     .onFailure { Logs.w(it) }.getOrNull()
             } ?: return@launch
             row.summary = describe(plan)
         }
-        planJob = planning
-        if (first) planning.holdFirstFrame(window.decorView)
     }
 
     private fun describe(plan: AutoSelectorPlan): String {

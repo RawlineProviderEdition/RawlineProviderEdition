@@ -45,18 +45,11 @@ object XrayBalancers {
             )
         }
         // Before the first check, or with every server down, such a balancer names nothing and Xray takes the config's
-        // first outbound (or a blackhole fallbackTag like "block"), breaking URL tests and initial traffic.
-        val outbounds = objects(config.array("outbounds"))
-        fun isBlackholeTag(tag: String): Boolean {
-            if (tag.isEmpty()) return true
-            val target = outbounds.firstOrNull { it.string("tag") == tag } ?: return false
-            val proto = target.string("protocol").lowercase()
-            return proto == "blackhole" || proto == "block"
-        }
+        // first outbound, often a direct one. A server of the balancer itself is what the user chose.
         for (balancer in observed) {
-            if (!isBlackholeTag(balancer.string("fallbackTag"))) continue
+            if (balancer.string("fallbackTag").isNotEmpty()) continue
             val selectors = selectors(balancer)
-            val first = outbounds.firstOrNull { out ->
+            val first = objects(config.array("outbounds")).firstOrNull { out ->
                 val tag = out.string("tag")
                 tag.isNotEmpty() && !isInfra(out) && selectors.any(tag::startsWith)
             } ?: continue
@@ -126,28 +119,13 @@ object XrayBalancers {
     fun pool(config: JsonObject): List<JsonObject> {
         val list = balancers(config)
         if (list.isEmpty()) return emptyList()
-        val outbounds = objects(config.array("outbounds"))
-        val internal = buildSet {
-            add(config.obj("dns").string("tag")); add(config.obj("api").string("tag"))
-            outbounds.filter { it.string("protocol") == "loopback" }.forEach { add(it.obj("settings").string("inboundTag")) }
-            objects(config.obj("reverse").array("bridges")).forEach { add(it.string("tag")) }
-            remove("")
-        }
         for (rule in objects(config.obj("routing").array("rules"))) {
             if (!catchAll(rule)) continue
-            if (rule.contains("inboundTag")) {
-                val inTags = when (val value = rule["inboundTag"]) {
-                    is String -> listOf(value)
-                    is JsonArray -> value.strings()
-                    else -> emptyList()
-                }.filter { it.isNotEmpty() }
-                if (inTags.isNotEmpty() && inTags.all { it in internal }) continue
-            }
             val tag = rule.string("balancerTag")
             val balancer = list.firstOrNull { tag.isNotEmpty() && it.string("tag") == tag }
             if (balancer != null) {
                 val selectors = selectors(balancer)
-                return outbounds.filter { out -> !isInfra(out) && selectors.any(out.string("tag")::startsWith) }
+                return objects(config.array("outbounds")).filter { out -> !isInfra(out) && selectors.any(out.string("tag")::startsWith) }
             }
             // Without an inbound condition this rule already takes everything, so a later balancer gets nothing.
             if (!rule.contains("inboundTag")) return emptyList()

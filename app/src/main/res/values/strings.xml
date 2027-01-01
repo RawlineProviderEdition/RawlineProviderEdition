@@ -503,8 +503,6 @@
     <string name="dial_reuse_addr">Reuse address</string>
     <string name="masque_http_version">HTTP version</string>
     <string name="masque_disable_version_fallback">Disable version fallback</string>
-    <string name="masque_detour_handshake_only">Change the region through the server, send the traffic directly</string>
-    <string name="masque_detour_handshake_only_sum">For a “server → WARP” chain: sites see the server\'s region while the traffic goes directly at your own speed. Needs HTTP/3 and a server that passes UDP</string>
     <string name="masque_client_http2_connect_mode">HTTP/2 CONNECT mode</string>
     <string name="masque_client_connect_extended">Extended</string>
     <string name="masque_client_connect_plain">Plain</string>
@@ -1827,6 +1825,7 @@
     <!-- VPN consent -->
     <string name="vpn_dialog_missing_title">VPN confirmation unavailable</string>
     <string name="vpn_dialog_missing_message">This device has no screen to confirm VPN access, so Rawline cannot ask for it. Grant it once over adb:\n\nadb shell appops set %1$s ACTIVATE_VPN allow\n\nor switch the service mode to \"Proxy only\".</string>
+    <string name="vpn_dialog_missing_message_managed">This device blocked or does not provide the screen to confirm VPN access, so Rawline cannot ask for it. Grant it once over adb:\n\nadb shell appops set %1$s ACTIVATE_VPN allow</string>
     <string name="vpn_dialog_use_proxy">Use proxy mode</string>
     <string name="vpn_dialog_copy_command">Copy command</string>
 
@@ -2895,9 +2894,6 @@
     <string name="route_tester_need_input">Enter an app, a domain or an IP address.</string>
     <string name="route_tester_domain_is_ip">“%1$s” is an IP address: enter it under IP address.</string>
     <string name="route_tester_bad_domain">“%1$s” is not a valid domain.</string>
-    <string name="select_app">Select an application</string>
-    <string name="route_tester_ip_any">Any</string>
-    <string name="route_tester_other_family">“%1$s” is not an IPv%2$d address.</string>
     <string name="route_tester_bad_ip">“%1$s” is not an IP address.</string>
     <string name="route_tester_select_route">Select a routing profile to test.</string>
     <string name="route_tester_failed">The test failed: %1$s</string>
@@ -2906,7 +2902,6 @@
     <string name="route_tester_no_profile">No profile can be used to build the routing configuration: add a proxy profile first.</string>
     <string name="route_tester_rejected">Rejected</string>
     <string name="route_tester_rejected_by">Rejected by %1$s</string>
-    <string name="route_tester_past_vpn">This app goes past the VPN, as chosen in “Apps VPN mode”</string>
     <string name="route_tester_dns">Handled as DNS</string>
     <string name="route_tester_dns_by">Handled as DNS by %1$s</string>
     <string name="route_tester_closed">The connection would be closed: %1$s</string>

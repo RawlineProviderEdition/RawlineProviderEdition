@@ -135,29 +135,4 @@ class LogsAndAuthRegressionTest {
             screenshot("logs-follow-bottom.png")
         } finally { ui { activity.finish() } }
     }
-
-    /** A screen inside the window is unseen until its rows are there: never an empty one that fills in after it moved. */
-    @Test fun screensMoveInWithTheirRows() {
-        val activity = launch()
-        val screens = listOf("ui.AccountLabFragment", "ui.settings.WarpSettingsFragment", "ui.settings.DnsSettingsFragment", "ui.settings.RoutingSettingsFragment")
-        val firstRows = HashMap<String, Int>()
-        try {
-            for (name in screens) {
-                ui {
-                    activity.openSettingsScreen("app.rawline.mobile.$name", name)
-                    val decor = activity.window.decorView
-                    decor.viewTreeObserver.addOnPreDrawListener {
-                        val settings = activity.supportFragmentManager.fragments.lastOrNull { it is app.rawline.mobile.ui.SettingsFragment }
-                        val screen = settings?.takeIf { it.isAdded }?.childFragmentManager?.findFragmentById(R.id.settings)
-                        if (screen is androidx.preference.PreferenceFragmentCompat && screen.javaClass.name.endsWith(name) &&
-                            (screen.view?.alpha ?: 0f) > 0f && (settings.view?.alpha ?: 0f) > 0f
-                        ) firstRows.getOrPut(name) { screen.listView.childCount }
-                        true
-                    }
-                }
-                await { ui { name in firstRows } }
-                assertTrue("$name opened empty", firstRows.getValue(name) > 0)
-            }
-        } finally { ui { activity.finish() } }
-    }
 }

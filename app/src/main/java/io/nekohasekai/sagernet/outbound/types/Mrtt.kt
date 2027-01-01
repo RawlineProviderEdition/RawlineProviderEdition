@@ -32,7 +32,7 @@ class Mrtt:Qwdtt() {
     var clientPort=9000
     var turnTransport=runCatching { app.rawline.mobile.outbound.RelayImportDefaults.text("mrtt","turn_transport") }.getOrNull()?.ifEmpty { null } ?: "udp"
     var srtpMode="auto"
-    init { type="mrtt";preferMax=false;serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
+    init { type="mrtt";serverPort=46000;workers=DEFAULT_WORKERS;turnTcp=false }
     override fun displayType()="MRTT ("+(if(provider=="max") "MAX" else if(provider=="teams") "VK Teams" else "VK")+")"
 
     override fun parseFromJson(source:JsonObject):Boolean {
@@ -44,7 +44,6 @@ class Mrtt:Qwdtt() {
         password=obj.string("password")
         // Profiles of earlier versions name the provider "transport"; Jitsi is not MRTT 1.3's.
         provider=obj.string("provider").ifEmpty { if(obj.string("transport")=="max") "max" else "vk" }
-        turnSource=obj.string("turn_source")
         serverAccess=obj.string("server_access").takeIf { jsonObject(it)!=null }.orEmpty()
         binding=obj.string("binding")
         val saved=jsonObject(binding)
@@ -84,20 +83,18 @@ class Mrtt:Qwdtt() {
     override fun exportToJson()=jsonObjectOf("type" to "mrtt","tag" to name,"server" to server,"server_port" to serverPort,"password" to password,
         "provider" to provider,"server_access" to serverAccess,"binding" to binding,"use_server" to useServer,"workers" to workers,
         "client_port" to clientPort,"diag_key" to diagKey,"turn_transport" to turnTransport,"srtp_mode" to srtpMode,
-        "custom_turn_ips" to customTurnIps,"device_id" to deviceId).also { if(turnSource.isNotEmpty()) it["turn_source"]=turnSource }
+        "custom_turn_ips" to customTurnIps,"device_id" to deviceId)
 
-    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id","turn_source")) it.remove(key) }
+    override fun exportIdentity()=exportToJson().also { for(key in listOf("tag","workers","use_server","provider","device_id")) it.remove(key) }
 
     /** LegacyMrttLink.shareProfile of the app. */
     override fun exportToLink():String {
         val query=mutableListOf(if(binding.isEmpty()) "v=2" else "v=3","name="+encode(name.take(100)),"host="+encode(server),"peer=$serverPort",
             "password="+encode(password),"client=$clientPort","workers=$workers")
         if(diagKey.isNotEmpty()) query+="dk="+encode(diagKey)
-        if(provider=="teams") {
-            query+="sa="+encode((jsonObject(serverAccess) ?: JsonObject()).also { it["prov"]="teams" }.toCompact())
-        } else if(serverAccess.isNotEmpty()) {
+        if(serverAccess.isNotEmpty()) {
             val access = jsonObject(serverAccess)
-            if(binding.isEmpty() && access != null) {
+            if(binding.isEmpty() && access != null && provider != "teams") {
                 if(provider == "max" || access.contains("prov")) access["prov"] = provider
                 if(!useServer || access.contains("server_selected")) access["server_selected"] = useServer
                 query+="sa="+encode(access.toCompact())
@@ -278,13 +275,9 @@ class Mrtt:Qwdtt() {
             if(secret.toByteArray(Charsets.UTF_8).size>256 || secret.any { it=='|' || it.isISOControl() }) return null
             val name=value("name").trim().take(100)
             val obj=jsonObjectOf("type" to "mrtt","tag" to name.ifEmpty { "MRTT $host" },"server" to host,"server_port" to port,"password" to secret)
-            var access=value("sa").take(2048)
+            val access=value("sa").take(2048)
             val accessJson=jsonObject(access)
-            // "prov":"teams" is Rawline's own: the profile works through VK Teams. MRTT's app skips it, and it is not
-            // kept in the server access, where only the server's own accounts are named.
-            val teams=accessJson?.string("prov")=="teams"
-            if(teams) { accessJson!!.remove("prov");access=if(accessJson.isEmpty()) "" else accessJson.toCompact() }
-            if(accessJson!=null && access.isNotEmpty()) obj["server_access"]=access
+            if(accessJson!=null) obj["server_access"]=access
             if(version=="3") {
                 val bindingText=value("binding")
                 val parsed=jsonObject(bindingText) ?: return null
@@ -299,7 +292,6 @@ class Mrtt:Qwdtt() {
                 val prov=accessJson?.string("prov").orEmpty()
                 obj["provider"]=if(prov=="vk" || prov=="max") prov else if("max" in values || value("transport")=="max") "max" else "vk"
             }
-            if(teams) obj["provider"]="teams"
             if("workers" in values) obj["workers"]=(value("workers").toIntOrNull() ?: DEFAULT_WORKERS).coerceIn(1,MAX_WORKERS)
             value("client").toIntOrNull()?.takeIf { it in 1..65535 }?.let { obj["client_port"]=it }
             obj["diag_key"]=value("dk").take(512)
@@ -310,7 +302,7 @@ class Mrtt:Qwdtt() {
         /** A subscription: one link with several configs. Only valid mrtt links enter: this is a trust boundary. */
         fun decodeSubscription(raw:String):List<Pair<String,String>>? {
             val text=raw.trim()
-            if(!text.startsWith(SUBSCRIPTION_SCHEME,ignoreCase=true) || text.length>(1 shl 20)) return null
+            if(!text.startsWith(SUBSCRIPTION_SCHEME,ignoreCase=true)) return null
             val json=decrypt(text.substring(SUBSCRIPTION_SCHEME.length))?.let(JsonInput::parseObjectOrNull) ?: return null
             if(json.int("v")!=1) return null
             val links=json.array("links").filterIsInstance<JsonObject>().mapIndexedNotNull { index,item ->
@@ -319,8 +311,6 @@ class Mrtt:Qwdtt() {
             }
             return links.ifEmpty { null }
         }
-        fun subscriptionName(raw:String):String =
-            decrypt(raw.trim().substring(SUBSCRIPTION_SCHEME.length))?.let(JsonInput::parseObjectOrNull)?.string("name").orEmpty()
         fun encodeSubscription(name:String,links:List<Pair<String,String>>):String {
             val items=JsonArray.of(*links.map { (title,link) -> jsonObjectOf("name" to title,"link" to link) }.toTypedArray())
             return SUBSCRIPTION_SCHEME+encrypt(jsonObjectOf("v" to 1,"name" to name,"links" to items).toCompact())

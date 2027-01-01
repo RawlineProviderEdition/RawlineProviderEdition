@@ -36,10 +36,6 @@ object ServiceModes {
      * in the new mode. [write] stores the mode.
      */
     suspend fun change(context: Context, mode: String, write: (String) -> Unit = { DataStore.serviceMode = it }): Boolean {
-        if (mode != Key.MODE_VPN && SagerNet.isSelectedProfileManaged()) {
-            message(context, R.string.managed_by_provider)
-            return false
-        }
         if (mode == DataStore.serviceMode) return true
         if (mode == Key.MODE_ROOT && !runCatching { RootClient.requestRoot() }.getOrDefault(false)) {
             message(context, R.string.root_no_access)

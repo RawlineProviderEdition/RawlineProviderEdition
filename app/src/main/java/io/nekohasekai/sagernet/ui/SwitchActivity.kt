@@ -99,7 +99,7 @@ class SwitchActivity : ThemedActivity(R.layout.layout_current_connections) {
             groups = loaded
             val index = loaded.indexOfFirst { it.id == activeGroup }.coerceAtLeast(0)
             showGroup(index)
-        }.holdFirstFrame(window.decorView)
+        }
     }
 
     private fun showGroup(index: Int) {
@@ -107,14 +107,10 @@ class SwitchActivity : ThemedActivity(R.layout.layout_current_connections) {
         groupIndex = index
         groupButton.text = group.displayName()
         load?.cancel()
-        val opening = load == null
-        val loading = lifecycleScope.launch {
-            // The names are parsed here: the list asks for every one of them on the UI thread.
-            profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id).onEach { it.displayName() } }
+        load = lifecycleScope.launch {
+            profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getByGroup(group.id) }
             render()
         }
-        load = loading
-        if (opening) loading.holdFirstFrame(window.decorView)
     }
 
     private fun render() {

@@ -1,6 +1,5 @@
 package app.rawline.mobile.ui.profile
 
-import app.rawline.mobile.ui.holdFirstFrame
 import app.rawline.mobile.utils.ru
 
 import android.annotation.SuppressLint
@@ -434,7 +433,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<Chain>(R.layout.layout_cha
 
         runOnDefaultDispatcher {
             configurationAdapter.reload()
-        }.holdFirstFrame(view)
+        }
     }
 
     inner class ProxiesAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {

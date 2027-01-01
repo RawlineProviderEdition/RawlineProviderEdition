@@ -8,7 +8,6 @@ import androidx.preference.Preference
 import androidx.preference.SwitchPreference
 import app.rawline.mobile.Key
 import app.rawline.mobile.R
-import app.rawline.mobile.ui.holdFirstFrame
 import androidx.lifecycle.lifecycleScope
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
@@ -278,7 +277,7 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
 
     override fun bind() {
         super.bind()
-        LanSharingSettings.bind(this) { tunGate.isLocked }
+        LanSharingSettings.bind(this)
         reloadOn(
             SettingsRegistry.VPN_MTU.key, SettingsRegistry.VPN_IPV6.key,
             SettingsRegistry.ENABLE_TUN_ROUTING.key, SettingsRegistry.BLOCK_UNOWNED_TUN.key, SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key, SettingsRegistry.BLOCK_QUIC.key,
@@ -355,11 +354,6 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         applyManagedTunLocks()
     }
 
-    override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        LanSharingSettings.refresh(this).holdFirstFrame(view)
-    }
-
     override fun onResume() {
         super.onResume()
         LanSharingSettings.refresh(this)
@@ -411,7 +405,6 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
                 )
                 tunGate.lockSwitch(findPreference(SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key), true, label)
                 tunGate.lockPreference(findPreference<SwitchPreference>(Key.PROXY_APPS), label)
-                tunGate.lockPreference(findPreference(KEY_SHARING_QR), label)
             } else {
                 tunGate.markUnmanaged()
                 tunGate.unlock(
@@ -430,7 +423,6 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
                     restoredChecked = DataStore.blockUnownedTunStrict,
                 )
                 tunGate.unlock(findPreference<SwitchPreference>(Key.PROXY_APPS), enabled = true)
-                tunGate.unlock(findPreference(KEY_SHARING_QR), enabled = true)
             }
         }
     }
@@ -442,13 +434,11 @@ open class TunSettingsFragment : InboundSettingsFragment(R.xml.settings_tun_comb
         const val KEY_BYPASS_PRIVATE_RANGES = "tunBypassPrivateRanges"
         const val KEY_RESTORE_RANGES = "tunRestoreRanges"
         const val KEY_RESTORE_ADDRESSES = "tunRestoreAddresses"
-        const val KEY_SHARING_QR = "sharingQr"
         val MANAGED_TUN_KEYS = listOf(
             SettingsRegistry.ENABLE_TUN_ROUTING.key,
             SettingsRegistry.BLOCK_UNOWNED_TUN.key,
             SettingsRegistry.BLOCK_UNOWNED_TUN_STRICT.key,
             Key.PROXY_APPS,
-            KEY_SHARING_QR,
         )
     }
 }
@@ -465,7 +455,7 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
     override fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // Keep the previous screen until the real route name has been bound and measured.
-        app.rawline.mobile.ui.FirstFrame.hold(view) { routeNameReady }
+        view.viewTreeObserver.addOnPreDrawListener { routeNameReady }
         showCurrentRoute()
     }
 

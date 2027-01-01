@@ -1,6 +1,5 @@
 package app.rawline.mobile.ui.route
 
-import app.rawline.mobile.ui.holdFirstFrame
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -108,8 +107,9 @@ class RouteTesterActivity : ThemedActivity() {
     private var routeNames: Map<Long, String> = emptyMap()
     private var draftName: String? = null
 
-    private val appPicker = registerForActivityResult(AppListActivity.Contract(single = true)) { list ->
-        list?.firstOrNull()?.let { binding.app.setText(it) }
+    private val appPicker = registerForActivityResult(AppListActivity.Contract()) { list ->
+        // The picker selects several; the most recently ticked app wins, none clears the field.
+        if (list != null) binding.app.setText(list.lastOrNull().orEmpty())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,8 +128,6 @@ class RouteTesterActivity : ThemedActivity() {
 
         binding.networkTcp.text = "TCP"
         binding.networkUdp.text = "UDP"
-        binding.ipV4.text = "IPv4"
-        binding.ipV6.text = "IPv6"
         if (savedInstanceState == null) binding.port.setText("443")
         binding.appLayout.placeholderText = "com.example.app"
         binding.app.doAfterTextChanged { showAppLabel() }
@@ -188,8 +186,7 @@ class RouteTesterActivity : ThemedActivity() {
 
     /** fillRouteCombo plus the running entry while connected; keeps the selection when it is still listed. */
     private fun refreshTargets(select: Long? = null, thenTest: Boolean = false) {
-        val opening = targets.isEmpty()
-        val loading = lifecycleScope.launch {
+        lifecycleScope.launch {
             val routes = withContext(Dispatchers.IO) { RouteManager.usable() }
             val list = ArrayList<Target>()
             if (DataStore.serviceState.connected) list.add(Target(TARGET_RUNNING, getString(R.string.route_tester_target_running)))
@@ -207,7 +204,6 @@ class RouteTesterActivity : ThemedActivity() {
             updateHeader()
             if (thenTest) runTest()
         }
-        if (opening) loading.holdFirstFrame(window.decorView)
     }
 
     private fun initialTarget(): Long = when {
@@ -270,11 +266,6 @@ class RouteTesterActivity : ThemedActivity() {
             binding.ipLayout.error = getString(R.string.route_tester_bad_ip, ip)
             return null
         }
-        val ipVersion = if (binding.ipV4.isChecked) 4 else if (binding.ipV6.isChecked) 6 else 0
-        if (ip.isNotEmpty() && ipVersion != 0 && (':' in ip) != (ipVersion == 6)) {
-            binding.ipLayout.error = getString(R.string.route_tester_other_family, ip, ipVersion)
-            return null
-        }
         val port = binding.port.text?.toString()?.trim()?.toIntOrNull()
         if (port == null || port !in 1..65535) {
             binding.portLayout.error = getString(R.string.validation_port)
@@ -286,7 +277,6 @@ class RouteTesterActivity : ThemedActivity() {
             "ip" to ip,
             "port" to port,
             "network" to if (binding.networkUdp.isChecked) "udp" else "tcp",
-            "ip_version" to ipVersion,
             "protocol" to model.protocol,
             "inbound" to model.inbound,
         )
@@ -381,8 +371,6 @@ class RouteTesterActivity : ThemedActivity() {
         binding.resultCard.isVisible = true
         binding.headline.text = when (action) {
             "reject" -> if (decidingLabel.isEmpty()) getString(R.string.route_tester_rejected)
-            // Android itself keeps such an app out of the tunnel; nothing blocks it.
-            else if (names.origins.getOrNull(stepIndex(deciding!!))?.kind == RouteRuleOriginKind.PER_APP_GUARD) getString(R.string.route_tester_past_vpn)
             else getString(R.string.route_tester_rejected_by, decidingLabel)
 
             "hijack-dns" -> if (decidingLabel.isEmpty()) getString(R.string.route_tester_dns)

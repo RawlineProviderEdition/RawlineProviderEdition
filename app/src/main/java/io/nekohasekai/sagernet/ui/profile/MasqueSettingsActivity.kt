@@ -32,7 +32,6 @@ class MasqueSettingsActivity : BindingSettingsActivity<Masque>() {
         pbm.int("mtu")
         pbm.int("http_version")
         pbm.bool("disable_version_fallback")
-        pbm.bool("detour_handshake_only")
         TlsBlock.bind(pbm)
         QuicBlock.bind(pbm)
         DialBlock.bindQuicOpener(pbm)

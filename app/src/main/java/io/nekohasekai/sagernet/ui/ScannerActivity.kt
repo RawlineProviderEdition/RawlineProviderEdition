@@ -149,11 +149,6 @@ class ScannerActivity : ThemedActivity(),
     override fun onScanResultCallback(result: Result?): Boolean {
         val text = result?.text?.takeIf { it.isNotBlank() } ?: return false
         if (finished.getAndSet(true)) return true
-        if (intent.getBooleanExtra(EXTRA_RETURN_RESULT, false)) {
-            setResult(RESULT_OK, Intent().putExtra(EXTRA_SCANNED_TEXT, text))
-            finish()
-            return true
-        }
         importTexts(listOf(text))
         finish()
         return true
@@ -224,13 +219,11 @@ class ScannerActivity : ThemedActivity(),
         super.onDestroy()
     }
 
-    companion object {
-        const val EXTRA_RETURN_RESULT = "return_result"
-        const val EXTRA_SCANNED_TEXT = "scanned_text"
-        private val qrHints = HashMap<DecodeHintType, Any>(DecodeFormatManager.QR_CODE_HINTS).apply {
+    private companion object {
+        val qrHints = HashMap<DecodeHintType, Any>(DecodeFormatManager.QR_CODE_HINTS).apply {
             put(DecodeHintType.TRY_HARDER, true)
         }
         /** Long sides in px: a QR code reads at the first, a hi-res photo stays far from the heap limit at both. */
-        private val DECODE_SIDES = intArrayOf(2048, 4096)
+        val DECODE_SIDES = intArrayOf(2048, 4096)
     }
 }

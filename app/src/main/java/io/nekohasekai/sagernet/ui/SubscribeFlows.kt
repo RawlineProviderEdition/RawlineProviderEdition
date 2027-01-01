@@ -1,10 +1,8 @@
 package app.rawline.mobile.ui
 
-import app.rawline.mobile.bg.carrier.AccountTransfer
+import app.rawline.mobile.outbound.types.Mrtt
 import app.rawline.mobile.database.ProxyGroup
-import app.rawline.mobile.group.InlineSubscriptions
 import app.rawline.mobile.group.ProviderLinks
-import app.rawline.mobile.utils.ru
 import app.rawline.mobile.group.SubscriptionCrypto
 import app.rawline.mobile.route.ProviderRouting
 import app.rawline.mobile.route.UrlText
@@ -73,29 +71,6 @@ object SubscribeFlows {
     fun importText(activity: FragmentActivity, text: String, gid: Long = -1L) {
         val content = text.trim()
         if (content.isEmpty()) return
-        if (content.startsWith(AccountTransfer.PREFIX)) {
-            val input = android.widget.EditText(activity).apply {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                hint = ru("Пароль шифрования")
-            }
-            MobileAlertDialogBuilder(activity)
-                .setTitle(ru("Импорт привязок"))
-                .setMessage(ru("Введите пароль, заданный при экспорте:"))
-                .setView(input)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(ru("Импортировать")) { _, _ ->
-                    val pass = input.text?.toString().orEmpty()
-                    runOnDefaultDispatcher {
-                        val res = runCatching { AccountTransfer.importAccounts(content, pass) }
-                        onMainDispatcher {
-                            if (activity.isFinishing || activity.isDestroyed) return@onMainDispatcher
-                            res.onSuccess { count -> notify(activity, ru("Импортировано аккаунтов: $count")) }
-                                .onFailure { err -> notify(activity, err.message ?: ru("Ошибка импорта")) }
-                        }
-                    }
-                }.show()
-            return
-        }
         // SlipNet's encrypted bundle: its owner's password opens it, then its profiles import as any text.
         SlipNetBundle.links(content).firstOrNull()?.let { bundle ->
             askBundlePassword(activity) { password ->
@@ -119,19 +94,6 @@ object SubscribeFlows {
             }
             return
         }
-        // An MRTT subscription asks the same as an https one: into this group, or a group of its own by the name it carries.
-        val inline = InlineSubscriptions.find(content)
-        if (inline.isNotEmpty()) {
-            fun subscribe() = inline.forEach { addSubscription(activity, it, "") }
-            if (DataStore.mobileListMode == "groups") {
-                MobileAlertDialogBuilder(activity).setTitle(R.string.qmobile_import_url)
-                    .setItems(arrayOf(activity.getString(R.string.qmobile_import_url_to_group),
-                        activity.getString(R.string.qmobile_import_url_subscription))) { _, choice ->
-                        if (choice == 0) importInto(activity, inline.joinToString("\n"), gid) else subscribe()
-                    }.show()
-            } else subscribe()
-            return
-        }
         if (ProviderLinks.isProviderLink(content)) {
             // RSA key parsing and authenticated decryption must not stall the main thread.
             runOnDefaultDispatcher {
@@ -141,14 +103,17 @@ object SubscribeFlows {
                     if (decoded == null) notify(activity, activity.getString(R.string.provider_crypto_import_error))
                     else if (SubscriptionCrypto.isHttpUrl(decoded.data)) {
                         addSubscription(activity, content, decoded.name.ifBlank { hostOf(decoded.data) })
-                    } else if (InlineSubscriptions.find(decoded.data).isNotEmpty()) importText(activity, decoded.data, gid)
-                    else importInto(activity, decoded.data, gid)
+                    } else importInto(activity, decoded.data, gid)
                 }
             }
             return
         }
         if (UrlText.currentScheme(content).startsWith("rawline://")) {
             openDeepLink(activity, UrlText.currentScheme(content), gid)
+            return
+        }
+        if (!content.contains('\n') && content.startsWith(Mrtt.SUBSCRIPTION_SCHEME, ignoreCase = true)) {
+            importBundle(activity, content, gid)
             return
         }
         subscribeLink(content)?.let {
@@ -204,7 +169,7 @@ object SubscribeFlows {
         val batch = ArrayList<String>()
         for (payload in payloads.map { it.trim() }.filter { it.isNotEmpty() }) {
             val single = payload.startsWith("http://") || payload.startsWith("https://") ||
-                UrlText.currentScheme(payload).startsWith("rawline://") || ProviderLinks.isProviderLink(payload) || InlineSubscriptions.find(payload).isNotEmpty() || subscribeLink(payload) != null
+                UrlText.currentScheme(payload).startsWith("rawline://") || ProviderLinks.isProviderLink(payload) || subscribeLink(payload) != null
             if (single) importText(activity, payload, gid) else batch.add(payload)
         }
         if (batch.isNotEmpty()) importInto(activity, batch.joinToString("\n"), gid)
@@ -213,9 +178,7 @@ object SubscribeFlows {
     /** Adds a subscription link (rawline://addsub, clash://install-config, a pasted URL) without asking. */
     fun addSubscription(activity: FragmentActivity, url: String, name: String) {
         runOnDefaultDispatcher {
-            val inline = InlineSubscriptions.isLink(url)
-            val id=if (inline) addInline(url, name) else SubscriptionClient.subscribeUrl(url, name, true)
-            if (inline && id <= 0) onMainDispatcher { notify(activity, ru("Некорректная подписка MRTT")) }
+            val id=SubscriptionClient.subscribeUrl(url, name, true)
             if (id > 0) {
                 GroupRepo.setCurrent(id)
                 onMainDispatcher {
@@ -226,24 +189,12 @@ object SubscribeFlows {
         }
     }
 
-    /** The link itself is the address, so it is stored here: a long one does not fit a call to the service process. */
-    private suspend fun addInline(url: String, name: String): Long {
-        val link = url.trim()
-        val title = if (link.startsWith("mrttsub://", ignoreCase = true)) InlineSubscriptions.name(link)?.let { name.ifBlank { it } } else name
-        if (title.isNullOrBlank()) return -1L
-        // The link says the same every time: nothing to fetch on a schedule.
-        val group = GroupRepo.add(ProxyGroup(name = title, url = link, skipAutoUpdate = true))
-        SubscriptionClient.refreshGroup(group.id, false)
-        return group.id
-    }
-
     /**
      * rawline://addsub/<base64 of "url#name"> (handle_deeplink_impl) or clash://install-config?url=&name=;
      * null for any other text. An addsub link whose payload does not decode is null too (the desktop ignores it).
      */
     fun subscribeLink(text: String): SubscribeLink? {
         val content = text.trim()
-        InlineSubscriptions.find(content).singleOrNull()?.let { return SubscribeLink(it, "") }
         if (content.contains('\n')) return null
         // The foreground clipboard probe only classifies encrypted links; the confirmation flow decodes on IO.
         if (ProviderLinks.isEncrypted(content)) return SubscribeLink(content, "")
@@ -373,7 +324,7 @@ object SubscribeFlows {
         }
     }
 
-    /** One link that may carry a whole set of servers: a set asks whether it goes to this group or becomes a subscription. */
+    /** One link that may carry a whole set of servers: a set asks whether it goes to this group or to one of its own. */
     private fun importBundle(activity: FragmentActivity, link: String, gid: Long) {
         runOnDefaultDispatcher {
             val servers = runCatching { ProfileTextImport.parse(link) }.getOrDefault(emptyList())
@@ -386,7 +337,13 @@ object SubscribeFlows {
                     .setTitle(activity.resources.getQuantityString(R.plurals.qmobile_bundle_title, servers.size, servers.size))
                     .setItems(arrayOf(activity.getString(R.string.qmobile_bundle_new_group),
                         activity.getString(R.string.qmobile_bundle_to_group, current))) { _, choice ->
-                        if (choice == 0) askGroupName(activity, servers.first().name) { name -> addSubscription(activity, link, name) } else importInto(activity, link, target)
+                        if (choice == 0) askGroupName(activity, servers.first().name) { name ->
+                            runOnDefaultDispatcher {
+                                val group = GroupRepo.add(ProxyGroup(name = name))
+                                GroupRepo.setCurrent(group.id)
+                                importInto(activity, link, group.id)
+                            }
+                        } else importInto(activity, link, target)
                     }
                     .setNegativeButton(android.R.string.cancel, null).show()
             }

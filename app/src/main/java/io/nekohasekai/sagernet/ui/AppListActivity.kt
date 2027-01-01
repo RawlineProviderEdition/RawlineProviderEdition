@@ -48,17 +48,16 @@ class AppListActivity : ThemedActivity() {
     companion object {
         const val EXTRA_PACKAGES = "packages"
         private const val EXTRA_UNKNOWN_ENTRY = "unknownEntry"
-        private const val EXTRA_SINGLE = "single"
         private const val SWITCH = "switch"
         private const val STATE_SELECTED = "selected"
         private const val STATE_SYSTEM_APPS = "systemApps"
     }
 
-    /** [unknownEntry] lists [RouteRule.UNKNOWN_PACKAGE] first, as the row for connections without a known app; [single] closes the list on the first tap. */
-    class Contract(private val unknownEntry: Boolean = false, private val single: Boolean = false) : ActivityResultContract<List<String>, List<String>?>() {
+    /** [unknownEntry] lists [RouteRule.UNKNOWN_PACKAGE] first, as the row for connections without a known app. */
+    class Contract(private val unknownEntry: Boolean = false) : ActivityResultContract<List<String>, List<String>?>() {
         override fun createIntent(context: Context, input: List<String>) =
             Intent(context, AppListActivity::class.java).putStringArrayListExtra(EXTRA_PACKAGES, ArrayList(input))
-                .putExtra(EXTRA_UNKNOWN_ENTRY, unknownEntry).putExtra(EXTRA_SINGLE, single)
+                .putExtra(EXTRA_UNKNOWN_ENTRY, unknownEntry)
 
         override fun parseResult(resultCode: Int, intent: Intent?): List<String>? =
             if (resultCode == RESULT_OK) intent?.getStringArrayListExtra(EXTRA_PACKAGES) else null
@@ -108,17 +107,10 @@ class AppListActivity : ThemedActivity() {
         }
 
         fun handlePayload(payloads: List<String>) {
-            if (!payloads.contains(SWITCH)) return
-            binding.itemcheck.isChecked = item.packageName in selected
-            binding.itemcheck.visibility = if (single && item.packageName !in selected) View.GONE else View.VISIBLE
+            if (payloads.contains(SWITCH)) binding.itemcheck.isChecked = item.packageName in selected
         }
 
         override fun onClick(v: View?) {
-            if (single) {
-                setResult(RESULT_OK, Intent().putStringArrayListExtra(EXTRA_PACKAGES, arrayListOf(item.packageName)))
-                finish()
-                return
-            }
             if (!selected.remove(item.packageName)) selected.add(item.packageName)
             appsAdapter.notifyItemChanged(bindingAdapterPosition, SWITCH)
             updateSubtitle()
@@ -198,7 +190,6 @@ class AppListActivity : ThemedActivity() {
     private val appsAdapter = AppsAdapter()
     private var sysApps = false
     private var unknownEntry = false
-    private var single = false
 
     private fun sorted(list: List<AppItem>) =
         list.sortedWith(compareBy({ !it.unknown }, { it.packageName !in selected }, { it.label }))
@@ -206,7 +197,7 @@ class AppListActivity : ThemedActivity() {
     private fun refilter() = appsAdapter.filter.filter(binding.search.text?.toString() ?: "")
 
     private fun updateSubtitle() {
-        if (!single) supportActionBar?.subtitle = getString(R.string.picker_selected, selected.size)
+        supportActionBar?.subtitle = getString(R.string.picker_selected, selected.size)
     }
 
     @UiThread
@@ -228,7 +219,6 @@ class AppListActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        single = intent.getBooleanExtra(EXTRA_SINGLE, false)
 
         binding = LayoutAppListBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -251,7 +241,7 @@ class AppListActivity : ThemedActivity() {
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.apply {
-            setTitle(if (single) R.string.select_app else R.string.select_apps)
+            setTitle(R.string.select_apps)
             setDisplayHomeAsUpEnabled(true)
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
@@ -293,13 +283,11 @@ class AppListActivity : ThemedActivity() {
     }
 
     private fun finishWithResult() {
-        if (!single) setResult(RESULT_OK, Intent().putStringArrayListExtra(EXTRA_PACKAGES, ArrayList(selected)))
+        setResult(RESULT_OK, Intent().putStringArrayListExtra(EXTRA_PACKAGES, ArrayList(selected)))
         finish()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        // Its items are for a list of several apps.
-        if (single) return false
         menuInflater.inflate(R.menu.app_list_menu, menu)
         return true
     }

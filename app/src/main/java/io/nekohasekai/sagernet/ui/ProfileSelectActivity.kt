@@ -28,7 +28,7 @@ class ProfileSelectActivity : ThemedActivity(R.layout.layout_empty),
                     hideAutoSelectors = !intent.getBooleanExtra(EXTRA_ALLOW_AUTO_SELECTORS, false),
                 )
             )
-            .commitNowAllowingStateLoss()
+            .commitAllowingStateLoss()
     }
 
     override fun returnProfile(profileId: Long) {

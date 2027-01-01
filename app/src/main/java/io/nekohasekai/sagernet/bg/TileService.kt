@@ -85,7 +85,8 @@ class TileService : BaseTileService(), SagerConnection.Callback {
 
     /** Without VPN consent the service could only stop again: the consent screen opens from the tile instead. */
     private fun start() {
-        if (DataStore.serviceMode != Key.MODE_VPN || BaseVpnService.prepare(this) == null) {
+        val needsVpn = DataStore.serviceMode == Key.MODE_VPN || SagerNet.isSelectedProfileManaged()
+        if (!needsVpn || BaseVpnService.prepare(this) == null) {
             SagerNet.startService()
             return
         }

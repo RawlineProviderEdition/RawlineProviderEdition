@@ -35,25 +35,22 @@ open class VkAccountStore(val slot: String) {
     private val ALIAS = "Rawline.vk.relay"
     private val hashCreationLock = Any()
     private fun storage() = AtomicFile(File(app.noBackupFilesDir,if(slot=="account") "vk-relay-account" else "vk-relay-$slot"))
-    private fun key(createIfMissing: Boolean): SecretKey {
+    private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS,null) as? SecretKey)?.let { return it }
-        if (!createIfMissing) throw IllegalStateException("VK relay keystore key missing")
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-    @Synchronized private fun read(): JSONObject = locked {
-        runCatching {
-            val bytes = storage().readFully()
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE,key(createIfMissing = false),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
-            JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
-        }.getOrElse { JSONObject() }
-    }
+    @Synchronized private fun read(): JSONObject = runCatching {
+        val bytes = storage().readFully()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+        JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
+    }.getOrElse { JSONObject() }
     @Synchronized private fun write(json: JSONObject) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key(createIfMissing = true)) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()) }
         val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
         val file = storage(); val output = file.startWrite()
         try { output.write(bytes); file.finishWrite(output) } catch(error: Exception) { file.failWrite(output); throw error }
@@ -79,8 +76,6 @@ open class VkAccountStore(val slot: String) {
         check(stored.has("cookies")==session.has("cookies") && stored.optString("bindingId")==session.optString("bindingId")) { "Привязка VK была изменена" }
         write(session)
     }
-    /** An account is here, even one whose session can no longer be read. */
-    fun stored() = storage().baseFile.exists()
     fun linked() = read().optJSONObject("cookies")?.toString()?.contains("remixsid=") == true
     /** The device of this account's own calls (auth.anonymLogin with the call token), kept so VK sees one device. */
     fun deviceId(): String = locked {
@@ -91,32 +86,6 @@ open class VkAccountStore(val slot: String) {
     fun sessionCookies(): Map<String,String> {
         val cookies=read().optJSONObject("cookies") ?: return emptyMap()
         return cookies.keys().asSequence().associateWith { cookies.optString(it) }
-    }
-    internal fun exportSnapshot(): JSONObject? = locked {
-        val session = read()
-        if (!session.has("cookies") && session.optString("token").isBlank() && session.optString("longToken").isBlank()) return@locked null
-        JSONObject(session.toString())
-    }
-    internal fun importSnapshot(
-        cookies: Map<String, String>,
-        userAgent: String,
-        token: String,
-        longToken: String,
-        expiresSec: Long,
-        user: String,
-        deviceId: String
-    ) = locked {
-        val session = JSONObject()
-        if (cookies.isNotEmpty()) session.put("cookies", JSONObject(cookies))
-        if (userAgent.isNotBlank()) session.put("userAgent", userAgent)
-        if (token.isNotBlank()) session.put("token", token)
-        if (longToken.isNotBlank()) session.put("longToken", longToken)
-        if (expiresSec > 0L) session.put("expiresAt", expiresSec * 1000L)
-        if (user.isNotBlank()) session.put("user", user)
-        session.put("deviceId", deviceId.ifBlank { java.util.UUID.randomUUID().toString() })
-        session.put("authClient", "qwdtt-account-turn")
-        session.put("bindingId", java.util.UUID.randomUUID().toString())
-        write(session)
     }
     fun sessionUserAgent() = read().optString("userAgent")
     fun linkSession(cookies: Map<String,String>, userAgent: String) = locked {
@@ -168,7 +137,6 @@ open class VkAccountStore(val slot: String) {
         synchronized(AccountLab) {
             val ids = AccountLab.linkedVk().associateWith { AccountLab.vk(it).uiInfo().displayName }
             AccountLab.checkVkIdentity(slot,id,ids)?.let { return it }
-            AccountLab.beforeBinding("vk")
             locked {
                 check(previous.toString() == read().toString())
                 if (ids[slot] == id && previous.has("deviceId")) candidate.put("deviceId",previous.getString("deviceId"))
@@ -211,8 +179,6 @@ open class VkAccountStore(val slot: String) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             // Other bound VK accounts keep serving the profiles; only the last one switches them to manual hashes.
             if(AccountLab.vkSlots().any { it!=slot && AccountLab.vk(it).linked() }) { unlink(); return@withContext }
-            val keys = AccountLab.profilesOnFirst("vk")
-            val owners = AccountLab.ownersOnFirst("vk")
             val groups = mutableSetOf<Long>()
             val db = SagerDatabase.instance
             db.runInTransaction {
@@ -235,8 +201,6 @@ open class VkAccountStore(val slot: String) {
             }
             DataStore.configurationStore.putString(VkRelayAccount.DEFAULT_SOURCE,"manual")
             unlink()
-            AccountLab.keep(keys,"vk")
-            AccountLab.keepOwn(owners,"vk")
             for(group in groups) GroupRepo.postReload(group)
         }
     }

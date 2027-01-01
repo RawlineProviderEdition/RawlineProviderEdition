@@ -63,7 +63,7 @@ def prepare(kind: str, folder: Path):
             ("raw_netstack.go", "\t\treturn nil, nil, err\n\t}\n\treturn &rawPacketDevice{tun: dev}, network, nil\n", None),
         ],
         "wdttplus": [
-            ("socks_wg.go", '\t\treturn nil, nil, fmt.Errorf("создание userspace TUN: %w", err)\n\t}\n', "\ttuneNetstack(tunnelNetwork)\n\ttunDevice = newReorderTUN(tunDevice)\n"),
+            ("socks_wg.go", '\t\treturn nil, nil, fmt.Errorf("создание userspace TUN: %w", err)\n\t}\n', "\ttuneNetstack(tunnelNetwork)\n"),
         ],
     }
     for name, anchor, call in tuning[kind]:

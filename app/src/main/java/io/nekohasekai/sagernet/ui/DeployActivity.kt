@@ -74,7 +74,7 @@ class DeployActivity : ServerScreenActivity() {
             content.removeView(loading)
             if(savedInstanceState==null) supportFragmentManager.beginTransaction().replace(content.id,Screen()).commitNow()
             else screen()?.build()
-        }.holdFirstFrame(window.decorView)
+        }
         // MRTT installs run side by side, each with its own state; the toolbar button shows them while any goes.
         if(kind=="mrtt") {
             if(!intent.getBooleanExtra("directEditor",false)) MrttDeployJobs.attach(this,toolbar,this)
@@ -121,6 +121,11 @@ class DeployActivity : ServerScreenActivity() {
                 }
             }
         }
+    }
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        if(android.os.Build.VERSION.SDK_INT<34) overridePendingTransition(0,0)
     }
     override fun onSaveInstanceState(outState: Bundle) { server?.let { outState.putString("server",it.id) };outState.putString("shownConfig",shownConfig);super.onSaveInstanceState(outState) }
     private fun screen() = supportFragmentManager.fragments.filterIsInstance<Screen>().firstOrNull()

@@ -219,7 +219,6 @@ class MainActivity : ThemedActivity(),
             }
         })
 
-        FirstFrame.animate(supportFragmentManager)
         val restored = supportFragmentManager.findFragmentById(R.id.fragment_holder)
         if (savedInstanceState == null || restored is ConfigurationFragment) {
             displayFragmentWithId(homeId)
@@ -383,7 +382,7 @@ class MainActivity : ThemedActivity(),
         if (scheme == "content" || scheme == "file") return openFile(uri)
         val link = uri.toString()
         if (SubscribeFlows.subscribeLink(link) != null) displayFragmentWithId(homeId)
-        if (scheme == "mrttsub" || scheme == "happ" || scheme == "incy" || scheme == "http" || scheme == "https" || scheme == "clash" || (scheme == "rawline" || scheme == "throne") && !uri.host.equals("add", ignoreCase = true)) {
+        if (scheme == "happ" || scheme == "incy" || scheme == "http" || scheme == "https" || scheme == "clash" || (scheme == "rawline" || scheme == "throne") && !uri.host.equals("add", ignoreCase = true)) {
             SubscribeFlows.importText(this, link)
         } else {
             runOnDefaultDispatcher { importProfile(uri) }
@@ -478,9 +477,6 @@ class MainActivity : ThemedActivity(),
                 home.refresh()
                 return
             }
-        }
-        supportFragmentManager.findFragmentById(R.id.fragment_holder)?.let {
-            if (FirstFrame.isOpening(it) && it.javaClass == fragment.javaClass) return binding.drawerLayout.closeDrawers()
         }
         currentMainFragment = fragment
         val transaction=supportFragmentManager.beginTransaction()
@@ -747,9 +743,11 @@ class MainActivity : ThemedActivity(),
     private fun launchConnect() {
         try {
             connect.launch(null)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Logs.w("VPN consent dialog unavailable", e)
             VpnRequestActivity.showConsentUnavailable(this)
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            Logs.w("VPN consent dialog blocked", e)
             VpnRequestActivity.showConsentUnavailable(this)
         }
     }

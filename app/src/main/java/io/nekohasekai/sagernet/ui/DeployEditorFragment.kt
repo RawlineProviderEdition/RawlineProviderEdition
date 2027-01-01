@@ -331,7 +331,7 @@ open class DeployEditorFragment : Fragment() {
         if(s.kind=="qwdtt") { field(access,s,"dns1","DNS 1");field(access,s,"dns2","DNS 2") }
         // As on the desktop: where the profiles of this server take TURN.
         if(s.kind in listOf("qwdtt","csqtt","wdttplus","freeturn"))
-            choice(access,s,"profileLogin",ru("Вход в профилях"),listOf("vk" to ru("Аккаунт VK"),"max" to ru("Аккаунт MAX"),"teams" to "VK Teams"),default="vk")
+            choice(access,s,"profileLogin",ru("Вход в профилях"),listOf("vk" to ru("Аккаунт VK"),"teams" to "VK Teams"),default="vk")
         if(s.kind=="freeturn") {
             choice(access,s,"ftBackend",ru("VPN на сервере"),listOf("new" to ru("Новый WireGuard"),"external" to ru("Уже установлен")))
             if(s["ftBackend"]=="external") {

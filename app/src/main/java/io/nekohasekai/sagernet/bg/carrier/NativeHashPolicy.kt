@@ -85,8 +85,6 @@ object NativeHashPolicy {
                 else mergeSlots(incoming.hashes,it.hashes,it.hashSlots)
             // Everything below is the user's choice, kept like hashes and workers.
             incoming.preferTeams=it.preferTeams
-            incoming.preferMax=it.preferMax
-            if(incoming !is Mrtt) incoming.turnSource=it.turnSource
             incoming.mode=it.mode
             incoming.turnTcp=it.turnTcp
             incoming.captchaMode=it.captchaMode
@@ -112,7 +110,6 @@ object NativeHashPolicy {
                     incoming.binding == it.binding && incoming.serverAccess == it.serverAccess) {
                     incoming.provider=it.provider
                     incoming.useServer=it.useServer
-                    incoming.turnSource=it.turnSource
                 }
             }
             if(incoming is WdttPlus && it is WdttPlus) {
@@ -144,8 +141,6 @@ object NativeHashPolicy {
         if (incoming.type == "freeturn") {
             for (key in listOf("relay_transport", "threads", "streams_per_cred", "dns_mode")) if (old.contains(key)) current[key] = old[key]
             current["prefer_teams"] = old.bool("prefer_teams")
-            current["prefer_max"] = old.bool("prefer_max")
-            if (old.contains("turn_source")) current["turn_source"] = old["turn_source"]
         } else {
             if (old.contains("dns")) current["dns"] = old["dns"]
             if (old.string("transport") == current.string("transport")) {

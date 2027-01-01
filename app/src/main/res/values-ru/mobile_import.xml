@@ -5,7 +5,7 @@
     <string name="qmobile_all_groups">Все группы</string>
     <plurals name="qmobile_bundle_title"><item quantity="one">В ссылке %d сервер</item><item quantity="few">В ссылке %d сервера</item><item quantity="many">В ссылке %d серверов</item><item quantity="other">В ссылке %d сервера</item></plurals>
     <string name="qmobile_group_name">Название группы</string>
-    <string name="qmobile_bundle_new_group">Добавить как подписку</string>
+    <string name="qmobile_bundle_new_group">Создать новую группу</string>
     <string name="qmobile_bundle_to_group">Добавить в «%s»</string>
     <string name="sub_split_xray_balancers">Разбивать балансировщики Xray на серверы</string>
     <string name="sub_split_xray_balancers_sum">Конфиг «авто» с балансировщиком Xray добавится отдельными серверами. Действует со следующего обновления подписки</string>

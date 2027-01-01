@@ -55,8 +55,7 @@ object SubscriptionFetch {
         Logs.i(">>>>>>>> " + app.getString(R.string.subs_requesting, name))
         val result = try {
             val resolved = ProviderLinks.decodeChecked(url)?.data ?: url
-            if (InlineSubscriptions.isLink(resolved)) Result(resolved.trim(), SubUserInfo(), null)
-            else if (!encrypted && resolved.startsWith("content://", ignoreCase = true)) readContent(resolved)
+            if (!encrypted && resolved.startsWith("content://", ignoreCase = true)) readContent(resolved)
             else {
                 require(SubscriptionCrypto.isHttpUrl(resolved))
                 request(resolved, identity)

@@ -1,5 +1,4 @@
 package app.rawline.mobile.outbound.types
-import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.outbound.*
 import app.rawline.mobile.outbound.json.*
 import app.rawline.mobile.outbound.link.*
@@ -133,7 +132,7 @@ class OpenFlux:Outbound("openflux"),NativeCarrier {
             val out=java.io.ByteArrayOutputStream()
             val buffer=ByteArray(4096)
             while(!deflater.finished()) out.write(buffer,0,deflater.deflate(buffer))
-            PREFIX+PlainBase64.encodeUrl(out.toByteArray())
+            PREFIX+java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
         } finally { deflater.end() }
     }
 

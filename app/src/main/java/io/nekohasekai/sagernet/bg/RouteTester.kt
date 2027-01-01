@@ -5,7 +5,6 @@ import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.database.RouteManager
 import app.rawline.mobile.database.SagerDatabase
-import app.rawline.mobile.database.SettingsMapper
 import app.rawline.mobile.ktx.Logs
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.config.GeneratedConfig
@@ -18,7 +17,6 @@ import app.rawline.mobile.outbound.types.AutoSelector
 import app.rawline.mobile.outbound.types.Custom
 import app.rawline.mobile.route.RouteProfile
 import app.rawline.mobile.ui.route.RouteJson
-import app.rawline.mobile.utils.PackageCache
 import app.rawline.core.mobile.Mobile
 import app.rawline.core.mobile.RouteTestRequest
 
@@ -123,16 +121,9 @@ object RouteTester {
         setPort(request.int("port"))
         setNetwork(request.string("network"))
         setProtocol(request.string("protocol"))
-        val packageName = request.string("package_name")
-        setPackageName(packageName)
-        if (packageName.isNotEmpty()) setUserID(userId(packageName))
+        setPackageName(request.string("package_name"))
         setInbound(request.string("inbound"))
-        setIPVersion(request.int("ip_version"))
     }
-
-    /** What the per-app VPN rule matches. An app that is not installed counts as one that is not selected. */
-    private fun userId(packageName: String): Int = PackageCache.snapshot().packageMap[packageName]
-        ?: (if (DataStore.proxyApps && DataStore.bypass) SettingsMapper.generatorSettings().perAppAllowedUids.firstOrNull() else null) ?: -1
 
     private fun response(
         result: JsonObject, origins: List<RouteRuleOrigin>, outboundNames: Map<String, String>, routeId: Long, builtWith: String,

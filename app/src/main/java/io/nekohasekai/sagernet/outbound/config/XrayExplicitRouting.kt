@@ -48,7 +48,7 @@ internal object XrayExplicitRouting {
     private fun outbounds(config: JsonObject): List<JsonObject> = config.array("outbounds").filterIsInstance<JsonObject>()
 
     private fun directTags(config: JsonObject): Set<String> =
-        outbounds(config).filter { it.string("protocol").lowercase() in setOf("freedom", "direct") }.map { it.string("tag") }.toSet()
+        outbounds(config).filter { it.string("protocol") == "freedom" }.map { it.string("tag") }.toSet()
 
     /**
      * Where the explicit traffic goes when none of the copied rules matches: the balancer or proxy of the provider's

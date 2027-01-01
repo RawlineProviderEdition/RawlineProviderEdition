@@ -24,15 +24,6 @@ object CarrierPool {
     private val entries=mutableMapOf<String,Entry>()
     private val probeStartup=NativeProbeStartupGate()
     fun activePlan(key:String):CarrierPlan?=synchronized(entries) { entries[key]?.takeUnless { it.closing }?.plan }
-    /** The user's running session [config] would share, given the same password. */
-    fun connectedPlan(kind:CarrierKind,config:String):CarrierPlan?=synchronized(entries) {
-        entries.values.firstOrNull { it.interactive && !it.latencyProbe && !it.closing &&
-            NativeSessionPolicy.sameAccess(it.plan.kind,it.plan.privateJson,kind,config) }?.plan
-    }
-    /** The user's running sessions of [kind]. */
-    fun connectedPlans(kind:CarrierKind):List<CarrierPlan> =synchronized(entries) {
-        entries.values.filter { it.interactive && !it.latencyProbe && !it.closing && it.plan.kind==kind }.map { it.plan }
-    }
     fun isActive(plan:CarrierPlan)=synchronized(entries) { entries[plan.key]?.let { !it.closing && it.plan===plan }==true }
     private fun expiredMessage() = app.getString(R.string.freeturn_vk_session_expired)
 

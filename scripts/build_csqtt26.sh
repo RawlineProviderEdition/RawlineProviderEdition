@@ -46,7 +46,7 @@ rustup target add --toolchain 1.97.1 "$RUST"
 cargo +1.97.1 install cargo-ndk --version 4.1.2 --locked --root "$RUNNER_TEMP/rawline-cargo-tools"
 export PATH="$RUNNER_TEMP/rawline-cargo-tools/bin:$PATH"
 export CARGO_TARGET_DIR="$SOURCE/rust-build"
-(cd "$SOURCE/csqtt/rust-client"; cargo +1.97.1 ndk -t "$ABI" -P 24 build --release --locked)
+(cd "$SOURCE/csqtt/rust-client"; cargo +1.97.1 ndk -t "$ABI" -P 26 build --release --locked)
 cp "$CARGO_TARGET_DIR/$RUST/release/client" "$OUT/libcsqtt26.so"
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$OUT/libcsqtt26.so" | grep -q 'Type:.*DYN'
 { cat "$SOURCE/csqtt/LICENSE"; printf '\n'; cat "$SOURCE/csqtt/NOTICE"; } > "$OUT/CSQTT26-LICENSE"

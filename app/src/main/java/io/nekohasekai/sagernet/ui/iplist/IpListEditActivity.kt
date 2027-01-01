@@ -1,6 +1,5 @@
 package app.rawline.mobile.ui.iplist
 
-import app.rawline.mobile.ui.FirstFrame
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -641,7 +640,6 @@ class IpListEditActivity : ThemedActivity(R.layout.layout_ip_list_edit) {
             intent.getBooleanExtra(EXTRA_URL_SOURCE, false),
             intent.getBooleanExtra(EXTRA_FROM_CLIPBOARD, false),
         )
-        FirstFrame.hold(window.decorView) { bound }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { model.version.collect { render() } }
@@ -697,9 +695,6 @@ class IpListEditActivity : ThemedActivity(R.layout.layout_ip_list_edit) {
         }
     }
 
-    /** The stored list, not the empty form, is on the screen. */
-    private var bound = false
-
     private fun render() {
         val m = model
         supportActionBar?.setTitle(
@@ -711,7 +706,6 @@ class IpListEditActivity : ThemedActivity(R.layout.layout_ip_list_edit) {
         )
         header?.bind()
         adapter.sync()
-        bound = m.loaded
         val state = listOf(m.loaded, m.missing, m.scanOwned, m.fetching, m.saving, m.rowCount() > 0).toString()
         if (state != menuState) {
             menuState = state

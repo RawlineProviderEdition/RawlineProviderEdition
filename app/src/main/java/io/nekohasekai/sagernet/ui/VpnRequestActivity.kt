@@ -23,7 +23,9 @@ import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.GroupRepo
 import app.rawline.mobile.database.ProfileManager
 import app.rawline.mobile.ktx.Logs
+import app.rawline.mobile.ktx.app
 import app.rawline.mobile.ktx.broadcastReceiver
+import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.policy.SubscriptionAccessPolicy
 import app.rawline.mobile.utils.Theme
 
@@ -54,9 +56,11 @@ class VpnRequestActivity : AppCompatActivity() {
     private fun launchConnect() {
         try {
             connect.launch(null)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Logs.w("VPN consent dialog unavailable", e)
             showConsentUnavailable(ContextThemeWrapper(this, Theme.getTheme())) { finish() }
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            Logs.w("VPN consent dialog blocked", e)
             showConsentUnavailable(ContextThemeWrapper(this, Theme.getTheme())) { finish() }
         }
     }
@@ -73,11 +77,17 @@ class VpnRequestActivity : AppCompatActivity() {
             context: Context,
             input: Void?,
         ): SynchronousResult<Boolean>? {
-            if (DataStore.serviceMode == Key.MODE_VPN) VpnService.prepare(context)?.let { intent ->
-                cachedIntent = intent
-                return null
+            val needsVpn = DataStore.serviceMode == Key.MODE_VPN || SagerNet.isSelectedProfileManaged()
+            if (needsVpn) {
+                if (DataStore.serviceMode != Key.MODE_VPN) {
+                    DataStore.serviceMode = Key.MODE_VPN
+                }
+                VpnService.prepare(context)?.let { intent ->
+                    cachedIntent = intent
+                    return null
+                }
             }
-            SagerNet.startService()
+            startServiceSafely(context)
             return SynchronousResult(false)
         }
 
@@ -86,12 +96,21 @@ class VpnRequestActivity : AppCompatActivity() {
 
         override fun parseResult(resultCode: Int, intent: Intent?) =
             if (resultCode == Activity.RESULT_OK) {
-                SagerNet.startService()
+                startServiceSafely(app)
                 false
             } else {
                 Logs.e("Failed to start VpnService: $intent")
                 true
             }
+
+        private fun startServiceSafely(context: Context) {
+            try {
+                SagerNet.startService()
+            } catch (e: RuntimeException) {
+                Logs.e("Failed to start VPN service", e)
+                Toast.makeText(context, e.readableMessage, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     companion object {
@@ -103,16 +122,23 @@ class VpnRequestActivity : AppCompatActivity() {
         fun showConsentUnavailable(context: Context, onDismiss: () -> Unit = {}) {
             val command = "adb shell appops set ${context.packageName} ACTIVATE_VPN allow"
             val activeManaged = runCatching {
-                val activeGroupId = listOf(DataStore.currentProfile, DataStore.selectedProxy)
-                    .firstOrNull { it > 0L }
-                    ?.let { ProfileManager.getProfile(it)?.groupId }
+                if (SagerNet.isSelectedProfileManaged()) return@runCatching true
+                val activeGroupId = listOf(DataStore.selectedProxy, DataStore.currentProfile)
+                    .firstNotNullOfOrNull { id ->
+                        id.takeIf { it > 0L }?.let { ProfileManager.getProfile(it)?.groupId }
+                    }
                     ?: DataStore.currentGroupId()
                 val activeGroup = activeGroupId.takeIf { it > 0L }?.let { GroupRepo.get(it) }
                 SubscriptionAccessPolicy.isManaged(activeGroup)
             }.getOrDefault(false)
+            val messageRes = if (activeManaged) {
+                R.string.vpn_dialog_missing_message_managed
+            } else {
+                R.string.vpn_dialog_missing_message
+            }
             val dialog = MobileAlertDialogBuilder(context)
                 .setTitle(R.string.vpn_dialog_missing_title)
-                .setMessage(context.getString(R.string.vpn_dialog_missing_message, context.packageName))
+                .setMessage(context.getString(messageRes, context.packageName))
                 .setNeutralButton(R.string.vpn_dialog_copy_command) { _, _ -> SagerNet.trySetPrimaryClip(command) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .setOnDismissListener { onDismiss() }

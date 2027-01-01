@@ -400,30 +400,8 @@ data class ProxyEntity(
         @Query("SELECT * FROM `profiles` WHERE `type` IN (:types) ORDER BY `id`")
         fun getByTypes(types: List<String>): List<ProxyEntity>
 
-        @Query(
-            "SELECT `id`, `type`, `name`, `gid`, `user_order`, `latency`, `latency_at`, `dl_speed`, " +
-                "`ul_speed`, `test_country`, `ip_out`, '' AS `outbound_json`, `traffic_dl`, `traffic_up`, " +
-                "NULL AS `test_error`, '' AS `service_checks`, '{}' AS `endpoint_json` FROM `profiles` WHERE `id` = :proxyId"
-        )
-        fun getDisplayMetaById(proxyId: Long): ProxyEntity?
-
         @Query("SELECT * FROM `profiles` WHERE `id` IN (:proxyIds)")
         fun getEntities(proxyIds: List<Long>): List<ProxyEntity>
-
-        fun getByIdSafe(proxyId: Long): ProxyEntity? = try {
-            getById(proxyId)
-        } catch (_: android.database.sqlite.SQLiteBlobTooBigException) {
-            getDisplayMetaById(proxyId)
-        }
-
-        fun getEntitiesSafe(proxyIds: List<Long>): List<ProxyEntity> {
-            if (proxyIds.isEmpty()) return emptyList()
-            return try {
-                getEntities(proxyIds)
-            } catch (_: android.database.sqlite.SQLiteBlobTooBigException) {
-                proxyIds.mapNotNull { getByIdSafe(it) }
-            }
-        }
 
         @Query("SELECT COUNT(*) FROM `profiles` WHERE `gid` = :groupId")
         fun countByGroup(groupId: Long): Long

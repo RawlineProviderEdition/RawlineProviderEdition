@@ -62,9 +62,9 @@ class MrttMonitoringActivity : ServerScreenActivity() {
         toolbar.menu.add(ru("Обновить")).setIcon(R.drawable.ic_mobile_refresh).setShowAsActionFlags(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             .setOnMenuItemClickListener { poll(); true }
         val content = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24)) }
-        progress = ui.toolbarSpinner(toolbar)
+        progress = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
         status = ui.text("", 14f, MobilePalette.muted).apply { visibility = View.GONE; setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(4)) }
-        content.addView(status)
+        content.addView(progress); content.addView(status)
         content.addView(ui.section(ru("Сервер")))
         content.addView(ui.card().apply {
             usage(this, "cpu", ru("Процессор")); usage(this, "memory", ru("Память")); usage(this, "disk", ru("Диск"))
@@ -107,7 +107,7 @@ class MrttMonitoringActivity : ServerScreenActivity() {
             if (loaded == null) { finish(); return@launch }
             server = loaded; admin = QwdttAdmin(loaded); toolbar.subtitle = loaded["host"]
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) poll()
-        }.holdFirstFrame(window.decorView)
+        }
     }
 
     override fun onResume() { super.onResume(); poll() }
@@ -149,11 +149,11 @@ class MrttMonitoringActivity : ServerScreenActivity() {
             try {
                 while (true) {
                     val answer = withContext(Dispatchers.IO) { runCatching { admin.monitoring() } }
-                    progress.visibility = View.INVISIBLE
+                    progress.visibility = View.GONE
                     show(answer.getOrElse { message(it.message?.let(::ru) ?: it.javaClass.simpleName); return@launch })
                     delay(3_000)
                 }
-            } finally { progress.visibility = View.INVISIBLE }
+            } finally { progress.visibility = View.GONE }
         }
     }
 

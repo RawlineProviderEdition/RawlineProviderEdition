@@ -65,7 +65,7 @@ func newIPsec(ctx context.Context, protocol, tag string, options ipsecOptions) (
 	openUnderlay := func(ctx context.Context, remote *net.UDPAddr) (*net.UDPConn, net.IP, error) {
 		control := networkManager.ProtectFunc()
 		if control == nil && networkManager.AutoDetectInterface() {
-			control = networkManager.AutoDetectInterfaceFunc(nil)
+			control = networkManager.AutoDetectInterfaceFunc()
 		}
 		probe, err := (&net.Dialer{Control: control}).DialContext(ctx, "udp4", remote.String())
 		if err != nil {

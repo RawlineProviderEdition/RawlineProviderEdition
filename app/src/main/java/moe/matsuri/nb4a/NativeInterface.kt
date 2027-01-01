@@ -1,6 +1,5 @@
 package moe.matsuri.nb4a
 
-import go.Seq
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -73,7 +72,7 @@ class NativeInterface : PlatformInterface {
 
     // VPN + root: sing-tun's auto-redirect runs in the root helper, never here.
     override fun usePlatformAutoRedirect(): Boolean = try {
-        DataStore.serviceMode == Key.MODE_VPN && DataStore.rootVpnRedirect && !SagerNet.isSelectedProfileManaged()
+        DataStore.serviceMode == Key.MODE_VPN && DataStore.rootVpnRedirect
     } catch (_: Throwable) {
         false
     }
@@ -144,7 +143,7 @@ class NativeInterface : PlatformInterface {
     // Registered synchronously so DefaultInterface() is populated before the box's first dial.
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         runBlocking {
-            DefaultNetworkListener.start(monitorKey(listener)) { network ->
+            DefaultNetworkListener.start(listener) { network ->
                 checkDefaultInterfaceUpdate(listener, network)
             }
         }
@@ -152,21 +151,8 @@ class NativeInterface : PlatformInterface {
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         runBlocking {
-            DefaultNetworkListener.stop(monitorKey(listener))
+            DefaultNetworkListener.stop(listener)
         }
-    }
-
-    private data class MonitorKey(val refnum: Int)
-
-    /**
-     * The bridge wraps the core's monitor in a new Java object on every call, so start and close never hand over the
-     * same one: every box closed since the app started stayed registered, and each held the next network change back
-     * for up to a second. The number of the Go object behind the wrapper is the same while the listener is registered.
-     */
-    private fun monitorKey(listener: InterfaceUpdateListener): Any {
-        val refnum = (listener as? Seq.Proxy)?.incRefnum() ?: return listener
-        Seq.destroyRef(refnum)
-        return MonitorKey(refnum)
     }
 
     private class IfaceReportState {

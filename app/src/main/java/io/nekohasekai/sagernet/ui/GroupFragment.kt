@@ -115,7 +115,6 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
         groupListView.adapter = groupAdapter
         ItemTouchHelper(DragCallback()).attachToRecyclerView(groupListView)
 
-        FirstFrame.hold(view) { groupAdapter.loaded }
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -247,8 +246,6 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
     private inner class GroupAdapter : RecyclerView.Adapter<GroupHolder>() {
 
         val rows = ArrayList<Row>()
-        var loaded = false
-            private set
         var states: Map<Long, Int> = emptyMap()
         var dragging = false
         private var moved = false
@@ -264,13 +261,6 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             }
             if (dragging) {
                 reloadAfterDrag = true
-                return
-            }
-            if (!loaded) {
-                // The first list is simply there; only later changes move.
-                loaded = true
-                rows.addAll(fresh)
-                @Suppress("NotifyDataSetChanged") notifyDataSetChanged()
                 return
             }
             val old = ArrayList(rows)
@@ -358,7 +348,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
             binding.groupType.text = typeText(group)
             binding.groupUrl.isVisible = group.isSubscription && !compactCards
             binding.groupUrl.text = if (app.rawline.mobile.policy.SubscriptionAccessPolicy.canViewSubscriptionUrl(group)) {
-                app.rawline.mobile.group.InlineSubscriptions.shown(group.url)
+                group.url
             } else {
                 getString(R.string.managed_by_provider)
             }

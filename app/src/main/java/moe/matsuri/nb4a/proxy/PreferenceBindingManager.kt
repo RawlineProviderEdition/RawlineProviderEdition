@@ -11,11 +11,11 @@ class PreferenceBindingManager {
         return b
     }
 
-    fun text(path: String, cacheName: String = path, raw: Boolean = false) =
-        add(PreferenceBinding(Type.Text, path).apply { this.cacheName = cacheName; this.raw = raw })
+    fun text(path: String, cacheName: String = path) =
+        add(PreferenceBinding(Type.Text, path).apply { this.cacheName = cacheName })
 
-    fun int(path: String, cacheName: String = path, blankZero: Boolean = false) =
-        add(PreferenceBinding(Type.TextToInt, path).apply { this.cacheName = cacheName; this.blankZero = blankZero })
+    fun int(path: String, cacheName: String = path) =
+        add(PreferenceBinding(Type.TextToInt, path).apply { this.cacheName = cacheName })
 
     fun bool(path: String, cacheName: String = path) =
         add(PreferenceBinding(Type.Bool, path).apply { this.cacheName = cacheName })

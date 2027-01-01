@@ -50,41 +50,42 @@ class MobileRoutingFragment : ToolbarFragment() {
             }
         }
     }
-    override fun onViewCreated(view: View, state: Bundle?) { super.onViewCreated(view,state); render().holdFirstFrame(view) }
+    override fun onViewCreated(view: View, state: Bundle?) { super.onViewCreated(view,state); render() }
     override fun onDestroyView() { column = null; super.onDestroyView() }
-    private fun render() = viewLifecycleOwner.lifecycleScope.launch {
-        val route = withContext(Dispatchers.IO) { RouteManager.current().copy() }
-        val profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getAll() }
-        fun target(id: Long): String = when (id) {
-            OutboundIds.PROXY -> getString(R.string.qmobile_route_main)
-            OutboundIds.DIRECT -> getString(R.string.qmobile_route_direct)
-            OutboundIds.WARP_BYPASS -> app.rawline.mobile.utils.ru("В обход WARP")
-            else -> profiles.firstOrNull { it.id == id }?.displayName() ?: "#$id"
-        }
-        val root = column ?: return@launch
-        root.removeAllViews()
-        root.addView(line("\u2039  " + getString(R.string.qmobile_routing)) { requireActivity().onBackPressedDispatcher.onBackPressed() })
-        root.addView(line(getString(R.string.qmobile_route_default) + "\n" + target(route.default_outbound_id)) {
-            chooseTarget(route.default_outbound_id) { id -> save(route) { it.default_outbound_id=id } }
-        })
-        root.addView(line(getString(R.string.qmobile_route_add)) { newRule(route) })
-        for ((index, rule) in route.rules.withIndex()) {
-            val matches = rule.domain_suffix + rule.domain + rule.ip_cidr + rule.package_name
-            val title = rule.name.ifBlank { matches.joinToString(", ").ifBlank { getString(R.string.qmobile_route_advanced) } }
-            val state = if (rule.disabled) " · " + getString(R.string.route_rule_off_mark) else ""
-            root.addView(line(title + "\n" + target(rule.outbound_id) + state) {
-                val toggle = getString(if (rule.disabled) R.string.route_rule_turn_on else R.string.route_rule_turn_off)
-                MobileAlertDialogBuilder(requireContext()).setTitle(title)
-                    .setItems(arrayOf(getString(R.string.qmobile_route_target),toggle,getString(R.string.iplist_duplicate),getString(R.string.qmobile_route_remove))) { _,action ->
-                        if (action==0) chooseTarget(rule.outbound_id) { id -> save(route) { it.rules[index].outbound_id=id } }
-                        else if (action==1) save(route) { it.rules[index].disabled=!rule.disabled }
-                        else if (action==2) save(route) { current -> app.rawline.mobile.route.RouteRuleCopy.of(current.rules[index],current.rules)?.let { current.rules.add(index+1,it) } }
-                        else MobileAlertDialogBuilder(requireContext()).setMessage(R.string.qmobile_route_remove)
-                            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok) { _,_ -> save(route) { it.rules.removeAt(index) } }.show()
-                    }.show()
+    private fun render() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val route = withContext(Dispatchers.IO) { RouteManager.current().copy() }
+            val profiles = withContext(Dispatchers.IO) { SagerDatabase.proxyDao.getAll() }
+            fun target(id: Long): String = when (id) {
+                OutboundIds.PROXY -> getString(R.string.qmobile_route_main)
+                OutboundIds.DIRECT -> getString(R.string.qmobile_route_direct)
+                OutboundIds.WARP_BYPASS -> app.rawline.mobile.utils.ru("В обход WARP")
+                else -> profiles.firstOrNull { it.id == id }?.displayName() ?: "#$id"
+            }
+            val root = column ?: return@launch
+            root.removeAllViews()
+            root.addView(line("\u2039  " + getString(R.string.qmobile_routing)) { requireActivity().onBackPressedDispatcher.onBackPressed() })
+            root.addView(line(getString(R.string.qmobile_route_default) + "\n" + target(route.default_outbound_id)) {
+                chooseTarget(route.default_outbound_id) { id -> save(route) { it.default_outbound_id=id } }
             })
+            root.addView(line(getString(R.string.qmobile_route_add)) { newRule(route) })
+            for ((index, rule) in route.rules.withIndex()) {
+                val matches = rule.domain_suffix + rule.domain + rule.ip_cidr + rule.package_name
+                val title = rule.name.ifBlank { matches.joinToString(", ").ifBlank { getString(R.string.qmobile_route_advanced) } }
+                val state = if (rule.disabled) " · " + getString(R.string.route_rule_off_mark) else ""
+                root.addView(line(title + "\n" + target(rule.outbound_id) + state) {
+                    val toggle = getString(if (rule.disabled) R.string.route_rule_turn_on else R.string.route_rule_turn_off)
+                    MobileAlertDialogBuilder(requireContext()).setTitle(title)
+                        .setItems(arrayOf(getString(R.string.qmobile_route_target),toggle,getString(R.string.qmobile_route_remove))) { _,action ->
+                            if (action==0) chooseTarget(rule.outbound_id) { id -> save(route) { it.rules[index].outbound_id=id } }
+                            else if (action==1) save(route) { it.rules[index].disabled=!rule.disabled }
+                            else MobileAlertDialogBuilder(requireContext()).setMessage(R.string.qmobile_route_remove)
+                                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok) { _,_ -> save(route) { it.rules.removeAt(index) } }.show()
+                        }.show()
+                })
+            }
+            root.addView(line(getString(R.string.qmobile_route_advanced)) { (requireActivity() as MainActivity).displayFragment(SettingsFragment.forScreen("app.rawline.mobile.ui.settings.RoutingSettingsFragment",getString(R.string.qmobile_route_advanced))) })
         }
-        root.addView(line(getString(R.string.qmobile_route_advanced)) { (requireActivity() as MainActivity).displayFragment(SettingsFragment.forScreen("app.rawline.mobile.ui.settings.RoutingSettingsFragment",getString(R.string.qmobile_route_advanced))) })
     }
     private fun save(snapshot: RouteProfile, change: (RouteProfile) -> Unit) {
         viewLifecycleOwner.lifecycleScope.launch {

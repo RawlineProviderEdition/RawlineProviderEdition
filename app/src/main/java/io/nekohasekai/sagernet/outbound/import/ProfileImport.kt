@@ -618,27 +618,9 @@ object ProfileImport {
             reportDocument("", listOf(parserError(message)))
         }
 
-        /** One link: a string of a list may also be a whole document, which [json] reads itself. */
-        private val SINGLE_LINK = Regex("[A-Za-z][A-Za-z0-9+.-]*://[^\\r\\n]+")
-
         /** Parser::json (SubscriptionParser.cpp): Xray first, its configs share the `outbounds` wrapper with sing-box. */
         private fun json(doc: Any, text: String, jsonDepth: Int = 0) {
             if(jsonDepth>MAX_DEPTH) { log("JSON profile nesting limit exceeded");return }
-            // MRTT's list formats: the links themselves, or objects that hold one.
-            val links = when {
-                doc is JsonArray -> doc
-                doc is JsonObject && doc.isArray("links") -> doc.array("links")
-                doc is JsonObject && doc.isArray("connections") -> doc.array("connections")
-                else -> null
-            }?.map { item ->
-                when {
-                    item is String -> item.trim()
-                    item is JsonObject && !item.contains("type") && !item.contains("protocol") ->
-                        listOf("link","uri","url").map { item.string(it).trim() }.firstOrNull { it.contains("://") }.orEmpty()
-                    else -> ""
-                }
-            }
-            if (!links.isNullOrEmpty() && links.all(SINGLE_LINK::matches)) { links.forEach { link(it, jsonDepth + 1, "") }; return }
             // Process heterogeneous arrays independently; one native transport must not hide its neighbours.
             if (doc is JsonArray) {
                 // Xray outbounds may dial through each other, so a list of nothing else is read together.

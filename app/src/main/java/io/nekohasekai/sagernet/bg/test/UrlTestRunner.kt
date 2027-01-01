@@ -8,7 +8,6 @@ import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProxyEntity
 import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.ktx.Logs
-import app.rawline.mobile.bg.carrier.CarrierPlan
 import app.rawline.mobile.bg.carrier.NativeCarrier
 import app.rawline.mobile.bg.carrier.QwdttPing
 import app.rawline.core.mobile.Mobile
@@ -43,10 +42,7 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
         }
         launch {
             runIndependentProbes(vk,MAX_PARALLEL_PROBES,{ session.cancelled },{ (it.outbound as? Qwdtt)?.probeSessionKey() },{ (it.outbound as? Qwdtt)?.vkCallKey() }) { profile ->
-                // Another MRTT profile of the connected server: its own TURN and handshake, the running tunnel stays.
-                val connected=if(profile.type=="mrtt") CarrierPlan.connectedWithOtherSettings(profile.outbound as NativeCarrier) else null
-                if(connected!=null) report(listOf(ping(profile,connected)))
-                else if(profile.type=="qwdtt") report(listOf(ping(profile))) else runRelay(profile)
+                if(profile.type=="qwdtt") report(listOf(ping(profile))) else runRelay(profile)
             }
         }
         // Each carrier gets its own HTTP probe: one slow start cannot stall a batch,
@@ -121,12 +117,12 @@ internal class UrlTestRunner(session: TestSession) : LatencySweep(session) {
     override fun report(results: List<ProbeResult>) = session.reportUrl(results)
 
     /** qWDTT is measured by its own TURN/DTLS handshake, like the original app and the desktop client. */
-    private suspend fun ping(profile: ProxyEntity, connected: CarrierPlan? = null): ProbeResult {
+    private suspend fun ping(profile: ProxyEntity): ProbeResult {
         if (session.cancelled) return ProbeResult(profile.id, error = ERROR_ABORTED, measured = false)
         // Detached so that a ping stuck in a blocking call cannot hold its probe slot past the deadline.
         // VK authorization is preparation with its own budget, as on the desktop (qwdttPingAuthBudget); the relay
         // timeout bounds the measured TURN/DTLS handshake. Under one 10 s limit a slow VK sign-in failed the server.
-        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, QWDTT_PING_AUTH_BUDGET_MS, relayTimeoutMs, connected) }
+        val attempt = PING_SCOPE.async { QwdttPing.measure(profile.id, profile.outbound as NativeCarrier, QWDTT_PING_AUTH_BUDGET_MS, relayTimeoutMs) }
         val outcome = try {
             withTimeoutOrNull(QWDTT_PING_AUTH_BUDGET_MS + relayTimeoutMs + 2_000) { attempt.await() } ?: run {
                 attempt.cancel()

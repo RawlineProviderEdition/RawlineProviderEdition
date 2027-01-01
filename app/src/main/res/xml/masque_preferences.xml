@@ -52,11 +52,6 @@
             app:icon="@drawable/ic_action_settings"
             app:key="disable_version_fallback"
             app:title="@string/masque_disable_version_fallback" />
-        <SwitchPreference
-            app:icon="@drawable/ic_baseline_multiple_stop_24"
-            app:key="detour_handshake_only"
-            app:summary="@string/masque_detour_handshake_only_sum"
-            app:title="@string/masque_detour_handshake_only" />
         <Preference
             app:icon="@drawable/ic_file_cloud_queue"
             app:key="warpGenerate"

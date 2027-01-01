@@ -28,7 +28,7 @@ object UpdateChecker {
     const val RELEASES_PAGE = "$REPOSITORY_URL/releases"
     private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20"
     private const val MANIFEST = "rawline-update.json"
-    private const val MAX_MANIFESTS = 5
+    private const val MAX_MANIFESTS = 20
     private const val MAX_MANIFEST_BYTES = 256 * 1024
 
     private fun hasManifest(release: Release) = UpdateReleaseNotes.containsMetadata(release.body) ||

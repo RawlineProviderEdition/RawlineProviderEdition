@@ -161,68 +161,16 @@
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/network_tcp"
-                                    style="@style/Widget.SagerNet.Chip.Choice"
+                                    style="@style/Widget.MaterialComponents.Chip.Choice"
                                     android:layout_width="wrap_content"
-                                    app:rippleColor="@android:color/transparent"
                                     android:layout_height="wrap_content"
                                     android:checked="true" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/network_udp"
-                                    style="@style/Widget.SagerNet.Chip.Choice"
+                                    style="@style/Widget.MaterialComponents.Chip.Choice"
                                     android:layout_width="wrap_content"
-                                    app:rippleColor="@android:color/transparent"
                                     android:layout_height="wrap_content" />
-
-                            </com.google.android.material.chip.ChipGroup>
-
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/route_rule_ip_version"
-                                android:textAppearance="?attr/textAppearanceBody2" />
-
-                            <com.google.android.material.chip.ChipGroup
-                                android:id="@+id/ip_version"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:contentDescription="@string/route_rule_ip_version"
-                                app:selectionRequired="true"
-                                app:singleSelection="true">
-
-                                <com.google.android.material.chip.Chip
-                                    android:id="@+id/ip_any"
-                                    style="@style/Widget.SagerNet.Chip.Choice"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:checked="true"
-                                    android:text="@string/route_tester_ip_any"
-                                    app:rippleColor="@android:color/transparent" />
-
-                                <com.google.android.material.chip.Chip
-                                    android:id="@+id/ip_v4"
-                                    style="@style/Widget.SagerNet.Chip.Choice"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    app:rippleColor="@android:color/transparent" />
-
-                                <com.google.android.material.chip.Chip
-                                    android:id="@+id/ip_v6"
-                                    style="@style/Widget.SagerNet.Chip.Choice"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    app:rippleColor="@android:color/transparent" />
 
                             </com.google.android.material.chip.ChipGroup>
 

@@ -32,8 +32,7 @@ import kotlinx.coroutines.withContext
 class DeployListFragment : Fragment() {
     private lateinit var body: LinearLayout
     private var load: Job? = null
-    /** What is drawn, null before the first list. */
-    private var shown: String? = null
+    private var cachedItems: List<DeployServer> = emptyList()
     private var openSwipe: MobileSwipeTile? = null
     private val kind get() = arguments?.getString("kind").takeIf { it in listOf("qwdtt", "csqtt", "mrtt", "wdttplus", "freeturn", "olcrtc") } ?: "mrtt"
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -45,9 +44,7 @@ class DeployListFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(24))
         }
-        // The list in memory is there at once; the stored one then redraws it only when it differs.
-        shown = null
-        DeployStore.cached()?.let { all -> render(all.filter { it.kind == kind && !it.isEmptyDraft() }) }
+        render(cachedItems)
         return ScrollView(requireContext()).apply {
             setBackgroundColor(MobilePalette.screen); isVerticalScrollBarEnabled = false
             addView(body); applyListInsets()
@@ -57,7 +54,6 @@ class DeployListFragment : Fragment() {
     override fun onViewCreated(view: View, state: Bundle?) {
         super.onViewCreated(view, state)
         if (kind == "mrtt") (parentFragment as? ToolbarFragment)?.toolbar?.let { MrttDeployJobs.attach(requireActivity(), it, viewLifecycleOwner) }
-        refresh()
     }
 
     override fun onResume() {
@@ -67,21 +63,16 @@ class DeployListFragment : Fragment() {
 
     private fun refresh() {
         load?.cancel()
-        val loading = viewLifecycleOwner.lifecycleScope.launch {
+        load = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
                 DeployStore.savedServers().filter { it.kind == kind }
             } }
-            result.onSuccess { items -> render(items) }
+            result.onSuccess { items -> cachedItems = items; render(items) }
                 .onFailure { Toast.makeText(requireContext(), ru("Не удалось загрузить список VPS"), Toast.LENGTH_LONG).show() }
         }
-        load = loading
-        if (shown == null) view?.let(loading::holdFirstFrame)
     }
 
     private fun render(items: List<DeployServer>) {
-        val now = items.joinToString("\n") { it.json.toString() }
-        if (now == shown && openSwipe == null) return
-        shown = now
         body.removeAllViews(); openSwipe = null
         items.forEach { server ->
             val named = server["name"].isNotBlank()

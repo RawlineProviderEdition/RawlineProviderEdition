@@ -417,7 +417,4 @@ object Hosts {
         }
         return sb.toString()
     }
-
-    @JvmStatic
-    fun wrapIpv6(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host
 }

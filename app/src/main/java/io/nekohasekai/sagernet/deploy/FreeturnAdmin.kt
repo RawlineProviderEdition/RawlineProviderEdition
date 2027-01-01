@@ -1,6 +1,5 @@
 package app.rawline.mobile.deploy
 
-import app.rawline.mobile.utils.PlainBase64
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.Session
 import org.json.JSONObject
@@ -42,9 +41,9 @@ object FreeturnRpc {
     fun withCalls(link: String, calls: String): String {
         val scheme = "freeturn://"
         if (calls.isBlank() || !link.startsWith(scheme)) return link
-        val json = JSONObject(String(PlainBase64.decodeUrl(link.removePrefix(scheme)), Charsets.UTF_8))
+        val json = JSONObject(String(java.util.Base64.getUrlDecoder().decode(link.removePrefix(scheme)), Charsets.UTF_8))
         json.put("vk", calls.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n"))
-        return scheme + PlainBase64.encodeUrl(json.toString().toByteArray(Charsets.UTF_8))
+        return scheme + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toString().toByteArray(Charsets.UTF_8))
     }
 }
 

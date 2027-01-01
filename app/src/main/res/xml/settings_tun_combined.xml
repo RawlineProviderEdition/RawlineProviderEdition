@@ -34,7 +34,6 @@
         <SwitchPreference app:defaultValue="true" app:icon="@drawable/ic_baseline_lock_24" app:key="http_proxy_auth" app:summary="@string/http_proxy_auth_sum" app:title="@string/http_proxy_auth" />
         <Preference app:icon="@drawable/baseline_undo_24" app:key="qmobileResetSocks" app:title="@string/qmobile_socks_reset" />
         <Preference app:key="sharingAddresses" app:title="@string/lan_sharing_address" app:icon="@drawable/ic_mobile_globe" />
-        <Preference app:key="sharingQr" app:icon="@drawable/ic_mobile_qr" app:widgetLayout="@layout/qmobile_preference_arrow" />
         <EditTextPreference app:icon="@drawable/ic_maps_directions_boat" app:key="inbound_socks_port" app:title="@string/local_socks_port" app:useSimpleSummaryProvider="true" />
         <EditTextPreference app:icon="@drawable/ic_maps_directions_boat" app:key="inbound_http_port" app:title="@string/local_http_port" app:useSimpleSummaryProvider="true" />
         <Preference app:key="sharingInstructions" app:selectable="false" app:summary="@string/lan_sharing_help" />

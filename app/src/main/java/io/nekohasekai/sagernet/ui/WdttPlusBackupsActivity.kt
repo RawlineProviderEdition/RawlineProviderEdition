@@ -67,7 +67,7 @@ class WdttPlusBackupsActivity : ServerScreenActivity() {
         toolbar.menu.add(ru("Обновить")).setIcon(R.drawable.ic_mobile_refresh).setShowAsActionFlags(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             .setOnMenuItemClickListener { refresh(); true }
         body = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24)) }
-        progress = ui.toolbarSpinner(toolbar)
+        progress = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
         status = ui.text("", 14f, MobilePalette.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(12), 0, 0) }
         root.addView(toolbar)
         root.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -79,28 +79,20 @@ class WdttPlusBackupsActivity : ServerScreenActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
-            server = loaded; admin = WdttPlusAdmin(loaded); toolbar.subtitle = loaded["host"]
-            info = ServerSeen.get("backups", loaded.id)
-            if (info == null) status.text = ru("Загрузка…")
-            refresh()
-        }.holdFirstFrame(window.decorView)
+            server = loaded; admin = WdttPlusAdmin(loaded); toolbar.subtitle = loaded["host"]; refresh()
+        }
     }
 
     private fun <T> request(call: () -> T, done: (T) -> Unit) {
         progress.visibility = View.VISIBLE; render()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching(call) }
-            progress.visibility = View.INVISIBLE
+            progress.visibility = View.GONE
             result.onSuccess(done).onFailure { status.text = it.message?.let(::ru) ?: it.javaClass.simpleName; render() }
         }
     }
 
-    private fun refresh() { if (this::admin.isInitialized) request({ admin.backups() }) {
-        val first = info == null
-        info = it; ServerSeen.put("backups", server.id, it)
-        status.text = ""; render()
-        if (first) ui.appear(body)
-    } }
+    private fun refresh() { if (this::admin.isInitialized) request({ admin.backups() }) { info = it; status.text = ""; render() } }
 
     private fun time(seconds: Long) = if (seconds > 0) dates.format(Date(seconds * 1000)) else "—"
 
@@ -132,7 +124,7 @@ class WdttPlusBackupsActivity : ServerScreenActivity() {
             if (backups == null || backups.length() == 0) body.addView(ui.text(ru("Копий пока нет"), 14f, MobilePalette.muted))
             else for (index in 0 until backups.length()) body.addView(backupCard(backups.getJSONObject(index)), LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(10) })
         }
-        body.addView(status)
+        body.addView(progress); body.addView(status)
     }
 
     private fun backupCard(backup: JSONObject) = ui.card().apply {

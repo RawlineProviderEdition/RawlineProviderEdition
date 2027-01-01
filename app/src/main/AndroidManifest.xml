@@ -215,7 +215,6 @@
                 <data android:scheme="happ" />
                 <data android:scheme="incy" />
                 <data android:scheme="csqtt" />
-                <data android:scheme="mrttsub" />
                 <data android:scheme="sstp" />
                 <data android:scheme="json" />
             </intent-filter>
@@ -303,15 +302,6 @@
             android:configChanges="uiMode" />
         <activity
             android:name="app.rawline.mobile.ui.profile.OpenConnectSettingsActivity"
-            android:configChanges="uiMode" />
-        <activity
-            android:name="app.rawline.mobile.ui.profile.TailscaleSettingsActivity"
-            android:configChanges="uiMode" />
-        <activity
-            android:name="app.rawline.mobile.ui.profile.NetBirdSettingsActivity"
-            android:configChanges="uiMode" />
-        <activity
-            android:name="app.rawline.mobile.ui.profile.SudokuSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="app.rawline.mobile.ui.profile.ChainSettingsActivity"

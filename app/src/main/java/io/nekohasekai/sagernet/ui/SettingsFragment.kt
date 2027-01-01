@@ -34,10 +34,7 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings),
         } else childFragmentManager.popBackStack()
     }
 
-    private val backStackListener = FragmentManager.OnBackStackChangedListener {
-        backCallback.isEnabled = childFragmentManager.backStackEntryCount > 0
-        FirstFrame.withOpening(childFragmentManager.findFragmentById(R.id.settings)) { if (view != null) syncToolbar() }
-    }
+    private val backStackListener = FragmentManager.OnBackStackChangedListener { syncToolbar() }
 
     /** Every settings screen's list scrolls under the navigation bar and clears side bars. */
     private val listInsets = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -68,11 +65,9 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings),
                 .replace(R.id.settings, SettingsPreferenceFragment())
                 .commitNowAllowingStateLoss()
             arguments?.getString(ARG_SCREEN)?.let { name ->
-                openScreen(name, arguments?.getCharSequence(ARG_SCREEN_TITLE), Bundle(), first = true)
+                openScreen(name, arguments?.getCharSequence(ARG_SCREEN_TITLE), Bundle())
             }
         }
-        // From here on: the screens these settings open with come in together with them, as one.
-        FirstFrame.animate(childFragmentManager)
         syncToolbar()
     }
 
@@ -87,8 +82,8 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings),
         return true
     }
 
-    internal fun openScreen(name: String, title: CharSequence?, extras: Bundle = Bundle(), first: Boolean = false) {
-        if (childFragmentManager.isStateSaved || FirstFrame.isOpening(childFragmentManager.findFragmentById(R.id.settings))) return
+    internal fun openScreen(name: String, title: CharSequence?, extras: Bundle = Bundle()) {
+        if (childFragmentManager.isStateSaved) return
         val fragment = childFragmentManager.fragmentFactory.instantiate(requireContext().classLoader, name)
         fragment.arguments = Bundle(extras).apply {
             putCharSequence(SettingsScreenFragment.ARG_TITLE, title)
@@ -96,14 +91,13 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings),
         childFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
             .setCustomAnimations(
-                if (first) 0 else R.anim.settings_enter,
-                if (first) 0 else R.anim.settings_exit,
+                R.anim.settings_enter,
+                R.anim.settings_exit,
                 R.anim.settings_pop_enter,
                 R.anim.settings_pop_exit)
             .replace(R.id.settings, fragment)
             .addToBackStack(null)
             .commit()
-        if (first) childFragmentManager.executePendingTransactions()
     }
 
     companion object {

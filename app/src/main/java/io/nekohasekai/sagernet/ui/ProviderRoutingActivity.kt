@@ -54,8 +54,8 @@ class ProviderRoutingActivity : ThemedActivity() {
             toolbar.title = if (intent.getBooleanExtra("details",false)) getString(R.string.provider_rules_title) else getString(R.string.provider_routing_title)
             if (state == null) supportFragmentManager.beginTransaction().replace(content.id,Screen().apply {
                 arguments = Bundle().apply { putLong("groupId",group.id); putBoolean("details",intent.getBooleanExtra("details",false)); putString("section",intent.getStringExtra("section")) }
-            }).commitNowAllowingStateLoss()
-        }.holdFirstFrame(window.decorView)
+            }).commit()
+        }
     }
 
     class Screen : PreferenceFragmentCompat() {
@@ -63,16 +63,11 @@ class ProviderRoutingActivity : ThemedActivity() {
         private var document = JsonObject()
         private val controls = mutableListOf<Preference>()
         private var saving: Job? = null
-        private var loading: Job? = null
         private val saveLock = Mutex()
         private var fullJson = false
-        override fun onViewCreated(view: android.view.View, state: Bundle?) {
-            super.onViewCreated(view, state)
-            loading?.holdFirstFrame(view)
-        }
         override fun onCreatePreferences(state: Bundle?, rootKey: String?) {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
-            loading = lifecycleScope.launch {
+            lifecycleScope.launch {
                 group = withContext(Dispatchers.IO) {
                     val gid = requireArguments().getLong("groupId")
                     val profiles = SagerDatabase.proxyDao.getByGroup(gid)
@@ -81,7 +76,6 @@ class ProviderRoutingActivity : ThemedActivity() {
                 }
                 if (group == null) return@launch
                 build()
-                if (view != null) showRowsNow()
             }
         }
         private fun build() {
@@ -392,17 +386,12 @@ class ProviderRoutingActivity : ThemedActivity() {
                         widgetLayoutResource = R.layout.provider_geo_refresh
                         text = geoUrl
                         summary = geoSummary
-                        isSelectable = true
+                        isSelectable = !fullJson
                         setOnPreferenceChangeListener { _, next ->
                             if (managedLocked) return@setOnPreferenceChangeListener false
-                            val value = (next as String).trim()
+                            val value = next as String
                             if (!value.startsWith("https://") && !value.startsWith("http://")) return@setOnPreferenceChangeListener false
-                            document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value
-                            text = value
-                            val updatedFile = ProviderGeoAssets.file(document, kind)
-                            summary = value + if (updatedFile.isFile) "\n" + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(updatedFile.lastModified())) + ", " + TrafficFormat.format(updatedFile.length()) else ""
-                            update()
-                            true
+                            document[if (kind == "geoip") "Geoipurl" else "Geositeurl"] = value; summary = value; update(); true
                         }
                     })
                 }

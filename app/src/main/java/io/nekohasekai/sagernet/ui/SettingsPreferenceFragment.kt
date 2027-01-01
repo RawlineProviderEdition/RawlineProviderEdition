@@ -29,8 +29,6 @@ open class SettingsPreferenceFragment(private val advanced: Boolean = false) : P
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.preferenceDataStore = DataStore.configurationStore
         addPreferencesFromResource(if (advanced) R.xml.global_preferences else R.xml.qmobile_settings)
-        // These two are named in Russian in the list itself.
-        for (key in listOf("qmobileAccountLab", "qmobileVkRelay")) findPreference<Preference>(key)?.let { it.title = app.rawline.mobile.utils.ru(it.title.toString()) }
         findPreference<Preference>("qmobileLogs")?.setOnPreferenceClickListener {
             (activity as? MainActivity)?.displayFragment(LogcatFragment())
             true

@@ -18,8 +18,7 @@ object MobileViewStyle {
         }
         if(root is TextView) root.setTextColor(MobilePalette.text)
         if(root is ImageView) root.imageTintList=ColorStateList.valueOf(MobilePalette.accent(root.context))
-        // Chips and switches answer a touch themselves; a second ripple left a grey stain over half of a chip.
-        if(root.isClickable && root !is MaterialCardView && root !is android.widget.EditText && root !is android.widget.CompoundButton) MobileFeedback.apply(root)
+        if(root.isClickable && root !is MaterialCardView && root !is android.widget.EditText) MobileFeedback.apply(root)
         if(root is RecyclerView) {
             root.isVerticalScrollBarEnabled=false
             root.setBackgroundColor(MobilePalette.screen)

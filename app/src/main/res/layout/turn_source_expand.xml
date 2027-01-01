@@ -1,5 +1,0 @@
-<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/turn_source_expand"
-    android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp"
-    android:background="?attr/selectableItemBackgroundBorderless"
-    android:src="@drawable/ic_mobile_chevron" android:rotation="90" android:alpha="0.65" />

@@ -859,8 +859,6 @@
     <string name="log_saved">Журнал сохранён</string>
     <string name="log_share">Поделиться журналом</string>
     <string name="masque_disable_version_fallback">Отключить откат версии</string>
-    <string name="masque_detour_handshake_only">Сменить регион через сервер, а трафик пускать напрямую</string>
-    <string name="masque_detour_handshake_only_sum">Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую на скорости вашего интернета. Нужны HTTP/3 и сервер, который пропускает UDP</string>
     <string name="masque_http_version">Версия HTTP</string>
     <string name="mieru_multiplexing">Мультиплексирование</string>
     <string name="mieru_server_ports">Диапазоны портов</string>
@@ -1431,6 +1429,7 @@
     <string name="vmess_global_padding">Глобальное заполнение</string>
     <string name="vpn_dialog_copy_command">Копировать команду</string>
     <string name="vpn_dialog_missing_message">На этом устройстве нет экрана для подтверждения доступа к VPN, поэтому Rawline не может его запросить. Выдайте его один раз через adb:\n\nadb shell appops set %1$s ACTIVATE_VPN allow\n\nлибо переключите режим службы на «Только прокси».</string>
+    <string name="vpn_dialog_missing_message_managed">На этом устройстве экран подтверждения доступа к VPN отсутствует или заблокирован системой, поэтому Rawline не может его запросить. Выдайте разрешение один раз через adb:\n\nadb shell appops set %1$s ACTIVATE_VPN allow</string>
     <string name="vpn_dialog_missing_title">Подтверждение VPN недоступно</string>
     <string name="vpn_dialog_use_proxy">Использовать режим прокси</string>
     <string name="vpn_ipv6">TUN IPv6</string>
@@ -2755,9 +2754,6 @@
     <string name="route_tester_need_input">Введите приложение, домен или IP-адрес.</string>
     <string name="route_tester_domain_is_ip">«%1$s» — это IP-адрес: введите его в поле «IP-адрес».</string>
     <string name="route_tester_bad_domain">«%1$s» — недопустимый домен.</string>
-    <string name="select_app">Выберите приложение</string>
-    <string name="route_tester_ip_any">Любая</string>
-    <string name="route_tester_other_family">«%1$s» – не IPv%2$d-адрес.</string>
     <string name="route_tester_bad_ip">«%1$s» — не IP-адрес.</string>
     <string name="route_tester_select_route">Выберите маршрутный профиль для проверки.</string>
     <string name="route_tester_failed">Проверка не удалась: %1$s</string>
@@ -2766,7 +2762,6 @@
     <string name="route_tester_no_profile">Нет профиля, с которым можно построить конфигурацию маршрутизации: сначала добавьте прокси-профиль.</string>
     <string name="route_tester_rejected">Отклонено</string>
     <string name="route_tester_rejected_by">Отклонено: %1$s</string>
-    <string name="route_tester_past_vpn">Это приложение идёт мимо VPN: так выбрано в «Режим VPN для приложений»</string>
     <string name="route_tester_dns">Обработано как DNS</string>
     <string name="route_tester_dns_by">Обработано как DNS: %1$s</string>
     <string name="route_tester_closed">Соединение было бы закрыто: %1$s</string>

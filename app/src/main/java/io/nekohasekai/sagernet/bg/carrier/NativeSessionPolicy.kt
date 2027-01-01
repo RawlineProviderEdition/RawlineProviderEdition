@@ -50,44 +50,6 @@ internal object NativeSessionPolicy {
         return config.toCompact()
     }
 
-    /** TURN transports whose server keeps one session per device. */
-    val SHARED_KINDS=listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT,CarrierKind.WDTTPLUS)
-
-    /** The same remote session and the same password: what one tunnel measures holds for the other profile. */
-    fun sameAccess(firstKind:CarrierKind,first:String,secondKind:CarrierKind,second:String):Boolean {
-        if(firstKind !in SHARED_KINDS || !sharesRemoteSession(firstKind,first,secondKind,second)) return false
-        fun password(json:String)=JsonInput.parseObject(json).let {
-            if(firstKind==CarrierKind.WDTTPLUS) it.obj("start").string("connection_password") else it.string("password")
-        }
-        return password(first).isNotEmpty() && password(first)==password(second)
-    }
-
-    private fun peerOf(kind:CarrierKind,json:String)=JsonInput.parseObject(json).let { if(kind==CarrierKind.WDTTPLUS) argument(it,"-peer") else it.string("peer") }
-
-    /**
-     * [sameAccess] for one server named by its domain in one profile and by its address in the other: as text they are
-     * two servers, and a test would sign in as the same device again. [resolve] is asked only when all else matches.
-     */
-    fun sameAccessByAddress(kind:CarrierKind,first:String,second:String,resolve:(String)->Set<String>):Boolean {
-        val peer=peerOf(kind,first);val other=peerOf(kind,second)
-        val host=LinkParser.parse("udp://$peer").host;val otherHost=LinkParser.parse("udp://$other").host
-        if(host.isEmpty() || otherHost.isEmpty() || host.equals(otherHost,ignoreCase=true)) return false
-        // The second one as if it named the server like the first; its port stays its own.
-        val named=peer.substringBeforeLast(':')+":"+other.substringAfterLast(':')
-        val renamed=JsonInput.parseObject(second).also {
-            if(kind==CarrierKind.WDTTPLUS) {
-                val args=it.array("args").strings().toMutableList();args[args.indexOf("-peer")+1]=named
-                it["args"]=app.rawline.mobile.outbound.json.JsonArray.of(*args.toTypedArray())
-            } else it["peer"]=named
-        }.toCompact()
-        return sameAccess(kind,first,kind,renamed) && resolve(host).intersect(resolve(otherHost)).isNotEmpty()
-    }
-
-    private fun argument(json:app.rawline.mobile.outbound.json.JsonObject,flag:String):String {
-        val args=json.array("args").strings();val index=args.indexOf(flag)
-        return if(index>=0) args.getOrNull(index+1).orEmpty() else ""
-    }
-
     fun sharesRemoteSession(firstKind:CarrierKind,first:String,secondKind:CarrierKind,second:String):Boolean {
         if(firstKind==CarrierKind.OPENFLUX && secondKind==CarrierKind.OPENFLUX) {
             // An OpenFlux exit serves one client at a time: a second one on any shared carrier takes the session over.
@@ -106,7 +68,7 @@ internal object NativeSessionPolicy {
             return a.string("server").isNotBlank() && a.string("server")==b.string("server") &&
                 a.int("server_port")==b.int("server_port") && a.string("username")==b.string("username")
         }
-        if(firstKind!=secondKind || firstKind !in SHARED_KINDS) return false
+        if(firstKind!=secondKind || firstKind !in listOf(CarrierKind.QWDTT,CarrierKind.CSQTT,CarrierKind.MRTT,CarrierKind.WDTTPLUS)) return false
         val a=JsonInput.parseObject(first);val b=JsonInput.parseObject(second)
         if(firstKind==CarrierKind.MRTT) {
             val host = LinkParser.parse("udp://" + a.string("peer")).host
@@ -118,8 +80,12 @@ internal object NativeSessionPolicy {
         if(firstKind==CarrierKind.CSQTT) return a.string("peer").isNotBlank() && a.string("password").isNotEmpty() &&
             a.string("peer")==b.string("peer") && a.string("password")==b.string("password")
         if(firstKind == CarrierKind.WDTTPLUS) {
-            val peer=argument(a,"-peer"); val device=argument(a,"-device-id")
-            return peer.isNotBlank() && device.isNotBlank() && peer == argument(b,"-peer") && device == argument(b,"-device-id")
+            fun value(json: app.rawline.mobile.outbound.json.JsonObject, flag: String): String {
+                val args=json.array("args").strings(); val index=args.indexOf(flag)
+                return if(index >= 0) args.getOrNull(index+1).orEmpty() else ""
+            }
+            val peer=value(a,"-peer"); val device=value(a,"-device-id")
+            return peer.isNotBlank() && device.isNotBlank() && peer == value(b,"-peer") && device == value(b,"-device-id")
         }
         return a.string("peer").isNotEmpty() && a.string("device_id").isNotEmpty() &&
             a.string("peer")==b.string("peer") && a.string("device_id")==b.string("device_id")

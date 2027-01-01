@@ -1,6 +1,5 @@
 package app.rawline.mobile.outbound.types
 
-import app.rawline.mobile.utils.PlainBase64
 import app.rawline.mobile.bg.carrier.CarrierBridgeCredentials
 import app.rawline.mobile.bg.carrier.CarrierKind
 import app.rawline.mobile.bg.carrier.NativeCarrier
@@ -13,6 +12,7 @@ import app.rawline.mobile.outbound.json.JsonObject
 import app.rawline.mobile.outbound.json.jsonObjectOf
 import app.rawline.mobile.outbound.link.Hosts
 import app.rawline.mobile.outbound.link.LinkParser
+import java.util.Base64
 
 /**
  * A FreeTurn profile: its client relays WireGuard or AmneziaWG over the TURN servers of a VK call, or straight to the
@@ -40,10 +40,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     /** The lab account's VK token: set on a launch-only copy, never stored, exported or shared. */
     @JvmField var vkToken = ""
     /** VK Teams instead of the account: the bundled qwdtt helper's guest calls (carriers/freeturn/teams.go). */
-    @JvmField var preferTeams = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.flag("freeturn", "prefer_teams") }.getOrDefault(false)
-    /** As Qwdtt.turnSource. */
-    @JvmField var turnSource = ""
-    @JvmField var preferMax = runCatching { app.rawline.mobile.outbound.RelayImportDefaults.max("freeturn") }.getOrDefault(false)
+    @JvmField var preferTeams = false
     /** Set on a launch-only copy when VK Teams is the profile's TURN source. */
     @JvmField var teams = false
     /** Another service's account (AccountLab.slotTurnAccount) on a launch-only copy: its TURN comes from the same helper. */
@@ -107,8 +104,6 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         dnsServers = obj.string("dns_servers").split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
         manualCaptcha = obj.bool("manual_captcha")
         preferTeams = obj.bool("prefer_teams")
-        preferMax = app.rawline.mobile.outbound.RelayImportDefaults.wantsMax(obj)
-        turnSource = obj.string("turn_source")
         turnHost = obj.string("turn_host").trim()
         wgConfig = obj.string("wg_config").trim()
         kcp = if (obj.contains("kcp")) obj.obj("kcp") else null
@@ -119,7 +114,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
     override fun parseFromLink(link: String): Boolean {
         val trimmed = link.trim()
         if (!trimmed.startsWith(SCHEME, ignoreCase = true)) return false
-        val payload = runCatching { JsonInput.parseObject(String(PlainBase64.decodeUrl(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
+        val payload = runCatching { JsonInput.parseObject(String(Base64.getUrlDecoder().decode(trimmed.substring(SCHEME.length)), Charsets.UTF_8)) }.getOrNull() ?: return false
         if (payload.int("v") != 1) return false
         val peer = LinkParser.parse("udp://" + payload.string("peer"))
         if (!peer.isValid) return false
@@ -142,11 +137,9 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         "dns_mode" to dnsMode, "dns_servers" to dnsServers, "manual_captcha" to manualCaptcha, "turn_host" to turnHost, "wg_config" to wgConfig).also { obj ->
         kcp?.let { obj["kcp"] = it }
         if (preferTeams) obj["prefer_teams"] = true
-        if (preferMax) obj["prefer_max"] = true
-        if (turnSource.isNotEmpty()) obj["turn_source"] = turnSource
     }
 
-    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams"); it.remove("prefer_max"); it.remove("turn_source") }
+    override fun exportIdentity(): JsonObject = exportToJson().also { it.remove("name"); it.remove("client_id"); it.remove("prefer_teams") }
 
     override fun exportToLink(): String {
         val obj = jsonObjectOf("v" to 1, "provider" to provider, "peer" to Hosts.displayAddress(server, serverPort), "transport" to relayTransport, "mode" to tunnelMode)
@@ -162,7 +155,7 @@ class Freeturn : Outbound("freeturn"), NativeCarrier {
         if (name.isNotEmpty()) obj["name"] = name
         if (links.isNotEmpty()) obj["vk"] = links
         if (wgConfig.isNotEmpty()) obj["wg"] = wgConfig
-        return SCHEME + PlainBase64.encodeUrl(obj.toString().toByteArray(Charsets.UTF_8))
+        return SCHEME + Base64.getUrlEncoder().withoutPadding().encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
     }
 
     override fun build(ctx: BuildContext): BuildResult = BuildResult(JsonObject(), "FreeTurn requires a prepared native transport bridge")

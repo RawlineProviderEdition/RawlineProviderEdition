@@ -242,7 +242,7 @@ open class GroupSettingsActivity : ServerScreenActivity(R.layout.layout_config_s
                 }
             }
             DataStore.profileCacheStore.registerChangeListener(this@GroupSettingsActivity)
-        }.holdFirstFrame(window.decorView)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

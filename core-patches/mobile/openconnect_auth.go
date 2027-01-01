@@ -19,7 +19,7 @@ func (i *Instance) OpenConnectAuth() (string, error) {
 
 func pendingOpenConnectAuth(manager adapter.EndpointManager) (string, error) {
 	for _, endpoint := range manager.Endpoints() {
-		client, ok := endpoint.(adapter.VPNAuthResponder)
+		client, ok := endpoint.(adapter.VPNAuthEndpoint)
 		if !ok {
 			continue
 		}
@@ -50,7 +50,7 @@ func replyOpenConnectAuth(manager adapter.EndpointManager, tag, challengeID, val
 	if !loaded {
 		return E.New("OpenConnect endpoint no longer exists")
 	}
-	client, ok := endpoint.(adapter.VPNAuthResponder)
+	client, ok := endpoint.(adapter.VPNAuthEndpoint)
 	if !ok || client.VPNStatus().ProtocolName != C.VPNOpenConnect {
 		return E.New("endpoint is not OpenConnect")
 	}
@@ -59,11 +59,7 @@ func replyOpenConnectAuth(manager adapter.EndpointManager, tag, challengeID, val
 		return E.New("OpenConnect authentication request has expired")
 	}
 	if cancel {
-		canceler, ok := endpoint.(interface{ CancelAuthChallenge(string) error })
-		if !ok {
-			return E.New("OpenConnect endpoint cannot cancel authentication")
-		}
-		return canceler.CancelAuthChallenge(challengeID)
+		return client.CancelAuthChallenge(challengeID)
 	}
 	if challenge.Form == nil || challenge.Browser != nil {
 		return E.New("this authentication request requires a browser")

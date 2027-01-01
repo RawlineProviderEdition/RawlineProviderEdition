@@ -52,9 +52,6 @@ import kotlinx.coroutines.withContext
 
 /** Marks the state cell standing in a removed mode switch's place. */
 private const val SWITCH_CELL = "switchCell"
-/** Servers drawn before a subscription is shown (more than a screen of them), and how many follow in each frame. */
-private const val FIRST_ROWS = 16
-private const val ROWS_PER_FRAME = 4
 
 /** Mobile dashboard backed by the existing Room repositories and subscription queue. */
 class MobileHomeFragment : ToolbarFragment() {
@@ -316,7 +313,6 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private fun selectGroup(id: Long) {
         if(reordering || id==renderedGroupId) return
-        chosenGroup=id
         groupScrollPositions[renderedGroupId]=serverScrollView?.scrollY ?: 0
         viewLifecycleOwner.lifecycleScope.launch {
             withContext(Dispatchers.IO) { GroupRepo.setCurrent(id) }
@@ -399,8 +395,7 @@ class MobileHomeFragment : ToolbarFragment() {
     /** Every tile, or only the corner ones. */
     private fun extendedTiles()=MobileHomeLayout.extendedTiles
     private data class ProfileContent(val id: Long, val type: String, val name: String?, val json: String)
-    /** [ids] is the whole subscription in list order, [profiles] only the page on the screen. */
-    private data class GroupContent(val group: ProxyGroup, val ids: List<Long>, val profiles: List<ProfileContent>, val collapsed: Boolean, val page: Int, val colors: List<Int>, val route: String = "", val warp: Set<Long> = emptySet(), val warpRoute: Boolean = false)
+    private data class GroupContent(val group: ProxyGroup, val profiles: List<ProfileContent>, val collapsed: Boolean, val page: Int, val colors: List<Int>, val route: String = "", val warp: Set<Long> = emptySet(), val warpRoute: Boolean = false)
     private val groupViews = mutableMapOf<Long, Pair<GroupContent, View>>()
     private val profilePages = mutableMapOf<Long, Int>()
     private val refreshButtons = mutableMapOf<Long, ImageButton>()
@@ -840,8 +835,6 @@ class MobileHomeFragment : ToolbarFragment() {
     }
     private val profileRows=mutableMapOf<Long,View>()
     private var renderedStructure: List<GroupContent>? = null
-    /** Set when another subscription is chosen: the rows still being added to this one are no longer needed. */
-    private var chosenGroup: Long? = null
     private var pinnedProfileIds=emptySet<Long>()
     private fun ViewGroup.childrenList(): List<View> = (0 until childCount).map { getChildAt(it) }
     fun refresh() {
@@ -850,7 +843,6 @@ class MobileHomeFragment : ToolbarFragment() {
             (reordering && (previewGroup==null || previewGroup==renderedGroupId))) return
         if(load?.isActive==true) { refreshPending=true;return }
         refreshPending=false
-        chosenGroup=null
         readPalette()
         val colors=listOf(surface,blue,foregroundColor,muted,toolbarColor,backgroundColor)
         val pageSnapshot=profilePages.toMap()
@@ -865,32 +857,30 @@ class MobileHomeFragment : ToolbarFragment() {
             try {
             val selected=withContext(Dispatchers.IO) { DataStore.selectedProxy }
             val focusedGroup=withContext(Dispatchers.IO) { previewGroup ?: GroupRepo.currentId() }
-            val (groups,structure,pageOfFocused)=withContext(Dispatchers.IO) {
+            val (groups,structure,windows)=withContext(Dispatchers.IO) {
                 val pinned=pinnedGroups()
                 val pinnedServers=pinnedProfiles().also { pinnedProfileIds=it }
                 val groups=GroupRepo.all().sortedBy { if(it.id in pinned) 0 else 1 }.map {
                     // Pinned servers lead their group; the rest keep the group's order.
-                    it to if(it.id==focusedGroup) SagerDatabase.proxyDao.getIdsByGroup(it.id).sortedBy { id -> if(id in pinnedServers) 0 else 1 } else emptyList()
+                    it to if(it.id==focusedGroup) SagerDatabase.proxyDao.getByGroup(it.id).sortedBy { profile -> if(profile.id in pinnedServers) 0 else 1 } else emptyList()
+                }.filterNot { (group,profiles) ->
+                    false
                 }
-                val focusedIds=groups.firstOrNull { it.first.id==focusedGroup }?.second.orEmpty()
-                val window=MobileProfilePaging.window(focusedIds,pageSnapshot[focusedGroup],selected)
-                // Only the page is read whole, however many servers the subscription has.
-                val pageIds=focusedIds.subList(window.start,window.end)
-                val pageRows=SagerDatabase.proxyDao.getEntitiesSafe(pageIds).associateBy { it.id }
-                val shown=pageIds.mapNotNull { pageRows[it] }
-                val keys=groups.map { (group,ids) ->
-                    val focused=group.id==focusedGroup
-                    GroupContent(group.copy(subOptions=group.subOptions.copy()),ids,if(focused) shown.map { ProfileContent(it.id,it.type,it.name,it.outboundJson) } else emptyList(),false,if(focused) window.page else 0,colors,
-                        // Only the cards on the screen carry the line: grouped, that is the focused subscription alone.
-                        if(focused) routeLabel(group,pageRows[selected] ?: (if(selected in ids) selected else ids.firstOrNull())?.let { SagerDatabase.proxyDao.getByIdSafe(it) }) else "",
-                        if(focused) shown.filter { app.rawline.mobile.ui.warp.WarpMark.shown(it,group) }.mapTo(HashSet()) { it.id } else emptySet(),
-                        focused && app.rawline.mobile.ui.warp.WarpProfiles.connectionUsesWarp(group))
+                val windows=groups.associate { (group,profiles) -> group.id to MobileProfilePaging.window(profiles.map { it.id },pageSnapshot[group.id],selected) }
+                val keys=groups.map { (group,profiles) -> GroupContent(group.copy(subOptions=group.subOptions.copy()),profiles.map { ProfileContent(it.id,it.type,it.name,it.outboundJson) },false,windows.getValue(group.id).page,colors,
+                    // Only the cards on the screen carry the line: grouped, that is the focused subscription alone.
+                    if(group.id==focusedGroup) routeLabel(group,profiles.firstOrNull { it.id==selected } ?: profiles.firstOrNull()) else "",
+                    if(group.id==focusedGroup) windows.getValue(group.id).let { profiles.subList(it.start,it.end) }.filter { app.rawline.mobile.ui.warp.WarpMark.shown(it,group) }.mapTo(HashSet()) { it.id } else emptySet(),
+                    group.id==focusedGroup && app.rawline.mobile.ui.warp.WarpProfiles.connectionUsesWarp(group)) }
+                // Parse only displayed profiles off the UI thread. A collapsed subscription creates no rows.
+                if(previousStructure != keys) groups.forEach { (group,profiles) ->
+                    if(group.id==focusedGroup) {
+                        val window=windows.getValue(group.id)
+                        profiles.subList(window.start,window.end).forEach { it.displayName();it.displaySubtitle() }
+                    }
                 }
-                // Parse the first rows off the UI thread; the others are parsed as they are added.
-                if(previousStructure != keys) shown.take(FIRST_ROWS).forEach { it.displayName();it.displaySubtitle() }
-                Triple(groups,keys,window to shown)
+                Triple(groups,keys,windows)
             }
-            val (window,shownProfiles)=pageOfFocused
             if((reordering && previewGroup==null) || (previewGroup!=null && previewGroup!=groupDragPreview.previewGroupId)) return@launch
             val column = content ?: return@launch
             groups.forEach { (group, _) -> knownGroups.add(group.id) }
@@ -903,7 +893,9 @@ class MobileHomeFragment : ToolbarFragment() {
             // A moved tile bar rebuilds the screen even when the server list is the same.
             val unchanged=withContext(Dispatchers.Default) { previousStructure == structure } && renderedGroupId==focusedGroup && chromeKey?.endsWith(":$tilesKey")!=false
             if (unchanged) {
-                shownProfiles.forEach { nextLatencyViews[it.id]?.tag = it.latency }
+                groups.forEach { (_, profiles) -> profiles.forEach { profile ->
+                    nextLatencyViews[profile.id]?.tag = profile.latency
+                } }
                 updateLatencies()
                 updateState()
                 completed=true
@@ -1336,7 +1328,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 { first,second -> (first in pinnedGroups())==(second in pinnedGroups()) },
                 {},{}).also { groupReorder=it }
             val desired=mutableListOf<View>()
-            val liveIds=groups.filter { it.first.id==focusedGroup }.flatMap { it.second }.toSet()
+            val liveIds=groups.filter { it.first.id==focusedGroup }.flatMap { it.second }.map { it.id }.toSet()
             nextLatencyViews.keys.retainAll(liveIds); nextProfileRows.keys.retainAll(liveIds)
             val liveGroups=groups.map { it.first.id }.toSet()
             nextGroupViews.keys.retainAll(liveGroups); nextRefreshButtons.keys.retainAll(liveGroups)
@@ -1347,13 +1339,13 @@ class MobileHomeFragment : ToolbarFragment() {
             nextProfileReorders.keys.retainAll(setOf(focusedGroup))
 
             var firstGroup = true
-            var rest: (suspend () -> Boolean)? = null
             for ((groupIndex, pair) in groups.withIndex()) {
-                val (group,ids)=pair
+                val (group,profiles)=pair
                 if(group.id!=focusedGroup) continue
                 val signature=structure[groupIndex]
+                val window=windows.getValue(group.id)
                 if(profilePages[group.id]==pageSnapshot[group.id]) profilePages[group.id]=window.page
-                val visibleProfiles=if(signature.collapsed) emptyList() else shownProfiles
+                val visibleProfiles=if(signature.collapsed) emptyList() else profiles.subList(window.start,window.end)
                 val retainedEntry=nextGroupViews[group.id]
                 val retained=if(withContext(Dispatchers.Default) { retainedEntry?.first==signature }) retainedEntry?.second else null
                 if(retained != null) {
@@ -1366,22 +1358,21 @@ class MobileHomeFragment : ToolbarFragment() {
                         }
                     }
                     desired.add(retained); firstGroup=false
-                    visibleProfiles.forEach { nextLatencyViews[it.id]?.tag=it.latency }
+                    profiles.forEach { nextLatencyViews[it.id]?.tag=it.latency }
                     continue
                 }
                 // A collapsed group or another page must release its old row references as well as its views.
-                nextLatencyViews.clear();nextProfileRows.clear()
-                var built=0
+                profiles.forEach { nextLatencyViews.remove(it.id);nextProfileRows.remove(it.id) }
                 val box = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
                 // The full list keeps each group's header with its rows; one subscription at a time pins it.
                 val head = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
                 val rows =LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL }
                 val profileDrag=MobileReorder(rows,serverScroll,{ reorderActive(it) },{
-                    saveReorder(group.id,MobileProfilePaging.reorder(ids,visibleProfiles.take(built).map { p -> p.id },it))
+                    saveReorder(group.id,MobileProfilePaging.reorder(profiles.map { p -> p.id },visibleProfiles.map { p -> p.id },it))
                 })
                 profileDrag.movable=!group.isManaged
                 val receiveProfile: (Long,Long?) -> Unit = { id,before ->
-                    moveProfile(id,group.id,before ?: ids.getOrNull(window.end))
+                    moveProfile(id,group.id,before ?: profiles.getOrNull(window.end)?.id)
                 }
                 if(!group.isManaged) {
                     profileDrag.acceptFrom(box,positioned=true,receive=receiveProfile)
@@ -1427,7 +1418,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 title.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
                 if (MobileHomeLayout.chipHidden) title.addView(subscriptionAction(R.drawable.ic_mobile_add,getString(R.string.qmobile_add)) { addMenu(title) },LinearLayout.LayoutParams(dp(40),dp(48)))
                 if (group.isSubscription) title.addView(subscriptionAction(R.drawable.ic_mobile_refresh,getString(R.string.qmobile_refresh)) { SubscriptionClient.refreshGroup(group.id,false) }.apply { isEnabled=!SubscriptionClient.states.value.containsKey(group.id); alpha=1f;nextRefreshButtons[group.id]=this },LinearLayout.LayoutParams(dp(40),dp(48)))
-                title.addView(subscriptionAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests)) { testMenu(ids.toLongArray(),group.displayName(),group.id,true) },LinearLayout.LayoutParams(dp(40),dp(48)))
+                title.addView(subscriptionAction(R.drawable.ic_mobile_test,getString(R.string.qmobile_tests)) { testMenu(profiles.map { it.id }.toLongArray(),group.displayName(),group.id,true) },LinearLayout.LayoutParams(dp(40),dp(48)))
                 lateinit var more: ImageButton
                 more=subscriptionAction(R.drawable.ic_mobile_more,getString(R.string.qmobile_more)) { groupMenu(group,more) }
                 title.addView(more,LinearLayout.LayoutParams(dp(40),dp(48)))
@@ -1486,7 +1477,9 @@ class MobileHomeFragment : ToolbarFragment() {
                         }
                     })
                 }
-                fun addRow(profile: ProxyEntity,selected: Long) {
+                for ((profileIndex,profile) in visibleProfiles.withIndex()) {
+                    // Give input and animation callbacks a turn even when a page contains complex rows.
+                    if(previousStructure!=null && profileIndex>0 && profileIndex%12==0) kotlinx.coroutines.delay(1)
                     val row = LinearLayout(requireContext()).apply {
                         gravity = Gravity.CENTER_VERTICAL; background = tile(profile.id == selected)
                         minimumHeight = dp(48)
@@ -1562,33 +1555,9 @@ class MobileHomeFragment : ToolbarFragment() {
                     }
                     profileDrag.bind(row,swipe,profile.id)
                     if(activeProfileDrag?.draggedId==profile.id) swipe.visibility=View.INVISIBLE
-                    rows.addView(swipe,built, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(8),0,dp(8),dp(3)) })
-                    built++
+                    rows.addView(swipe, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(8),0,dp(8),dp(3)) })
                 }
-                // As many as reach the place the list returns to; the others follow once these are on the screen.
-                val place=if(previousGroup==group.id) maxOf(previousPosition ?: 0,groupScrollPositions[group.id] ?: 0) else groupScrollPositions[group.id] ?: 0
-                val first=if(pendingMovedProfile!=null) visibleProfiles.size else minOf(visibleProfiles.size,FIRST_ROWS+place/dp(48))
-                for(index in 0 until first) {
-                    // Give input and animation callbacks a turn even when a page contains complex rows.
-                    if(previousStructure!=null && index>0 && index%12==0) kotlinx.coroutines.delay(1)
-                    addRow(visibleProfiles[index],selected)
-                }
-                if(first<visibleProfiles.size) rest={
-                    while(built<visibleProfiles.size && (chosenGroup==null || chosenGroup==group.id)) {
-                        val next=visibleProfiles.subList(built,minOf(built+ROWS_PER_FRAME,visibleProfiles.size))
-                        withContext(Dispatchers.Default) { next.forEach { it.displayName();it.displayProtocol() } }
-                        // One small batch a frame, so scrolling and animations stay smooth meanwhile.
-                        kotlinx.coroutines.android.awaitFrame()
-                        next.forEach { profile ->
-                            addRow(profile,renderedSelectedProxy)
-                            nextLatencyViews[profile.id]?.let { latencyViews[profile.id]=it }
-                            nextProfileRows[profile.id]?.let { profileRows[profile.id]=it }
-                        }
-                        updateLatencies()
-                    }
-                    built==visibleProfiles.size
-                }
-                if(!signature.collapsed && ids.size>MobileProfilePaging.PAGE_SIZE) {
+                if(!signature.collapsed && profiles.size>MobileProfilePaging.PAGE_SIZE) {
                     val paging=LinearLayout(requireContext()).apply { gravity=Gravity.CENTER_VERTICAL }
                     fun pageButton(label:Int,target:Int,enabled:Boolean)=action(getString(label)) {
                         profilePages[group.id]=target;refresh()
@@ -1599,7 +1568,7 @@ class MobileHomeFragment : ToolbarFragment() {
                     rows.addView(paging)
                 }
                 rows.visibility=if(signature.collapsed) View.GONE else View.VISIBLE
-                if(hasServers && ids.isEmpty()) rows.addView(text(getString(if(groups.any { it.first.isSubscription }) R.string.qmobile_group_empty else R.string.qmobile_empty),14f,muted).apply { gravity=Gravity.CENTER })
+                if(hasServers && profiles.isEmpty()) rows.addView(text(getString(if(groups.any { it.first.isSubscription }) R.string.qmobile_group_empty else R.string.qmobile_empty),14f,muted).apply { gravity=Gravity.CENTER })
                 box.addView(rows)
 
                 box.layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=if(firstGroup) 0 else dp(16) }
@@ -1670,13 +1639,6 @@ class MobileHomeFragment : ToolbarFragment() {
                 power?.takeIf { it.isClickable }?.post { power?.requestFocus() }
             }
             completed=true
-            rest?.let { build ->
-                var whole=false
-                try { whole=build() } finally {
-                    // Left half-way: the next refresh builds this list anew.
-                    if(!whole) { groupViews.remove(focusedGroup);renderedStructure=null }
-                }
-            }
             } finally {
                 if(!completed) { renderedStructure=null;if(!reordering) chromeKey=null }
                 if(refreshPending) {
@@ -2078,9 +2040,7 @@ class MobileHomeFragment : ToolbarFragment() {
         var profiles=emptyList<ProxyEntity>()
         val searchAddress = SubscriptionAccessPolicy.canSearchServerAddress(group)
         val showAddress = SubscriptionAccessPolicy.canShowServerAddress(group)
-        var filling: kotlinx.coroutines.Job?=null
         fun show() {
-            filling?.cancel()
             val query=field.text.toString().trim()
             val found=if(query.isEmpty()) profiles else profiles.filter {
                 it.displayName().contains(query,true) ||
@@ -2090,7 +2050,7 @@ class MobileHomeFragment : ToolbarFragment() {
             results.removeAllViews()
             if(found.isEmpty()) { results.addView(text(getString(R.string.qmobile_search_nothing),15f,muted).apply { setPadding(dp(4),dp(16),dp(4),dp(8)) }); return }
             // A few hundred rows keep the sheet quick; the query narrows the rest.
-            fun addResult(profile: ProxyEntity) {
+            for(profile in found.take(SEARCH_LIMIT)) {
                 val row=LinearLayout(requireContext()).apply {
                     orientation=LinearLayout.VERTICAL; background=tile(profile.id==DataStore.selectedProxy); isFocusable=true
                     setPadding(dp(16),dp(10),dp(16),dp(10)); minimumHeight=dp(56); gravity=Gravity.CENTER_VERTICAL; contentDescription=profile.displayName()
@@ -2110,17 +2070,7 @@ class MobileHomeFragment : ToolbarFragment() {
                 }
                 results.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
             }
-            val shown=found.take(SEARCH_LIMIT)
-            shown.take(FIRST_ROWS).forEach { addResult(it) }
-            fun addMore() { if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) }) }
-            if(shown.size<=FIRST_ROWS) addMore()
-            else filling=viewLifecycleOwner.lifecycleScope.launch {
-                for(batch in shown.drop(FIRST_ROWS).chunked(ROWS_PER_FRAME)) {
-                    kotlinx.coroutines.android.awaitFrame()
-                    batch.forEach { addResult(it) }
-                }
-                addMore()
-            }
+            if(found.size>SEARCH_LIMIT) results.addView(text(getString(R.string.qmobile_search_more,found.size-SEARCH_LIMIT),13f,muted).apply { setPadding(dp(4),dp(10),dp(4),0) })
         }
         field.addTextChangedListener(object: android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -2135,7 +2085,7 @@ class MobileHomeFragment : ToolbarFragment() {
         dialog.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         dialog.show()
         viewLifecycleOwner.lifecycleScope.launch {
-            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id).onEach { it.displayName() } }
+            profiles=withContext(Dispatchers.IO) { ProfileManager.members(group.id) }
             show()
             field.requestFocus()
         }

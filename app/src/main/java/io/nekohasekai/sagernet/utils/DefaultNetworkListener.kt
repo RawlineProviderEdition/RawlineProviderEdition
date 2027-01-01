@@ -34,11 +34,6 @@ object DefaultNetworkListener {
         class Lost(val network: Network) : NetworkMessage()
     }
 
-    /** How many listeners are registered: one per running box and a few of the app's own. */
-    @Volatile
-    var registered = 0
-        private set
-
     private val networkActor = GlobalScope.actor<NetworkMessage>(Dispatchers.Unconfined) {
         val listeners = mutableMapOf<Any, (Network?) -> Unit>()
         var network: Network? = null
@@ -48,12 +43,10 @@ object DefaultNetworkListener {
                 try {
                     if (listeners.isEmpty()) register()
                     listeners[message.key] = message.listener
-                    registered = listeners.size
                     if (network != null) message.listener(network)
                     message.processed.complete(Unit)
                 } catch (error: Throwable) {
                     val removed = listeners.remove(message.key) != null
-                    registered = listeners.size
                     if (removed && listeners.isEmpty()) runCatching { unregister() }
                     message.processed.completeExceptionally(error)
                 }
@@ -64,13 +57,11 @@ object DefaultNetworkListener {
                     network
                 )
             }
-            is NetworkMessage.Stop -> {
-                val removed = listeners.remove(message.key) != null
-                registered = listeners.size
-                if (removed && listeners.isEmpty()) {
-                    network = null
-                    unregister()
-                }
+            is NetworkMessage.Stop -> if (listeners.isNotEmpty() && // was not empty
+                listeners.remove(message.key) != null && listeners.isEmpty()
+            ) {
+                network = null
+                unregister()
             }
 
             is NetworkMessage.Put -> {

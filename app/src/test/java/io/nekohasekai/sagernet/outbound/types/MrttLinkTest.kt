@@ -83,20 +83,6 @@ class MrttLinkTest {
         val old = Mrtt().apply { assertTrue(parseFromLink(link("connect?v=2&host=h.example&peer=1&password=p&hashes=" + "a".repeat(16)))) }
         assertTrue(old.hashes.isEmpty())
     }
-    @Test fun aLinkCanNameVkTeamsAndSharingKeepsIt() {
-        val base = "connect?v=2&name=Home&host=h.example&peer=46000&password=p"
-        val plain = Mrtt().apply { assertTrue(parseFromLink(link(base))) }
-        val teams = Mrtt().apply { assertTrue(parseFromLink(link(base + "&sa=" + encode("""{"prov":"teams"}""")))) }
-        assertEquals("teams", teams.provider); assertEquals("", teams.serverAccess)
-        assertEquals(plain.exportIdentity().toCompact(), teams.exportIdentity().toCompact())
-        val sa = jsonObjectOf("pin" to pin, "dns" to "m.example.org", "dk" to key, "server_selected" to true)
-        val server = Mrtt().apply { assertTrue(parseFromLink(link(base + "&sa=" + encode(sa.toCompact())))); provider = "teams" }
-        for (profile in listOf(teams, server)) {
-            val copy = Mrtt().apply { assertTrue(parseFromLink(profile.exportToLink())) }
-            assertEquals("teams", copy.provider)
-            assertEquals(profile.exportIdentity().toCompact(), copy.exportIdentity().toCompact())
-        }
-    }
     @Test fun grantIsTheServersBindingSecret() {
         val grant = Mrtt.bindingGrant("vk", "secret")
         assertTrue(grant.matches(Regex("[A-Za-z0-9_-]{43}")))

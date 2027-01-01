@@ -65,8 +65,8 @@ func TestVP8DefaultsMatchOriginalClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := got.TransportOptions.(client.VP8Options); o.FPS != 60 || o.BatchSize != 64 {
-		t.Fatalf("vp8 defaults %+v, olcrtc uses 60 fps and batches of 64", o)
+	if o := got.TransportOptions.(client.VP8Options); o.FPS != 30 || o.BatchSize != 64 {
+		t.Fatalf("vp8 defaults %+v, olcrtc uses 30 fps and batches of 64", o)
 	}
 	if got.SOCKSUser != "user" || got.SOCKSPass != "pass" {
 		t.Fatal("bridge credentials not passed to the listener")

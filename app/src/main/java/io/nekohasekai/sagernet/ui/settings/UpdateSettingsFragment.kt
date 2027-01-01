@@ -16,7 +16,6 @@ class UpdateSettingsFragment : SettingsScreenFragment(R.xml.settings_updates) {
         currentVersion.summary=getString(R.string.update_current_version,BuildConfig.VERSION_NAME)
         // A found version sits right under the check; the installed one stays below a line.
         val available=pref<Preference>("updateAvailable")
-        available.isVisible=app.rawline.mobile.update.UpdateDiscovery.available.value!=null
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.rawline.mobile.update.UpdateDiscovery.available.collect { offer ->

@@ -1,6 +1,5 @@
 package app.rawline.mobile.outbound.types
 
-import app.rawline.mobile.outbound.BuildContext
 import app.rawline.mobile.outbound.OutboundFactory
 import app.rawline.mobile.outbound.`import`.ProfileImport
 import app.rawline.mobile.outbound.link.Base64Strict
@@ -37,18 +36,6 @@ class MasqueLinkTest {
         assertEquals(3,restored.http_version)
         assertFalse(restored.disable_version_fallback)
         assertEquals(8443,restored.serverPort)
-    }
-
-    @Test fun handshakeThroughTheServerReachesTheCoreAndNeedsHttp3() {
-        val profile=Masque()
-        assertTrue(profile.parseFromLink(link.replace("network=h2","network=h3")))
-        assertFalse(profile.exportToLink().contains("detour_handshake_only"))
-        profile.detour_handshake_only=true
-        val restored=OutboundFactory.parseLink(profile.exportToLink()) as Masque
-        assertTrue(restored.detour_handshake_only)
-        assertEquals(true,restored.build(BuildContext()).json["detour_handshake_only"])
-        restored.http_version=2
-        assertTrue(restored.build(BuildContext()).error.contains("HTTP/3"))
     }
 
     @Test fun ownServerLinkKeepsTheHttpVersionOrIsNotOffered() {

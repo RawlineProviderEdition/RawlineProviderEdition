@@ -28,11 +28,9 @@ interface ICoreService {
   void registerSubscriptionCallback(ISubscriptionCallback cb);
   void unregisterSubscriptionCallback(ISubscriptionCallback cb);
 
-  // WARP, through server serverId alone when > 0: blocks up to 10 s + 10 s per API host; returns JSON (see WarpRegistration).
+  // WARP: blocks up to 10 s + 10 s per API host; returns JSON (see WarpRegistration).
   String warpRegister(String tunnelType, String proxy, in String[] apiHosts, boolean useCurrent,
-      boolean tlsFragment, boolean tlsRecordFragment, String tlsFragmentFallbackDelay, long serverId, String registerId);
-  // Ends the registration started under registerId, also when it has not started yet.
-  oneway void stopWarpRegister(String registerId);
+      boolean tlsFragment, boolean tlsRecordFragment, String tlsFragmentFallbackDelay);
   // Opens a page through the unsaved WARP (its type and outbound JSON), behind server serverId when > 0; JSON (see WarpCheck).
   String checkWarp(String type, String json, long serverId, String checkId);
   // Ends the check started under checkId, also when it has not started yet.

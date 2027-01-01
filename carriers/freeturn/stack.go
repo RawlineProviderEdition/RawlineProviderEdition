@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"sync"
-	"time"
 
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -43,7 +42,7 @@ type PacketStream interface {
 }
 
 func newVirtualNet(sess PacketStream, mtu int, addresses []netip.Prefix, dns []net.IP, logf func(string, ...any)) (*virtualNet, error) {
-	link := channel.New(1024, uint32(mtu), "")
+	link := channel.New(512, uint32(mtu), "")
 	s := stack.New(stack.Options{
 		NetworkProtocols: []stack.NetworkProtocolFactory{
 			ipv4.NewProtocol,
@@ -54,14 +53,6 @@ func newVirtualNet(sess PacketStream, mtu int, addresses []netip.Prefix, dns []n
 			udp.NewProtocol,
 		},
 	})
-	// As qwdtt/netstack_tuning.go: a queue the buffer cannot flood, and patience with uneven relays.
-	send := tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 2 << 20}
-	patience := tcpip.TCPMinRTOOption(600 * time.Millisecond)
-	for _, option := range []tcpip.SettableTransportProtocolOption{&send, &patience} {
-		if err := s.SetTransportProtocolOption(tcp.ProtocolNumber, option); err != nil {
-			return nil, fmt.Errorf("netstack: TCP options: %s", err)
-		}
-	}
 	if err := s.CreateNIC(nicID, link); err != nil {
 		return nil, fmt.Errorf("netstack: CreateNIC: %s", err)
 	}
@@ -126,19 +117,6 @@ func newVirtualNet(sess PacketStream, mtu int, addresses []netip.Prefix, dns []n
 	// Inbound: tunnel -> netstack
 	go func() {
 		defer vn.wg.Done()
-		reorder := newTCPReorder(func(packet []byte) error {
-			p := ipv4.ProtocolNumber
-			if packet[0]>>4 == 6 {
-				p = ipv6.ProtocolNumber
-			}
-			pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{
-				Payload: buffer.MakeWithData(packet),
-			})
-			link.InjectInbound(p, pkt)
-			pkt.DecRef()
-			return nil
-		})
-		defer reorder.close()
 		buf := make([]byte, 65535)
 		for {
 			n, err := sess.ReadIP(buf)
@@ -148,7 +126,15 @@ func newVirtualNet(sess PacketStream, mtu int, addresses []netip.Prefix, dns []n
 			if n == 0 {
 				continue
 			}
-			_ = reorder.write(buf[:n])
+			p := ipv4.ProtocolNumber
+			if buf[0]>>4 == 6 {
+				p = ipv6.ProtocolNumber
+			}
+			pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{
+				Payload: buffer.MakeWithData(buf[:n]),
+			})
+			link.InjectInbound(p, pkt)
+			pkt.DecRef()
 		}
 	}()
 

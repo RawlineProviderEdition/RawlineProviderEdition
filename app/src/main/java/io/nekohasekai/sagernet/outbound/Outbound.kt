@@ -263,7 +263,6 @@ abstract class Outbound(@JvmField var type: String) {
     open fun hasMux(): Boolean = false
     open fun hasTransport(): Boolean = false
     open fun hasTls(): Boolean = false
-    open fun dropsReality(): Boolean = false
     open fun mustTls(): Boolean = false
     open fun limitedTls(): Boolean = false
     open fun hasQuic(): Boolean = false
@@ -372,8 +371,6 @@ abstract class Outbound(@JvmField var type: String) {
     @JvmOverloads
     fun exportJsonLink(stripMetadata: Boolean = false): String {
         val json = exportToStorageJson()
-        // Names an account of this phone; its service stays (prefer_teams, prefer_max, provider).
-        if (!stripMetadata) json.remove("turn_source")
         if (stripMetadata) {
             json.remove("tag")
             json.remove("server_description")

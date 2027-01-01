@@ -22,7 +22,6 @@ internal data class ActiveConnection(
     val route: String,
     val upload: Long,
     val download: Long,
-    val rule: String = "",
 )
 
 internal class ConnectionFeed {
@@ -47,7 +46,7 @@ internal class ConnectionFeed {
                     if (id in active || active.size < MAX_ACTIVE) active[id] = ActiveConnection(
                         id, process, connection.string(8).ifEmpty { connection.string(7) },
                         connection.string(9).ifEmpty { connection.string(5) }, route,
-                        connection.number(16), connection.number(17), connection.string(18),
+                        connection.number(16), connection.number(17),
                     )
                 }
                 1 -> active[id]?.let { row ->
@@ -106,32 +105,6 @@ internal class ConnectionFeed {
         private const val MAX_FRAME = 4 * 1024 * 1024
         private val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
             .followSslRedirects(false).connectTimeout(3, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
-
-        /** Closes the connections named by [ids]; false when the core refused one. */
-        fun close(port: Int, secret: String, ids: List<String>): Boolean {
-            if (port !in 1..65535 || secret.isBlank()) return false
-            val quick = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-            return ids.map { id ->
-                val name = id.toByteArray()
-                val message = Buffer().writeByte(10).writeByte(name.size).write(name)
-                val frame = Buffer().writeByte(0).writeInt(message.size.toInt()).also { it.writeAll(message) }
-                val request = Request.Builder()
-                    .url("http://127.0.0.1:$port/daemon.StartedService/CloseConnection")
-                    .header("Authorization", "Bearer $secret")
-                    .header("X-Grpc-Web", "1")
-                    .post(frame.readByteArray().toRequestBody("application/grpc-web+proto".toMediaType()))
-                    .build()
-                // The outcome is the grpc-status of the headers or of the trailing frame.
-                name.size < 128 && try {
-                    quick.newCall(request).execute().use {
-                        val body = it.body?.string().orEmpty()
-                        it.isSuccessful && (it.header("grpc-status") ?: "0") == "0" && !Regex("(?i)grpc-status: *[1-9]").containsMatchIn(body)
-                    }
-                } catch (_: IOException) {
-                    false
-                }
-            }.all { it }
-        }
 
         fun subscribe(port: Int, secret: String) = callbackFlow {
             require(port in 1..65535 && secret.isNotBlank())

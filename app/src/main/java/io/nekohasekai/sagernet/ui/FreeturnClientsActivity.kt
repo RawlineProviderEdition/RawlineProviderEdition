@@ -67,11 +67,8 @@ class FreeturnClientsActivity : ServerScreenActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { DeployStore.all().firstOrNull { it.id == id } }.getOrNull() }
             if (loaded == null) { finish(); return@launch }
-            server = loaded; admin = FreeturnAdmin(loaded); toolbar.subtitle = loaded["name"].ifBlank { loaded["host"] }
-            val seen = ServerSeen.get<List<FreeturnAdmin.Client>>("freeturn", loaded.id)
-            if (seen != null) show(seen) else { status.text = ru("Загрузка…"); status.visibility = View.VISIBLE }
-            refresh()
-        }.holdFirstFrame(window.decorView)
+            server = loaded; admin = FreeturnAdmin(loaded); toolbar.subtitle = loaded["name"].ifBlank { loaded["host"] }; refresh()
+        }
     }
 
     override fun onDestroy() {
@@ -91,14 +88,7 @@ class FreeturnClientsActivity : ServerScreenActivity() {
     private fun calls(): JSONObject = runCatching { JSONObject(server["ftCalls"]) }.getOrDefault(JSONObject())
 
     private fun refresh(): Unit = request({ admin.clients() }) { clients ->
-        val first = list.childCount == 0
-        ServerSeen.put("freeturn", server.id, clients)
         status.visibility = View.GONE
-        show(clients)
-        if (first) ui.appear(list)
-    }
-
-    private fun show(clients: List<FreeturnAdmin.Client>) {
         list.removeAllViews()
         if (clients.isEmpty()) list.addView(ui.text(ru("Клиентов пока нет"), 14f, MobilePalette.muted))
         clients.forEach { client ->

@@ -1,7 +1,5 @@
 package app.rawline.mobile.bg.carrier
 
-import app.rawline.mobile.utils.kill
-import app.rawline.mobile.utils.waitEnd
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -15,8 +13,8 @@ import kotlin.coroutines.coroutineContext
 
 enum class CarrierKind(val executable: String, val configFlag: String, val minimumApi: Int) {
     QWDTT("libqwdtt.so", "-config", 24),
-    CSQTT("libqwdtt.so", "-csqtt-config", 24),
-    MRTT("libmrtt.so", "-config", 24),
+    CSQTT("libqwdtt.so", "-csqtt-config", 26),
+    MRTT("libmrtt.so", "-config", 26),
     OPENFLUX("libopenflux.so", "--rawline-config", 24),
     OPENFLUXKEY("libopenfluxkey.so", "--rawline-config", 24),
     OLCRTC("libolcrtc.so", "--rawline-config", 24),
@@ -108,10 +106,10 @@ class CarrierProcess private constructor(private val process: Process, private v
         }
         if(!exited) {
             runCatching { process.destroy() }
-            val terminated=runCatching { process.waitEnd(1000) }.getOrDefault(false)
+            val terminated=runCatching { process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
             if(!terminated) {
-                runCatching { process.kill() }
-                runCatching { process.waitEnd(1000) }
+                runCatching { process.destroyForcibly() }
+                runCatching { process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS) }
             }
         }
         runCatching { process.inputStream.close() }
@@ -201,7 +199,7 @@ class CarrierProcess private constructor(private val process: Process, private v
             var pendingAccount: TurnAccountHelper? = null
             try {
                 return withContext(Dispatchers.IO) {
-                    require(apiLevel >= kind.minimumApi) { "Этому протоколу нужна более новая версия Android" }
+                    require(apiLevel >= kind.minimumApi) { "Transport requires Android API ${kind.minimumApi}" }
                     require(socksPort in 1..65535 && timeoutMs > 0)
                     require(privateJson.toByteArray(Charsets.UTF_8).size <= 65_536) { "Transport configuration is too large" }
                     val executable = File(nativeDirectory, kind.executable)

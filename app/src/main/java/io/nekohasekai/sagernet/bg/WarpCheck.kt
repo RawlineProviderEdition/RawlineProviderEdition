@@ -15,7 +15,6 @@ import app.rawline.mobile.ktx.readableMessage
 import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.OutboundFactory
 import app.rawline.mobile.outbound.config.ConfigGenerator
-import app.rawline.mobile.outbound.config.GeneratedConfig
 import app.rawline.mobile.outbound.config.PortLease
 import app.rawline.mobile.outbound.config.ProfileProvider
 import app.rawline.mobile.outbound.config.TestCandidate
@@ -52,11 +51,8 @@ object WarpCheck {
         if (checkId.isEmpty()) return
         // The core refuses a stopped session for good, so a check that is still preparing ends too.
         ScanBinding.stop(session(checkId))
-        cancel(checkId)
+        jobs[checkId]?.cancel()
     }
-
-    /** Ends what [prepared] runs under [jobId]. */
-    fun cancel(jobId: String) { jobs[jobId]?.cancel() }
 
     private fun session(checkId: String) = "warp-check-$checkId"
 
@@ -70,39 +66,11 @@ object WarpCheck {
         var testId = warpId
         if (serverId > 0) {
             val server = SagerDatabase.proxyDao.getById(serverId)?.outbound ?: return failed("The profile no longer exists")
-            if (!testable(server))
+            if (server.isExtraCore() || server.isXrayFullConfig() || server.type == "chain" || server.type == "autoselector")
                 return jsonObjectOf("unsupported" to true).toCompact()
             testId = nextId.getAndDecrement()
             overrides[testId] = Chain().apply { list = arrayListOf(serverId, warpId) }
         }
-        return prepared(testId, overrides, checkId) { build, request ->
-            request.url = DataStore.testUrl
-            request.maxConcurrency = 1
-            request.timeoutMs = DataStore.urlTestTimeoutMs.coerceAtLeast(8000)
-            request.traceColo = true
-            val result = ScanBinding.urlTest(session(checkId), request, build.outboundTags.map { "WARP" }, warmLatency = false)
-                .firstOrNull() ?: return@prepared failed("")
-            jsonObjectOf(
-                "latency" to result.latencyMs,
-                "node" to result.colo.takeIf { colo -> colo.length == 3 && colo.all { it in 'A'..'Z' } }.orEmpty(),
-                "error" to result.error,
-            ).toCompact()
-        }
-    }
-
-    // One in a program of its own cannot be tried in advance.
-    private fun testable(server: Outbound) =
-        !server.isExtraCore() && !server.isXrayFullConfig() && server.type != "chain" && server.type != "autoselector"
-
-    /** Runs [block] with the test config of the saved server; [cancel] of [jobId] ends it. */
-    fun <T> throughServer(serverId: Long, jobId: String, block: (TestRequest) -> T): T {
-        val server = SagerDatabase.proxyDao.getById(serverId)?.outbound ?: error("The profile no longer exists")
-        check(!server.isExtraCore()) { "The server runs in a program of its own and is not connected" }
-        return prepared(serverId, emptyMap(), jobId) { _, request -> block(request) }
-    }
-
-    /** Builds the test config of [testId] and runs [block] while its ports, tags and transports are held. */
-    private fun <T> prepared(testId: Long, overrides: Map<Long, Outbound>, jobId: String, block: suspend (GeneratedConfig, TestRequest) -> T): T {
         val profiles = ProfileProvider { id ->
             overrides[id] ?: if (id > 0) SagerDatabase.proxyDao.getById(id)?.let { EndpointSources.apply(it) } else null
         }
@@ -114,16 +82,27 @@ object WarpCheck {
                     .buildTest(listOf(TestCandidate(testId)), ports)
             }
             if (!build.ok || build.outboundTags.isEmpty())
-                error(build.error.orEmpty().ifEmpty { build.skipped.values.firstOrNull().orEmpty() }.ifEmpty { "no answer" })
+                return@use failed(build.error.orEmpty().ifEmpty { build.skipped.values.firstOrNull().orEmpty() })
             val request = TestRequest()
             CoreConfig.from(build).applyTo(request)
             request.useDefaultOutbound = false
-            runBlocking {
-                jobs[jobId] = coroutineContext.job
+            request.url = DataStore.testUrl
+            request.maxConcurrency = 1
+            request.timeoutMs = DataStore.urlTestTimeoutMs.coerceAtLeast(8000)
+            request.traceColo = true
+            val result = runBlocking {
+                jobs[checkId] = coroutineContext.job
                 try { TestTags.holding(build.outboundTags) {
-                    withPreparedTransports(build.carrierPlans, { plan -> CarrierPool.acquire(plan, interactive = true) }) { block(build, request) }
-                } } finally { jobs.remove(jobId) }
-            }
+                    withPreparedTransports(build.carrierPlans, { plan -> CarrierPool.acquire(plan, interactive = true) }) {
+                        ScanBinding.urlTest(session(checkId), request, build.outboundTags.map { "WARP" }, warmLatency = false)
+                    }
+                } } finally { jobs.remove(checkId) }
+            }.firstOrNull() ?: return@use failed("")
+            jsonObjectOf(
+                "latency" to result.latencyMs,
+                "node" to result.colo.takeIf { colo -> colo.length == 3 && colo.all { it in 'A'..'Z' } }.orEmpty(),
+                "error" to result.error,
+            ).toCompact()
         }
     }
 }

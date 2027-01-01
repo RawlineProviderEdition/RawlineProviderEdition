@@ -14,9 +14,7 @@ import app.rawline.mobile.database.SagerDatabase
 import app.rawline.mobile.database.SettingsRegistry
 import app.rawline.mobile.outbound.types.Socks
 import app.rawline.mobile.ui.MainActivity
-import app.rawline.mobile.utils.DefaultNetworkListener
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
@@ -55,21 +53,6 @@ class LocalProxySecurityTest {
                     assertArrayEquals("Authenticated bridge cannot connect", byteArrayOf(1, 0), read(socket, 2))
                 }
             } finally { instance.close() }
-        }
-    }
-
-    @Test fun aClosedCoreLeavesNoNetworkListenerBehind() {
-        CoreRuntime.setup(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
-        val before = DefaultNetworkListener.registered
-        repeat(3) {
-            val instance = Mobile.newInstance(CoreRuntime.platform, StartOptions().apply {
-                coreConfig = """{"log":{"level":"error"},"outbounds":[{"type":"direct","tag":"direct"}]}"""
-            })
-            try {
-                instance.start()
-                assertEquals("A running core listens for network changes", before + 1, DefaultNetworkListener.registered)
-            } finally { instance.close() }
-            assertEquals("A closed core still listens for network changes", before, DefaultNetworkListener.registered)
         }
     }
 

@@ -1,7 +1,6 @@
 package app.rawline.mobile.ui.warp
 
 import app.rawline.mobile.R
-import app.rawline.mobile.aidl.ICoreService
 import app.rawline.mobile.bg.CoreServiceClient
 import app.rawline.mobile.database.DataStore
 import app.rawline.mobile.database.ProfileManager
@@ -16,7 +15,6 @@ import app.rawline.mobile.outbound.Outbound
 import app.rawline.mobile.outbound.config.WarpHop
 import app.rawline.mobile.outbound.json.JsonInput
 import app.rawline.mobile.outbound.link.LinkCodec
-import app.rawline.mobile.outbound.types.Masque
 import app.rawline.mobile.utils.ru
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -129,20 +127,17 @@ object WarpClient {
         return "http://$credentials$host:${DataStore.inboundHttpPort}"
     }
 
-    /** RegisterWarp (warp.cpp) through ICoreService.warpRegister, through the server [serverId], directly past the VPN with 0, or with [AS_APP] as the
-     * app's other requests go. The chosen way is the only one; failures throw with the core's text. */
-    suspend fun register(tunnelType: String, serverId: Long = AS_APP): Identity = withContext(Dispatchers.IO) {
-        val useCurrent = serverId == AS_APP && DataStore.serviceState.connected
-        val proxy = if (useCurrent || serverId != AS_APP) "" else proxy()
+    /** RegisterWarp (warp.cpp:28-54) through ICoreService.warpRegister; failures throw with the core's text. */
+    suspend fun register(tunnelType: String): Identity = withContext(Dispatchers.IO) {
+        val useCurrent = DataStore.serviceState.connected
+        val proxy = if (useCurrent) "" else proxy()
         val hosts = DataStore.warpApiHosts.toTypedArray()
         val fragment = DataStore.warpApiTlsFragment
         val recordFragment = DataStore.warpApiTlsRecordFragment
         val fallbackDelay = if (fragment) DataStore.warpApiTlsFragmentFallbackDelay.trim() else ""
         val raw = try {
-            stoppable({ service, id -> service.stopWarpRegister(id) }) { id ->
-                CoreServiceClient.call {
-                    it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay, serverId, id)
-                }
+            CoreServiceClient.call {
+                it.warpRegister(tunnelType, proxy, hosts, useCurrent, fragment, recordFragment, fallbackDelay)
             }
         } catch (e: CancellationException) {
             throw e
@@ -198,8 +193,8 @@ object WarpClient {
         val connected get() = !unsupported && error.isEmpty()
     }
 
-    /** The call blocks its thread until it is over, so cancelling it has to [stop] the work itself. */
-    private suspend fun <T> stoppable(stop: (ICoreService, String) -> Unit, call: suspend (String) -> T): T = coroutineScope {
+    /** The call blocks its thread until the check is over, so cancelling it has to stop the check itself. */
+    private suspend fun <T> stoppable(call: suspend (String) -> T): T = coroutineScope {
         val id = java.util.UUID.randomUUID().toString()
         var done = false
         val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -207,7 +202,7 @@ object WarpClient {
                 awaitCancellation()
             } finally {
                 if (!done) withContext(NonCancellable) {
-                    runCatching { CoreServiceClient.call { stop(it, id) } }.onFailure { Logs.w(it) }
+                    runCatching { CoreServiceClient.call { it.stopWarpCheck(id) } }.onFailure { Logs.w(it) }
                 }
             }
         }
@@ -223,7 +218,7 @@ object WarpClient {
         val type = outbound.type
         val json = outbound.exportToJson().toCompact()
         val raw = try {
-            stoppable({ service, id -> service.stopWarpCheck(id) }) { id -> CoreServiceClient.call { it.checkWarp(type, json, serverId, id) } }
+            stoppable { id -> CoreServiceClient.call { it.checkWarp(type, json, serverId, id) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -245,7 +240,7 @@ object WarpClient {
      * is saved. [identities] keeps the registrations between tries, so a repeat does not register another device.
      */
     suspend fun prepare(
-        mode: String, name: String, serverId: Long, identities: MutableMap<String, Identity>, handshakeOnly: Boolean, progress: (String) -> Unit,
+        mode: String, name: String, serverId: Long, identities: MutableMap<String, Identity>, progress: (String) -> Unit,
     ): Draft {
         val server = if (serverId > 0) withContext(Dispatchers.IO) { ProfileManager.getProfile(serverId) } else null
         val modes = when {
@@ -254,9 +249,6 @@ object WarpClient {
             server != null && server.outbound.isExtraCore() -> listOf(TUNNEL_MASQUE)
             else -> listOf(TUNNEL_WIREGUARD, MODE_AMNEZIA, TUNNEL_MASQUE)
         }
-        if (server != null && server.outbound.isExtraCore() && identities.isEmpty() && ProfileManager.runningProfileId() != serverId) return Draft(
-            null, null, ru("Сервер «${server.displayName()}» работает через отдельную программу. Сначала подключитесь к нему, затем повторите, или выберите другой."), "",
-        )
         val details = ArrayList<String>()
         var draft: Outbound? = null
         var registered = false
@@ -266,7 +258,7 @@ object WarpClient {
             val identity = identities[tunnel] ?: run {
                 progress(ru("Регистрирую WARP в Cloudflare…"))
                 try {
-                    register(tunnel, serverId).also { identities[tunnel] = it }
+                    register(tunnel).also { identities[tunnel] = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -287,7 +279,6 @@ object WarpClient {
                 continue
             }
             val outbound = WarpProfiles.outbound(kind, name, identity, packets.getOrThrow())
-            if (outbound is Masque) outbound.detour_handshake_only = handshakeOnly
             progress(ru(if (server == null) "Проверяю подключение: $title…" else "Проверяю подключение через «${server.displayName()}»: $title…"))
             val check = check(outbound, serverId)
             if (check.connected || check.unsupported) return Draft(outbound, check, "", "")
@@ -296,16 +287,10 @@ object WarpClient {
             if (draft == null) draft = outbound
         }
         val reason = when {
-            draft == null && !registered && server != null ->
-                "Через сервер «${server.displayName()}» не удалось зарегистрировать WARP: сервер не работает или закрывает Cloudflare. Выберите другой сервер."
             draft == null && !registered ->
-                "Cloudflare не зарегистрировал WARP напрямую: его сервер не ответил или отказал. Если Cloudflare закрыт в вашей сети, " +
-                    "выберите рабочий сервер в поле «Подключать» или включите фрагментацию TLS ниже на этом экране."
+                "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. " +
+                    "Если Cloudflare закрыт в вашей сети, включите фрагментацию TLS ниже на этом экране."
             draft == null -> "Не удалось собрать настройки WARP. Повторите ещё раз."
-            server != null && handshakeOnly ->
-                "WARP открылся через сервер «${server.displayName()}» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, " +
-                    "ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер " +
-                    "или снимите галку «Сменить регион через сервер»."
             server != null -> "Через сервер «${server.displayName()}» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. " +
                 "Выберите другой сервер или другой вид WARP."
             else -> "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. " +
@@ -315,7 +300,6 @@ object WarpClient {
     }
 
     const val MODE_AUTO = "auto"
-    private const val AS_APP = -1L
 
     private const val CAMOUFLAGE_DOMAIN = "www.cloudflare.com"
 }

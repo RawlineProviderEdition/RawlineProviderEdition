@@ -538,12 +538,8 @@ object AutoSelectorRuntime {
             if (this.run !== run) return
             val previousTag = run.sample?.selectedTag
             run.sample = sample
-            if (previousTag != null && previousTag != sample.selectedTag) {
-                if (previousTag.isNotEmpty() && sample.selectedTag.isNotEmpty() && !sample.balance) {
-                    scope.launch(Dispatchers.IO) { runCatching { run.core.box.resetNetwork() } }
-                }
+            if (previousTag != null && previousTag != sample.selectedTag)
                 runOnMainDispatcher { ExitIp.refresh() }
-            }
             // "untested" counts as usable: it has not failed, only not been reached. "suspect" and "stalled" pass the probes
             // a re-rank would repeat.
             val usable = sample.members.count {

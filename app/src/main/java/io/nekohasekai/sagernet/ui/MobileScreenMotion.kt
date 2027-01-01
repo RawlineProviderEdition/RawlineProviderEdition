@@ -55,8 +55,8 @@ object MobileScreenMotion {
         fun rise(from: Float, to: Float, ms: Long) = ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, from * dp, to * dp).setDuration(ms)
         val parts: List<Animator> = when (nextAnim) {
             R.anim.settings_enter -> listOf(alpha(0f, 1f, 200), rise(24f, 0f, 300)) + scale(.985f, 1f, 300)
-            R.anim.settings_exit -> listOf(alpha(1f, 0f, 180))
-            R.anim.settings_pop_enter -> listOf(alpha(0f, 1f, 200))
+            R.anim.settings_exit -> listOf(alpha(1f, 0f, 180)) + scale(1f, .97f, 260)
+            R.anim.settings_pop_enter -> listOf(alpha(0f, 1f, 200)) + scale(.97f, 1f, 260)
             else -> listOf(alpha(1f, 0f, 160), rise(0f, 24f, 220))
         }
         MobileOrbArtwork.frozen = true
