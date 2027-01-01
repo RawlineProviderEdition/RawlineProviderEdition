@@ -75,4 +75,50 @@ class SubscriptionRefreshPolicyTest {
         nowMs += 5_000L
         assertEquals(listOf(3L), deduplicator.filterEligible(listOf(1L, 2L, 3L)))
     }
+
+    @Test fun profileTitleHeaderUpdatesExistingSubscriptionNameAutomatically() {
+        // Managed subscription updates to the new Profile-Title even when it already had an older title.
+        assertEquals(
+            "Updated Provider Title",
+            app.rawline.mobile.group.SubscriptionRefresh.resolveUpdatedGroupName(
+                currentName = "NetCone Private Node",
+                url = "https://sub.example.com/token",
+                providerTitle = "  Updated Provider Title  ",
+                isManaged = true,
+                managedFallback = "Managed by provider",
+            ),
+        )
+        // Unmanaged subscription also pulls updated Profile-Title automatically.
+        assertEquals(
+            "New Unmanaged Title",
+            app.rawline.mobile.group.SubscriptionRefresh.resolveUpdatedGroupName(
+                currentName = "Old Title",
+                url = "https://sub.example.com/feed",
+                providerTitle = "New Unmanaged Title",
+                isManaged = false,
+                managedFallback = "Managed by provider",
+            ),
+        )
+        // Without Profile-Title, existing custom names stay untouched while blank/raw-host managed names fall back safely.
+        assertEquals(
+            "Custom Name",
+            app.rawline.mobile.group.SubscriptionRefresh.resolveUpdatedGroupName(
+                currentName = "Custom Name",
+                url = "https://sub.example.com/feed",
+                providerTitle = "",
+                isManaged = false,
+                managedFallback = "Managed by provider",
+            ),
+        )
+        assertEquals(
+            "Managed by provider",
+            app.rawline.mobile.group.SubscriptionRefresh.resolveUpdatedGroupName(
+                currentName = "sub.example.com",
+                url = "https://sub.example.com/token",
+                providerTitle = "",
+                isManaged = true,
+                managedFallback = "Managed by provider",
+            ),
+        )
+    }
 }

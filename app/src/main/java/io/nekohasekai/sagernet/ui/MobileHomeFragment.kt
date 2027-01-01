@@ -187,7 +187,10 @@ class MobileHomeFragment : ToolbarFragment() {
     private fun scheduleRefresh() { activity?.runOnUiThread { view?.run { removeCallbacks(refreshSoon); postDelayed(refreshSoon, 150) } } }
     /** An import writes from the service process, which Room's invalidation does not always report here. */
     private val groupListener = object : GroupRepo.Listener {
-        private fun changed() = scheduleRefresh()
+        private fun changed() {
+            runningServerCache = null
+            scheduleRefresh()
+        }
         override suspend fun groupAdd(group: ProxyGroup) = changed()
         override suspend fun groupUpdated(group: ProxyGroup) = changed()
         override suspend fun groupRemoved(groupId: Long) = changed()

@@ -143,17 +143,21 @@ internal object SubscriptionRefresh {
                 if (failures.isNotEmpty()) SubscriptionQueue.error(gid, failures.values.joinToString("\n"))
             }
         }
-        // An unnamed subscription takes the provider's title, or the link's host (never the raw URL/host for managed groups).
-        GroupRepo.get(gid)?.takeIf { latest ->
-            val host = runCatching { java.net.URI(latest.url.trim()).host }.getOrNull().orEmpty()
-            latest.name.isBlank() || (info.title.isNotBlank() && (latest.name == host || latest.name == latest.url.trim())) ||
-                (latest.isManaged && (latest.name == host || latest.name == latest.url.trim()))
-        }?.let { latest ->
-            latest.name = info.title.ifBlank {
-                if (latest.isManaged) str(R.string.managed_by_provider)
-                else runCatching { java.net.URI(latest.url.trim()).host }.getOrNull().orEmpty()
+        // Sync the subscription name from Profile-Title whenever the provider sends one (and fall back cleanly when unnamed).
+        GroupRepo.get(gid)?.let { latest ->
+            val nextName = resolveUpdatedGroupName(
+                currentName = latest.name,
+                url = latest.url,
+                providerTitle = info.title,
+                isManaged = latest.isManaged,
+                managedFallback = str(R.string.managed_by_provider),
+            )
+            if (nextName.isNotBlank() && nextName != latest.name) {
+                latest.name = nextName
+                SagerDatabase.groupDao.update(latest)
+                group.name = nextName
+                GroupRepo.postUpdate(gid)
             }
-            if (latest.name.isNotBlank()) SagerDatabase.groupDao.update(latest)
         }
         // Taken before anything is deleted: qWDTT nodes keep their hashes, qWDTT and olcRTC their device across the update.
         val previousOutbounds = ProfileManager.members(gid).associate { it.id to it.outbound }
@@ -666,6 +670,26 @@ internal object SubscriptionRefresh {
             SubscriptionScheduler.schedule()
         }
         return metadata
+    }
+
+    internal fun resolveUpdatedGroupName(
+        currentName: String,
+        url: String,
+        providerTitle: String,
+        isManaged: Boolean,
+        managedFallback: String,
+    ): String {
+        val title = providerTitle.trim()
+        if (title.isNotEmpty()) return title
+        val trimmedUrl = url.trim()
+        val host = runCatching { java.net.URI(trimmedUrl).host }.getOrNull().orEmpty()
+        val needsFallback = currentName.isBlank() ||
+            (isManaged && (currentName == host || currentName == trimmedUrl))
+        return if (needsFallback) {
+            if (isManaged) managedFallback else host
+        } else {
+            currentName
+        }
     }
 
     internal fun dbError(gid: Long) {
